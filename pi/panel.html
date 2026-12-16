@@ -163,6 +163,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 <body>
 <header><h1>Tramper Pi</h1><span id="conn">connecting…</span></header>
 <main>
+<div id="cablenote" class="portal" hidden></div>
 <div id="portal" class="portal" hidden>
   Opened because you joined the Pi's Wi-Fi. When you're done: <b>Cancel</b>, then <b>Use Without Internet</b>
   (keeps your mobile data; at home it's <b>Done</b>). In Safari it's <b class="pname">tramper.local</b>, for any photo
@@ -1314,7 +1315,11 @@ $("c-seldel").onclick = () => {
 $("c-cable").onclick = () => api("/api/link/close?any=1", { body: {} }).then(() => { toast("The cable is back with the bridge"); rLoad(); }).catch(e => toast(e.message));
 // A job on the cable (an install, a backup, a restore): its card on every Radio page while it runs, and once after
 function drawRadioJob(rs) {
-  const j = rs && rs.job;
+  const j = rs && rs.job, owner = rs && rs.cable;
+  // Every tab says when the programming cable is busy: weather, the GPS copy, packet and SSTV through it wait
+  txt($("cablenote"), owner === "editor" ? "The Codeplug Editor has the programming cable: weather, the GPS copy and packet carry on when it's done (Radio > Codeplug gives it back at once)."
+    : owner === "job" && j ? j.title + ": keep the radio on and the cable in. Weather, the GPS copy and packet carry on when it's done." : "");
+  hid($("cablenote"), !owner);
   const show = !!j && (j.running || (j.finished && rJobSeen !== j.id && Date.now() / 1000 - j.finished < 3600));
   hid($("r-job"), !show);
   if (j && j.finished && rJobDone !== j.id) { rJobDone = j.id; if (rOn()) rLoad(); }
