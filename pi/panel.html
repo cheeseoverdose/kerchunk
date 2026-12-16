@@ -65,9 +65,9 @@ input[type=range] { width:100%; accent-color:var(--accent); }
   margin:0 0 14px; font-size:14px; }
 .warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
 pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--dim); max-height:260px; overflow:auto; margin:10px 0 0; }
-nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(7, minmax(0, 1fr));
+nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(8, minmax(0, 1fr));
   background:#0c1013; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
-nav button { background:none; border-radius:0; min-height:58px; flex-direction:column; gap:2px; font-size:12px; font-weight:500; color:var(--dim); }
+nav button { background:none; border-radius:0; min-height:58px; flex-direction:column; gap:2px; font-size:11px; font-weight:500; color:var(--dim); letter-spacing:-.01em; }
 nav button svg { width:24px; height:24px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 nav button.on { color:var(--accent); }
 nav button { position:relative; padding:8px 0; min-width:0; }
@@ -134,6 +134,9 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .bar { width:100%; max-width:420px; height:14px; border-radius:7px; background:#26303a; overflow:hidden; }
 .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .4s linear; }
 #up { display:none; margin-top:10px; } #up.on { display:block; }
+#v-up { display:none; margin-top:10px; } #v-up.on { display:block; }
+.heard div.h.unread b::after { content:" ●"; color:var(--accent); }
+.heard .inline { margin-top:6px; } .heard .inline button { min-height:36px; padding:6px 14px; font-size:14px; }
 #toast { position:fixed; left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom) + 70px); z-index:9; background:#333c45;
   color:var(--fg); padding:12px 14px; border-radius:12px; display:none; } #toast.on { display:block; }
 .thumbs { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
@@ -392,6 +395,41 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   </div>
 </section>
 
+<section id="s-voice">
+  <div class="card">
+    <h2>Voice memos</h2>
+    <label class="btn primary" style="width:100%">Add a recording<input id="v-file" type="file" accept="audio/*,video/*,.m4a,.caf,.wav,.mp3,.aac" hidden></label>
+    <div id="v-up" class="bar"><i></i></div>
+    <p class="note">Record in Voice Memos, then on the recording: <b>⋯</b> &gt; <b>Save to Files</b>, and pick it here. Or pick <b>Take Video</b> here: the Pi keeps only the sound. Up to <span id="v-max">60</span> s. Say your callsign in it.</p>
+    <div class="list" id="v-recs"></div>
+  </div>
+  <div class="card" id="v-rec" hidden>
+    <div class="row" style="align-items:center;margin-bottom:6px"><h2 id="v-name" style="margin:0;text-transform:none;font-size:18px;color:var(--fg)"></h2>
+      <span class="note" id="v-len" style="margin:0;text-align:right"></span></div>
+    <audio id="v-play" controls preload="none" style="width:100%"></audio>
+    <div class="seg" id="v-how"><button data-v="packet" class="on">As data<small>for a Tramper Pi</small></button><button data-v="fm">On FM<small>anyone hears it</small></button></div>
+    <div id="v-data">
+      <label class="field"><span>To: a callsign, or empty for anyone</span><input id="v-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="anyone"></label>
+      <div class="seg" id="v-mode"><button data-m="1300" class="on">Clear<small>Codec2 1300</small></button><button data-m="700C">Short<small>Codec2 700C</small></button></div>
+      <p class="note" id="v-air"></p>
+    </div>
+    <div id="v-fm" hidden>
+      <p class="note">The radio plays it on the channel it's on, at that channel's power, then sends your callsign in Morse. No PTT to hold. Pick an FM channel you may talk on first; PTT on the radio stops it.</p>
+      <p class="note warn" id="v-fmnote" hidden></p>
+    </div>
+    <button class="primary" id="v-go" style="width:100%;margin-top:12px">Send</button>
+    <button class="danger" id="v-del" style="width:100%;margin-top:8px">Delete this recording</button>
+  </div>
+  <div class="card">
+    <h2>Sent and heard</h2>
+    <button class="danger" id="v-stop" style="width:100%" hidden>Stop the memo on FM</button>
+    <audio id="v-hplay" controls preload="none" style="width:100%" hidden></audio>
+    <div class="heard" id="v-list"></div>
+    <p class="note" id="v-none">Memos sent as data are heard here, and on any Tramper Pi, while Packet is on.</p>
+    <p class="note" id="v-tools" hidden></p>
+  </div>
+</section>
+
 <section id="s-radio">
   <div class="tabs4" id="r-tabs">
     <button data-r="rep" class="on">Repeaters</button>
@@ -515,6 +553,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   <button data-s="s-gps"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>GPS</button>
   <button data-s="s-wx"><svg viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0z"/></svg>Weather</button>
   <button data-s="s-pkt"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>Packet<span class="badge" id="k-nav" hidden></span></button>
+  <button data-s="s-voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>Voice<span class="badge" id="v-nav" hidden></span></button>
   <button data-s="s-radio"><svg viewBox="0 0 24 24"><rect x="6" y="8" width="12" height="14" rx="2"/><path d="M9 8V2M9 12h6M9 16h6"/></svg>Radio</button>
   <button data-s="s-pi"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg>Pi</button>
 </nav>
@@ -580,6 +619,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (b.dataset.s === "s-rx") loadReceived().catch(e => toast(e.message));
   if (b.dataset.s === "s-pkt") pkPoll();
   if (b.dataset.s === "s-radio") rLoad();
+  if (b.dataset.s === "s-voice") vLoad(true);
 });
 
 // --- Pictures ---
@@ -1146,6 +1186,100 @@ document.querySelectorAll("#r-tabs button").forEach(b => b.onclick = () => {
   for (const k of ["rep", "plan", "fw", "cp"]) hid($("r-" + k), k !== rSub);
   rLoad();
 });
+// --- Voice memos ---
+const V = { rev: -1, sel: null, how: "packet", mode: "1300", recs: [], memos: [], last: 0, playing: null };
+const V_STATE = { queued: "waiting", sending: "sending", "sending again": "sending again", "waiting for an answer":
+  "sent, listening for a reply", receiving: "coming in" };
+function vSecs(ms) { return (ms / 1000).toFixed(1) + " s"; }
+function vAir(ms, mode) { const chunk = mode === "1300" ? 1280 : 2240; return Math.round((Math.ceil(ms / chunk) + 2) * 2); }
+async function vLoad(force) {
+  V.last = Date.now();
+  const j = await api("/api/memos");
+  txt($("v-max"), Math.round(j.max_s));
+  V.recs = j.recordings;
+  if (V.sel && !V.recs.some(r => r.id === V.sel)) V.sel = null;
+  vRecs(); vSel();
+  const fm = j.memos.some(m => m.dir === "out" && m.via === "fm" && /^(queued|sending|waiting)/.test(m.state));
+  hid($("v-stop"), !fm);
+  if (force || j.rev !== V.rev) { V.rev = j.rev; V.memos = j.memos; vList(); }
+  const tools = !j.ffmpeg ? "The Pi needs ffmpeg to read recordings, and codec2 for memos as data: run the install again." :
+    !j.codec ? "The Pi needs codec2 for memos as data: run the install again." : "";
+  txt($("v-tools"), tools); hid($("v-tools"), !tools);
+  const rv = j.radio_voice;
+  const fmNote = rv && rv.supported === false ? "The radio's firmware can't play memos yet: update Tramper Nav Basic (Radio tab)." : "";
+  txt($("v-fmnote"), fmNote); hid($("v-fmnote"), !fmNote);
+}
+function vRecs() {
+  const box = $("v-recs"); box.textContent = "";
+  for (const r of V.recs) { const b = document.createElement("button"); if (r.id === V.sel) b.className = "sel";
+    b.innerHTML = "<b></b><small></small>"; b.firstChild.textContent = r.name; b.lastChild.textContent = vSecs(r.ms) + (r.cut ? ", cut" : "");
+    b.onclick = () => { V.sel = V.sel === r.id ? null : r.id; vRecs(); vSel(); }; box.appendChild(b); }
+}
+function vSel() {
+  const r = V.recs.find(x => x.id === V.sel);
+  hid($("v-rec"), !r);
+  if (!r) return;
+  txt($("v-name"), r.name); txt($("v-len"), vSecs(r.ms));
+  const src = "/memos/rec/" + r.id + ".wav";
+  if ($("v-play").dataset.src !== src) { $("v-play").dataset.src = src; $("v-play").src = src; }
+  document.querySelectorAll("#v-how button").forEach(b => b.classList.toggle("on", b.dataset.v === V.how));
+  document.querySelectorAll("#v-mode button").forEach(b => b.classList.toggle("on", b.dataset.m === V.mode));
+  hid($("v-data"), V.how !== "packet"); hid($("v-fm"), V.how !== "fm");
+  txt($("v-air"), "About " + vAir(r.ms, V.mode) + " s on the air in packet frames, each with your callsign. Packet goes on for it.");
+}
+function vList() {
+  const box = $("v-list"); box.textContent = "";
+  for (const m of V.memos) {
+    const d = document.createElement("div"); d.className = "h" + (m.dir === "in" && !m.read && m.file ? " unread" : "");
+    const who = m.dir === "in" ? "From " + m.peer + (m.dst ? " to " + m.dst : "") :
+      m.via === "fm" ? "On FM" : "To " + (m.peer || "anyone");
+    const st = V_STATE[m.state] || m.state;
+    const prog = m.total && /^(sending|coming|receiving)/.test(m.state) ? " " + m.done + "/" + m.total : "";
+    d.innerHTML = "<b></b> <span class='note'></span><small></small>";
+    d.firstChild.textContent = (m.dir === "in" ? "⬇ " : "⬆ ") + who;
+    d.children[1].textContent = ago(Date.now() / 1000 - m.t);
+    d.lastChild.textContent = (m.ms ? vSecs(m.ms) + ", " : "") + (m.via === "packet" && m.mode ? "Codec2 " + m.mode + ", " : "") +
+      st + prog + (m.error ? ": " + m.error : "");
+    const row = document.createElement("div"); row.className = "inline";
+    if (m.dir === "in" && m.file) { const p = document.createElement("button"); p.textContent = "Play";
+      p.onclick = () => { const a = $("v-hplay"); hid(a, false); a.src = "/memos/heard/" + m.id + ".wav"; a.play().catch(() => {}); setTimeout(() => vLoad(true), 800); };
+      row.appendChild(p); }
+    const x = document.createElement("button"); x.textContent = "Delete"; x.className = "danger";
+    x.onclick = () => api("/api/memos/" + m.id, { method: "DELETE" }).then(() => vLoad(true)).catch(e => toast(e.message));
+    row.appendChild(x); d.appendChild(row);
+    box.appendChild(d);
+  }
+  hid($("v-none"), V.memos.length > 0);
+}
+document.querySelectorAll("#v-how button").forEach(b => b.onclick = () => { V.how = b.dataset.v; vSel(); });
+document.querySelectorAll("#v-mode button").forEach(b => b.onclick = () => { V.mode = b.dataset.m; vSel(); });
+$("v-file").onchange = () => {
+  const f = $("v-file").files[0]; if (!f) return;
+  const fd = new FormData(); fd.append("audio", f, f.name);
+  const x = new XMLHttpRequest(); x.open("POST", "/api/memos"); x.setRequestHeader("X-Tramper", "1");
+  $("v-up").classList.add("on");
+  x.upload.onprogress = e => { if (e.lengthComputable) $("v-up").firstChild.style.width = (100 * e.loaded / e.total) + "%"; };
+  x.onload = () => { $("v-up").classList.remove("on"); $("v-file").value = "";
+    let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+    if (x.status === 200 && j.ok) { V.sel = j.recording.id; vLoad(true); if (j.recording.cut) toast("Cut at " + $("v-max").textContent + " s"); }
+    else toast(j.error || "The recording didn't go"); };
+  x.onerror = () => { $("v-up").classList.remove("on"); toast("Upload failed: is the phone still on the Pi's Wi-Fi?"); };
+  x.send(fd);
+};
+$("v-go").onclick = async () => {
+  if (!V.sel) return;
+  try {
+    if (V.how === "fm") { await api("/api/memos/rec/" + V.sel + "/fm", { body: {} }); toast("On its way to the radio"); }
+    else { const j = await api("/api/memos/rec/" + V.sel + "/packet", { body: { to: $("v-to").value, mode: V.mode } });
+      toast(j.packet_turned_on ? "Packet is on now: sending" : "Sending"); }
+    vLoad(true);
+  } catch (e) { toast(e.message); }
+};
+$("v-del").onclick = () => V.sel && confirm("Delete this recording from the Pi?") &&
+  api("/api/memos/rec/" + V.sel, { method: "DELETE" }).then(() => { V.sel = null; vLoad(true); }).catch(e => toast(e.message));
+$("v-stop").onclick = () => api("/api/memos/fm/stop", { body: {} }).then(() => toast("Stopping")).catch(e => toast(e.message));
+function drawVoiceBadge(n) { const b = $("v-nav"); hid(b, !n); txt(b, n); }
+
 async function rLoad() {
   rLoadedAt = Date.now();
   try {
@@ -1367,6 +1501,8 @@ async function poll() {
     if (first) { mode = j.settings.mode; drawModes(); fillSettings(j.settings); loadPatterns().then(() => loadPhotos()); }
     else fillSettings(j.settings);
     drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(j.packet_unread || 0); drawRadioJob(j.radio);
+    drawVoiceBadge(j.memos_unread || 0);
+    if ($("s-voice").classList.contains("on") && Date.now() - V.last > 2000) vLoad().catch(() => {});
     if (rOn() && rSub !== "rep" && rSub !== "plan" && Date.now() - rLoadedAt > 5000) rLoad();
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
     if ($("s-gps").classList.contains("on")) loadGps();

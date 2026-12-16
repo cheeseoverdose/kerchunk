@@ -53,6 +53,7 @@ sys.path.insert(0, HERE)
 import gps_store    # noqa: E402
 import packet_store  # noqa: E402
 import radio_panel  # noqa: E402
+import voice_memo   # noqa: E402
 DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
 RUN = os.environ.get("TRAMPER_PI_RUN", "/run/tramper-pi")
 PHOTOS = os.path.join(DATA, "photos")
@@ -638,6 +639,59 @@ def pkt_unread():
         return db.aprs_unread() + db.mail_unread(db.get("mycall"))
 
 
+# --- Voice memos (voice_memo.py): recordings from the phone, sent as packet data (the bridge's packet radio) or on FM
+# (the radio plays it: radio_link.py takes it from VOICE_SPOOL); the memos heard (the bridge keeps them) ----------
+
+MEMOS = os.path.join(DATA, "memos")             # the bridge's TRAMPER_DATA/memos: heard-<id>.wav, rec/<id>/
+MEMO_REC = os.path.join(MEMOS, "rec")
+VOICE_SPOOL = os.environ.get("VOICE_SPOOL", "/run/kestrel-bridge/voice")   # radio_link.py takes job.* from here
+REC_RE = re.compile(r"^[0-9a-f]{12}$")
+memo_lock = threading.Lock()                    # one encoding at a time (a Pi has little to spare)
+
+
+def memo_unread():
+    with pkt_lock:
+        return pkt().memo_unread()
+
+
+def rec_dir(rid):
+    if not REC_RE.match(str(rid)):
+        abort(404)
+    path = os.path.join(MEMO_REC, rid)
+    if not os.path.isdir(path):
+        abort(404)
+    return path
+
+
+def list_recordings():
+    out = []
+    try:
+        names = os.listdir(MEMO_REC)
+    except OSError:
+        return out
+    for n in names:
+        try:
+            with open(os.path.join(MEMO_REC, n, "meta.json")) as f:
+                out.append(json.load(f))
+        except (OSError, ValueError):
+            pass
+    return sorted(out, key=lambda m: m.get("t", 0), reverse=True)
+
+
+def memo_bits(folder, mode):
+    """The recording's Codec2 bits in mode, made once"""
+    path = os.path.join(folder, "memo-%s.c2" % mode)
+    if not os.path.exists(path):
+        if not voice_memo.have_codec():
+            raise ValueError("The Pi needs Codec2 for voice memos as data: run the install again")
+        with memo_lock:
+            bits = voice_memo.encode(voice_memo.read_wav(os.path.join(folder, "memo.wav")), mode)
+        with open(path + ".part", "wb") as f:
+            f.write(bits)
+        os.replace(path + ".part", path)
+    return path
+
+
 # --- The Pi ------------------------------------------------------------------------------------------------------
 
 def pi_status():
@@ -782,7 +836,7 @@ def api_status():
     s = load_settings()
     return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
                    path=send_path(s), modes=[{"id": k, "name": v[1]} for k, v in MODES.items()],
-                   packet_unread=pkt_unread(), radio=radio_panel.status())
+                   packet_unread=pkt_unread(), memos_unread=memo_unread(), radio=radio_panel.status())
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -1152,6 +1206,132 @@ def api_packet_mail_add():
 def api_packet_mail_delete(mid):
     with pkt_lock:
         pkt().delete_mail(mid)
+    return ok()
+
+
+@app.route("/api/memos")
+def api_memos():
+    """The Voice tab: the recordings, the memos sent and heard (the list read again when rev moves), what the Pi can do"""
+    with pkt_lock:
+        db = pkt()
+        memos, rev, mycall = db.memo_list(), db.revs().get("memos", 0), db.get("mycall")
+    st = bridge_status()
+    return jsonify(recordings=list_recordings(), memos=memos, rev=rev, mycall=mycall, codec=voice_memo.have_codec(),
+                   ffmpeg=voice_memo.have_ffmpeg(), packet=st.get("packet"), voice=st.get("voice_tx"),
+                   radio_voice=st.get("voice"), max_s=voice_memo.MAX_S)
+
+
+@app.route("/api/memos", methods=["POST"])
+def api_memo_add():
+    f = request.files.get("audio")
+    if f is None:
+        raise ValueError("No recording came")
+    if not voice_memo.have_ffmpeg():
+        raise ValueError("The Pi needs ffmpeg to read recordings: run the install again")
+    rid = secrets.token_hex(6)
+    folder = os.path.join(MEMO_REC, rid)
+    os.makedirs(folder, exist_ok=True)
+    src = os.path.join(folder, "upload")
+    try:
+        f.save(src)
+        with memo_lock:
+            pcm, cut, ms = voice_memo.load_audio(src)
+        voice_memo.write_wav(os.path.join(folder, "memo.wav"), pcm)
+    except ValueError:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    finally:
+        try:
+            os.remove(src)
+        except OSError:
+            pass
+    name = os.path.splitext(os.path.basename(f.filename or ""))[0][:60] or time.strftime("Recording %H:%M")
+    meta = {"id": rid, "name": name, "ms": ms, "cut": cut, "t": time.time()}
+    with open(os.path.join(folder, "meta.json"), "w") as out:
+        json.dump(meta, out)
+    return ok(recording=meta)
+
+
+@app.route("/memos/rec/<rid>.wav")
+def memo_rec_wav(rid):
+    return send_file(os.path.join(rec_dir(rid), "memo.wav"), mimetype="audio/wav", max_age=0)
+
+
+@app.route("/memos/heard/<int:mid>.wav")
+def memo_heard_wav(mid):
+    with pkt_lock:
+        db = pkt()
+        m = db.memo_get(mid)
+        if m is None or m["dir"] != "in" or not m["file"]:
+            abort(404)
+        if not m["read"]:
+            db.memo_set(mid, read=1)
+    return send_file(os.path.join(MEMOS, os.path.basename(m["file"])), mimetype="audio/wav", max_age=0)
+
+
+@app.route("/api/memos/rec/<rid>", methods=["DELETE"])
+def api_memo_rec_delete(rid):
+    shutil.rmtree(rec_dir(rid), ignore_errors=True)
+    return ok()
+
+
+@app.route("/api/memos/rec/<rid>/packet", methods=["POST"])
+def api_memo_packet(rid):
+    """Send a recording as packet data: to a station (its Tramper Pi plays it), or to anyone. Packet goes on for it"""
+    folder = rec_dir(rid)
+    j = request.get_json(force=True) or {}
+    to = packet_store.norm_call(j["to"]) if str(j.get("to") or "").strip() else None
+    mode = j.get("mode", "1300")
+    if mode not in voice_memo.MODES:
+        raise ValueError("Pick Clear or Short")
+    with open(os.path.join(folder, "meta.json")) as f:
+        meta = json.load(f)
+    memo_bits(folder, mode)
+    with pkt_lock:
+        db = pkt()
+        was_on = db.settings()["on"]
+        if not was_on:
+            db.set_settings({"on": True})
+        mid = db.memo_add("out", "packet", peer=to, rec=rid, mode=mode, ms=meta["ms"], state="queued")
+        db.add_cmd("memo", {"id": mid})
+    return ok(id=mid, packet_turned_on=not was_on)
+
+
+@app.route("/api/memos/rec/<rid>/fm", methods=["POST"])
+def api_memo_fm(rid):
+    """Send a recording on FM: the radio plays it on its channel, then its callsign in Morse (radio_voice.py)"""
+    folder = rec_dir(rid)
+    with open(os.path.join(folder, "meta.json")) as f:
+        meta = json.load(f)
+    os.makedirs(VOICE_SPOOL, exist_ok=True)
+    if os.path.exists(os.path.join(VOICE_SPOOL, "job.json")):
+        raise ValueError("A memo is waiting to go on FM already")
+    with pkt_lock:
+        mid = pkt().memo_add("out", "fm", rec=rid, ms=meta["ms"], state="queued")
+    shutil.copyfile(os.path.join(folder, "memo.wav"), os.path.join(VOICE_SPOOL, "job.wav"))
+    with open(os.path.join(VOICE_SPOOL, "job.json.part"), "w") as f:
+        json.dump({"id": mid, "rec": rid, "ms": meta["ms"]}, f)
+    os.replace(os.path.join(VOICE_SPOOL, "job.json.part"), os.path.join(VOICE_SPOOL, "job.json"))
+    return ok(id=mid)
+
+
+@app.route("/api/memos/fm/stop", methods=["POST"])
+def api_memo_fm_stop():
+    os.makedirs(VOICE_SPOOL, exist_ok=True)
+    with open(os.path.join(VOICE_SPOOL, "cancel"), "w"):
+        pass
+    return ok()
+
+
+@app.route("/api/memos/<int:mid>", methods=["DELETE"])
+def api_memo_delete(mid):
+    with pkt_lock:
+        m = pkt().memo_delete(mid)
+    if m and m["dir"] == "in" and m["file"]:
+        try:
+            os.remove(os.path.join(MEMOS, os.path.basename(m["file"])))
+        except OSError:
+            pass
     return ok()
 
 

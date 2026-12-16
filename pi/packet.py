@@ -15,6 +15,7 @@ import random
 import time
 
 import ax25
+import voice_memo
 
 PACLEN = 128                # text bytes in an I frame (N1)
 WINDOW = 2                  # I frames out unacknowledged (k): the radio's queue holds two
@@ -434,6 +435,7 @@ class Engine:
         self.beacon_text, self.beacon_every, self.next_beacon = "", 0.0, None
         self.links = {}                   # (local, remote) -> Link
         self.term = None                  # the terminal's link: one at a time
+        self.memo_rx = None               # voice memo frames heard go here (voice_memo.Service.receive), not to chat
         self._events = []
 
     # --- setup ---
@@ -495,17 +497,23 @@ class Engine:
             f = ax25.decode(data)
         except ax25.FrameError:
             return
-        self._event("frame", dir="rx", text=ax25.monitor(f), raw=bytes(data).hex())
+        memo = f.kind() == "UI" and f.pid == ax25.PID_NONE and voice_memo.is_memo(f.info)
+        self._event("frame", dir="rx", text=voice_memo.describe(f) if memo else ax25.monitor(f), raw=bytes(data).hex())
         src = ax25.call_text(*f.src)
         mine = self.mycall is not None and f.src[0] == self.mycall
         if mine:
             return      # our own, digipeated back
         last = f.digis[-1][2] if f.digis else True
         self._event("heard", call=src, kind=f.kind(), via=",".join(f.path), direct=not any(d[2] for d in f.digis),
-                    text=ax25.text_of(f.info)[:80] if f.info and (f.is_i() or f.kind() == "UI") else "")
+                    text="(voice memo)" if memo else
+                    ax25.text_of(f.info)[:80] if f.info and (f.is_i() or f.kind() == "UI") else "")
         if not last:
             return      # not yet through its digipeaters: the copy that is comes later
         dst = tuple(f.dst)
+        if memo:
+            if self.memo_rx is not None:
+                self.memo_rx(f)
+            return
         if f.kind() == "UI":
             self._unproto(f)
             return

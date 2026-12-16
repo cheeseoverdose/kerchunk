@@ -10,6 +10,7 @@
 # a KISS TNC for apps on the Pi's networks (TCP port 8001): they get every frame heard, and theirs go out like ours.
 
 import collections
+import os
 import selectors
 import socket
 import struct
@@ -17,6 +18,7 @@ import threading
 import time
 
 import packet
+import voice_memo
 
 PKT = 0x2B
 OP_POLL, OP_READ, OP_PUT, OP_SEND, OP_MSGS, OP_MSG_SEND, OP_MSG_READ, OP_MSG_DEL = range(8)
@@ -189,11 +191,15 @@ class Driver:
     answer (raising its LinkError and NoAnswer); store a packet_store.Store; status(**kw) the bridge's status file"""
 
     def __init__(self, request, store, status, log, now=time.monotonic, link_error=Exception, no_answer=None,
-                 kiss_port=KISS_PORT, wall=time.time):
+                 kiss_port=KISS_PORT, wall=time.time, memo_dir=None):
         self.request, self.store, self.status, self.log, self.now, self.wall = request, store, status, log, now, wall
         self.link_error, self.no_answer, self.kiss_port = link_error, no_answer, kiss_port
-        self.out = collections.deque()      # frames for the air, oldest first: the engine's, a KISS app's
+        self.out = collections.deque()      # frames for the air, oldest first: the engine's, a KISS app's, memos'
         self.engine = packet.Engine(self.out.append, now=now, mail=store)
+        # Voice memos as packet data (voice_memo.py): the recordings, and the memos heard, kept in memo_dir
+        self.memo_dir = memo_dir or os.path.join(os.environ.get("TRAMPER_DATA", "/var/lib/tramper-pi"), "memos")
+        self.memos = voice_memo.Service(self.out.append, store, self.memo_dir, now=now, wall=wall, log=log)
+        self.engine.memo_rx = self.memos.receive
         self.kiss = None
         self.settings = None
         self.revs = {}
@@ -215,6 +221,7 @@ class Driver:
         """radio_link found the radio (its id) or lost it (None)"""
         if self.radio is not None and radio is None:
             self.engine.drop_all("the radio stopped answering on the cable")
+            self.memos.failed("the radio stopped answering on the cable")
         self.radio = radio
         self.supported = self.st = self.msgs = self.serial = None
         self.out.clear()
@@ -242,7 +249,8 @@ class Driver:
             for kind, arg in self.store.take_cmds():
                 self._command(kind, arg)
         self.engine.tick()
-        ev = self.engine.events()
+        self.memos.tick()
+        ev = self.engine.events() + self.memos.events()
         if ev:
             self.store.add_events(ev)
             if any(k in ("term", "link") for k, _ in ev):
@@ -275,6 +283,7 @@ class Driver:
         self._want()
         if old.get("on") and not s["on"]:
             e.drop_all("packet was turned off")
+            self.memos.failed("packet was turned off")
             self.out.clear()
         self._report()
 
@@ -300,8 +309,27 @@ class Driver:
                 e.connect(arg["call"], arg.get("via", ""))
             elif kind == "line":
                 e.send_line(arg["text"])
+            elif kind == "memo":
+                self._memo(arg)
         except ValueError as ex:
-            self._say(str(ex))
+            if kind == "memo":
+                self.store.memo_set(arg.get("id"), state="failed", error=str(ex))
+            else:
+                self._say(str(ex))
+
+    def _memo(self, arg):
+        """A voice memo the panel asked to send as packet data: its Codec2 bits, made when it was asked"""
+        row = self.store.memo_get(arg.get("id"))
+        if row is None:
+            return
+        path = os.path.join(self.memo_dir, "rec", os.path.basename(row["rec"] or ""), "memo-%s.c2" % row["mode"])
+        try:
+            with open(path, "rb") as f:
+                bits = f.read()
+        except OSError:
+            raise ValueError("The recording has gone")
+        via = packet.ax25.parse_path(arg.get("via", "")) if arg.get("via") else ()
+        self.memos.start(row, bits, via)
 
     # --- the radio, one thing at a time (radio_link's loop asks due(), then step()) ---
     def due(self, now):
@@ -366,12 +394,14 @@ class Driver:
         if st["call"] != self.call:
             self.call = st["call"]
             self.engine.set_call(st["call"] or None)
+            self.memos.set_call(st["call"] or None)
             base = (st["call"] or "").split("-")[0] or None
             if self.store.get("mycall") != base:
                 self.store.put("mycall", base)
         if st["on"] and not on:
             self.next_read = now
         if not st["on"] and self.out:
+            self.memos.failed("packet mode ended on the radio")
             self.out.clear()            # packet mode ended (the KISS setting, the radio's choice): nothing can go
         self._report()
 
@@ -396,6 +426,13 @@ class Driver:
             return
         self.out.popleft()
         self.next_send = now
+        if not result:
+            self.memos.sent(data)
+        elif self.memos.refused(data, SEND_RESULT.get(result, "refused (%d)" % result)):
+            dropped = self.memos.dropped()      # the memo's other frames: out of the queue (in place: it's shared)
+            keep = [f for f in self.out if f not in dropped]
+            self.out.clear()
+            self.out.extend(keep)
         if result:
             why = SEND_RESULT.get(result, "refused (%d)" % result)
             self.refused = (why, time.time())

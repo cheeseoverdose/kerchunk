@@ -7,6 +7,7 @@
 #   heard     each station heard: when, how often, through which digipeaters
 #   mail      the mailbox's messages: left by stations that connected, or by the owner on the phone
 #   aprs      the APRS text messages: the radio's list copied (it keeps 8), ours queued until the radio takes them
+#   memos     voice memos (voice_memo.py): ours sent as packet data or on FM, how far they got, and the ones heard
 #   cmds      what the panel asks the engine to do (connect, a line typed, ...), taken in order by the bridge
 #   meta      the settings, our callsign, the bridge's place in the radio's list
 #   revs      a counter for each table the panel shows as a list: it reads the list again when its counter moves
@@ -39,6 +40,10 @@ CREATE TABLE IF NOT EXISTS aprs (id INTEGER PRIMARY KEY, t REAL NOT NULL, dir TE
     error TEXT, radio TEXT, radio_ms INTEGER, radio_read INTEGER, handed_t REAL, want_read INTEGER DEFAULT 0,
     want_del INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS aprs_station ON aprs (station);
+CREATE TABLE IF NOT EXISTS memos (id INTEGER PRIMARY KEY, t REAL NOT NULL, dir TEXT NOT NULL, via TEXT NOT NULL,
+    peer TEXT, dst TEXT, rec TEXT, mode TEXT, ms INTEGER, state TEXT NOT NULL, done INTEGER DEFAULT 0,
+    total INTEGER DEFAULT 0, missing_ms INTEGER DEFAULT 0, error TEXT, file TEXT, note TEXT, memo INTEGER,
+    read INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS cmds (id INTEGER PRIMARY KEY, t REAL NOT NULL, kind TEXT NOT NULL, arg TEXT);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS revs (name TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -159,6 +164,48 @@ class Store:
         self._bump("settings")
         self.db.commit()
         return s
+
+    # --- voice memos (voice_memo.py, radio_voice.py) ---
+    MEMO_FIELDS = ("peer", "dst", "rec", "mode", "ms", "state", "done", "total", "missing_ms", "error", "file", "note",
+                   "memo", "read")
+
+    def memo_add(self, dir, via="packet", peer=None, to=None, rec=None, mode=None, ms=0, state="queued", total=0):
+        """A memo: ours to send (dir "out": through packet or on FM; peer the station it's for, None anyone), or one heard
+        (dir "in": peer who sent it, to the station it was for, "" anyone). Its id"""
+        cur = self.db.execute("INSERT INTO memos (t, dir, via, peer, dst, rec, mode, ms, state, total, read) VALUES "
+                              "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (time.time(), dir, via, peer, to, rec, mode, int(ms),
+                                                                    state, int(total), 1 if dir == "out" else 0))
+        self._bump("memos")
+        self.db.commit()
+        return cur.lastrowid
+
+    def memo_set(self, mid, **kw):
+        sets = [(k, v) for k, v in kw.items() if k in self.MEMO_FIELDS]
+        if not sets:
+            return
+        self.db.execute("UPDATE memos SET %s WHERE id = ?" % ", ".join("%s = ?" % k for k, _ in sets),
+                        [v for _, v in sets] + [mid])
+        self._bump("memos")
+        self.db.commit()
+
+    def memo_get(self, mid):
+        r = self.db.execute("SELECT * FROM memos WHERE id = ?", (mid,)).fetchone()
+        return dict(r) if r else None
+
+    def memo_list(self, limit=200):
+        return [dict(r) for r in self.db.execute("SELECT * FROM memos ORDER BY id DESC LIMIT ?", (limit,))]
+
+    def memo_delete(self, mid):
+        """The row gone; its file (a memo heard) is the caller's to remove"""
+        r = self.memo_get(mid)
+        self.db.execute("DELETE FROM memos WHERE id = ?", (mid,))
+        self._bump("memos")
+        self.db.commit()
+        return r
+
+    def memo_unread(self):
+        return self.db.execute("SELECT COUNT(*) FROM memos WHERE dir = 'in' AND read = 0 AND file IS NOT NULL"
+                               ).fetchone()[0]
 
     # --- the panel's requests to the engine ---
     def add_cmd(self, kind, arg=None):

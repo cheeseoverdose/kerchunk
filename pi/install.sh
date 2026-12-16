@@ -37,11 +37,12 @@ while [ ${#PASS} -lt 8 ]; do
 	read -r PASS
 done
 
-echo "== Packages: Bluetooth LE, serial, the web panel, SSTV pictures and sound, the band plan's pages, the hotspot"
+echo "== Packages: Bluetooth LE, serial, the web panel, SSTV pictures and sound, the band plan's pages, the hotspot,"
+echo "   voice memos (ffmpeg reads a phone's recordings, Codec2 squeezes them for packet)"
 apt-get update
 apt-get install -y python3-bleak python3-serial bluez rfkill \
 	python3-flask python3-waitress python3-pil python3-numpy python3-venv python3-pip fonts-dejavu-core \
-	alsa-utils dnsmasq-base iw poppler-utils
+	alsa-utils dnsmasq-base iw poppler-utils ffmpeg codec2
 command -v nmcli >/dev/null || { echo "This needs Raspberry Pi OS Bookworm or newer (NetworkManager)."; exit 1; }
 
 echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, codeplug backups), the SSTV"
@@ -49,7 +50,7 @@ echo "   receiver, the panel, and the hourly fetch (firmware builds, NZART's map
 install -d /opt/tramper-pi
 install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py /opt/tramper-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
-	radio_panel.py codeplug_store.py pi_link.js /opt/tramper-pi/
+	radio_panel.py codeplug_store.py pi_link.js voice_memo.py /opt/tramper-pi/
 rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge
 [ -x /opt/tramper-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tramper-pi/venv
 /opt/tramper-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"
