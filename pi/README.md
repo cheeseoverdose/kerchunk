@@ -14,6 +14,10 @@ it directly (no router) and runs everything from Safari:
   for any maps app. The radio's GPS also sets the Pi's clock.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable.
+- **Packet:** APRS text messages with other stations, and packet radio
+  through the radio: a terminal for BBSs, nodes and other stations, your own
+  mailbox others connect to, the channel's chat, the stations heard. The
+  radio can also be a KISS TNC for APRS apps on the Pi's Wi-Fi.
 - **Pi:** clock, temperature, storage, restart and shut down.
 
 ```
@@ -41,6 +45,8 @@ plug at the radio; the Pi notices which one is in.
 
 The GPS copy needs the radio's firmware with the copy command (Tramper Nav
 Basic with "NAV" in its debug link: the build after the weather update).
+Packet radio and the Packet tab's messages need the build with packet radio
+(the one after the start-up update).
 
 ## 1. The SD card
 
@@ -169,6 +175,49 @@ waypoints the radio no longer has stay on the Pi too. **Download this day** or
 **Download everything** gives a GPX file: Safari puts it in Files, and Gaia GPS,
 OsmAnd or Topo GPS open it.
 
+## Packet radio
+
+The **Packet** tab, with the programming cable in. The radio is the Pi's
+1200 baud modem on the FM channel it is on, and the Pi does the rest. Leave
+Tools > APRS > **KISS on USB off** on the radio.
+
+**Messages** are APRS text messages, through the radio's own APRS: its
+callsign and APRS frequency (Tools > APRS), so they work with packet off too.
+Tap **New message**, give the callsign with its SSID (ZL2XYZ-9), and send.
+Each of yours says how it went: *sending* while the radio tries, *delivered*
+when the other station's radio says so, *not delivered* when no answer came
+(**Send again** queues it again), or *sent* with **Ask for delivery** off.
+**Add my GPS position** puts where you are at the end (then 47 characters, not
+67). Messages heard show up here with a dot on the tab until you read them,
+and reading them here marks them read on the radio too. The radio keeps its
+last 8; the Pi keeps them all. Deleting a conversation here deletes it from
+the radio's list too.
+
+**Packet on** (the button at the top) makes the radio hand every frame it
+hears on its channel to the Pi and send the Pi's: on the APRS frequency and on
+any other FM channel. The status strip shows **PKT** while it is on, and
+**TX PKT** while it sends. Sending needs an FM simplex channel in the amateur
+band that the radio may transmit on; the tab says when the channel can't.
+Packet goes off by itself 30 seconds after the Pi stops asking (the cable
+out, the Pi off).
+
+| Tab | What it does |
+|---|---|
+| Terminal | **Connect** to a BBS, a node or another station (ZL2BBS-1, through digipeaters with **via** if it's out of reach). Type and **Send**; Enter alone sends an empty line (*more*, on most BBSs). Not connected, what you type goes to everyone listening (to CQ: unproto), and what others send that way shows up here too. **Save as text** keeps the session |
+| Mailbox | Your own little BBS: stations connect to your callsign with SSID 1 (ZL1ABC-1), list what's for them (L), read it (R 3), leave you or someone else a message (S ZL3KEA) and say bye (B). You see every message here, and can leave one for someone to collect |
+| Heard | Every station the radio heard on the channel, when, how often and through which digipeaters, and the monitor: each frame as it went by |
+| Setup | The terminal's and the mailbox's SSIDs, the mailbox on or off, where unproto lines go and through which digipeaters, an ID beacon (off unless you set one), and KISS over Wi-Fi |
+
+**KISS over Wi-Fi** makes the radio a KISS TNC for apps on a phone or laptop
+on the Pi's Wi-Fi (APRSdroid, Xastir, YAAC, PinPoint: KISS over TCP to
+tramper.local or 10.42.0.1, port 8001). Packet stays on while an app is
+connected. The radio sends only frames from your callsign, whatever an app
+asks. Off by default: at home anyone on your network could reach it.
+
+Connected mode is AX.25 2.2's (modulo 8, 128 bytes a frame, two frames out
+at a time to fit the radio's queue), so it works with FBB, BPQ and JNOS BBSs
+and nodes, and with other Tramper Pis.
+
 ## Weather
 
 As before: the radio needs Tools > APRS > **KISS on USB off**, and Kestrel LiNK
@@ -185,11 +234,15 @@ The weather sentences and the GPS copy share the cable: the Pi takes turns.
   can make a ground loop. A USB isolator (an ADUM3160 board) between the Pi and
   the sound card breaks it.
 - **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -f`.
+- **Tests:** `python3 -m unittest discover -s tests` from the repository's top
+  folder: packet radio against a stand-in for the radio, two Pis talking.
 - **Anyone on the Pi's Wi-Fi can use the panel,** so keep the password to yourself.
 - **A laptop instead of the Pi** for the weather and the GPS copy:
   `pip install bleak pyserial`, then `python kestrel_serial_bridge.py`
   (Windows, macOS or Linux); `--no-drop` for the GPS copy alone. The copy goes
-  into `tramper-gps.db` beside it. Decode a recording with
+  into `tramper-gps.db` beside it, packet radio's store into
+  `tramper-packet.db` (the panel isn't there, so only the messages list is
+  copied: `--no-packet` leaves it out). Decode a recording with
   `python sstv_rx.py --file recording.wav`.
 - The Pi draws too much for a day in the bush on a power bank; the Pico W is
   the field version of the weather bridge.

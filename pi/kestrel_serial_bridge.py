@@ -11,6 +11,8 @@
 # Whenever the radio answers on the cable (Tramper Nav Basic firmware), it also copies
 # the radio's track, waypoints and courses to the Pi (radio_link.py, gps_store.py):
 # only the points it doesn't have yet, each time the cable goes in. No DROP needed for that.
+# And it runs packet radio through the radio and its APRS messages (radio_packet.py,
+# packet.py, packet_store.py), for the phone panel's Packet tab.
 #
 # On the radio: Tools > APRS > KISS on USB OFF (then it only talks back when asked).
 #
@@ -33,6 +35,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gps_store     # noqa: E402
+import packet_store  # noqa: E402
 import radio_link    # noqa: E402
 
 NAME_HINT = "D3 -"      # the DROP advertises as "D3 - <serial>"
@@ -206,12 +209,20 @@ async def main():
     ap.add_argument("--gps-db", default=None,
                     help="where the radio's GPS copy goes (default: /var/lib/tramper-pi/gps/gps.db on the Pi, "
                          "else tramper-gps.db here)")
+    ap.add_argument("--packet-db", default=None,
+                    help="packet radio's store (default: /var/lib/tramper-pi/packet/packet.db on the Pi, else "
+                         "tramper-packet.db here)")
+    ap.add_argument("--no-packet", action="store_true", help="no packet radio or APRS messages")
     ap.add_argument("--no-clock", action="store_true", help="leave the computer's clock alone")
     ap.add_argument("--no-drop", action="store_true", help="no Kestrel DROP: only the radio's GPS copy")
     a = ap.parse_args()
 
-    db = a.gps_db or (gps_store.DEFAULT_PATH if os.path.isdir("/var/lib/tramper-pi") else "tramper-gps.db")
-    radio = radio_link.RadioLink(a.port, gps_store.Store(db), status, log, a.dry_run, clock=not a.no_clock)
+    on_pi = os.path.isdir("/var/lib/tramper-pi")
+    db = a.gps_db or (gps_store.DEFAULT_PATH if on_pi else "tramper-gps.db")
+    pkt = None if a.no_packet else packet_store.Store(
+        a.packet_db or (packet_store.DEFAULT_PATH if on_pi else "tramper-packet.db"))
+    radio = radio_link.RadioLink(a.port, gps_store.Store(db), status, log, a.dry_run, clock=not a.no_clock,
+                                 packet_store=pkt)
     radio.start()
     led = Led()
     if a.no_drop:

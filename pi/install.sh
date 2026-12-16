@@ -43,10 +43,11 @@ apt-get install -y python3-bleak python3-serial bluez rfkill \
 	alsa-utils dnsmasq-base iw
 command -v nmcli >/dev/null || { echo "This needs Raspberry Pi OS Bookworm or newer (NetworkManager)."; exit 1; }
 
-echo "== The programs, started at boot: the cable's bridge (weather, GPS copy), the SSTV receiver, the phone panel"
+echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet), the SSTV receiver, the panel"
 install -d /opt/tramper-pi
 install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py /opt/tramper-pi/
-install -m 644 radio_link.py radio_sstv.py gps_store.py panel.html /opt/tramper-pi/
+install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
+	/opt/tramper-pi/
 rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge
 [ -x /opt/tramper-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tramper-pi/venv
 /opt/tramper-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"

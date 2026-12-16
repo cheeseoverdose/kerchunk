@@ -11,12 +11,16 @@ Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
 - **The radio's GPS copy**: its tracks, waypoints and courses, copied to the
   Pi whenever the programming cable is in, as GPX files and a map of each day.
 - **Kestrel DROP weather** into the radio (ballistics, Home, APRS beacons).
+- **Packet radio and APRS messages**: text messages with delivery receipts,
+  a terminal for BBSs and nodes, your own mailbox, the channel's chat, the
+  stations heard, and the radio as a KISS TNC for apps on the Wi-Fi.
 - **The phone panel** (`pi/panel.html`, served by `pi/tramper_pi.py`): a web
   app that pops up when your phone joins the Pi's Wi-Fi.
 
 | Folder | What it is |
 | --- | --- |
-| `pi/` | **The Raspberry Pi kit**: the panel, the cable owner (weather, GPS copy, SSTV through the radio), the colour SSTV receiver, the installer. Start with [pi/README.md](pi/README.md) |
+| `pi/` | **The Raspberry Pi kit**: the panel, the cable owner (weather, GPS copy, SSTV and packet radio through the radio), the colour SSTV receiver, the installer. Start with [pi/README.md](pi/README.md) |
+| `tests/` | The Pi kit's tests: `python3 -m unittest discover -s tests` |
 | the files at the top | The Kestrel DROP bridge on a Pi Pico W instead of a Pi, and PC test tools (below) |
 
 ## Install on the Pi from here
@@ -30,9 +34,9 @@ sudo sh tramper-pi-main/pi/install.sh
 
 Run the same two lines again to update it.
 
-The radio needs Tramper Nav Basic: the `weather-input` branch's build for the
-weather and the GPS copy, the `sstv-transmit` branch's for SSTV through the
-programming cable (the firmware file is in each build's Artifacts on GitHub).
+The radio needs Tramper Nav Basic: the `tramper-nav` branch's build has the
+weather, the GPS copy, SSTV and packet radio through the programming cable
+(the firmware file is in each build's Artifacts on GitHub).
 
 ---
 

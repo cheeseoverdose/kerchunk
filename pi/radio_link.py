@@ -3,6 +3,10 @@
 # the track (only the points the Pi doesn't have yet), the waypoints and the courses (gps_store.py keeps them). It also
 # sets the Pi's clock from the radio's GPS, since the Pi has no clock of its own.
 #
+# Packet radio through the cable (radio_packet.py runs packet.py's engine; packet_store.py keeps what the panel shows):
+# the radio is the Pi's 1200 baud modem on the FM channel it is on while the panel has packet on, and the radio's APRS
+# messages list is copied, and ours sent, whenever the radio answers.
+#
 # SSTV through the cable (radio_sstv.py), with Tools > SSTV open on the radio: a picture the phone panel leaves in
 # SSTV_SPOOL is sent by the radio itself (it keys, no PTT to hold), and what the radio's SSTV screen hears and sends is
 # forwarded to the Pi (as the tone's frequency the radio measures) and decoded in colour, kept with the pictures the
@@ -200,9 +204,14 @@ def set_clock(t, log):
 class RadioLink(threading.Thread):
     """The cable's one owner: weather sentences out, the GPS copy in"""
 
-    def __init__(self, want_port, store, status, log, dry_run=False, clock=True):
+    def __init__(self, want_port, store, status, log, dry_run=False, clock=True, packet_store=None):
         super().__init__(daemon=True, name="radio")
         self.want, self.store, self.status, self.log = want_port, store, status, log
+        self.packet = None              # radio_packet.Driver: packet radio and the APRS messages
+        if packet_store is not None:
+            import radio_packet
+            self.packet = radio_packet.Driver(self._request, packet_store, status, log, link_error=LinkError,
+                                              no_answer=NoAnswer)
         self.dry_run, self.clock = dry_run, clock
         self.lock = threading.Lock()
         self.pending = None
@@ -283,6 +292,8 @@ class RadioLink(threading.Thread):
         self.status(cable=None, cable_error=str(why))
         self._gps(state="no cable", radio=None)
         self._sstv_gone()
+        if self.packet is not None:
+            self.packet.reset(None)
 
     def run(self):
         while True:
@@ -296,6 +307,8 @@ class RadioLink(threading.Thread):
                     continue
                 self._flush_weather()
                 now = time.monotonic()
+                if self.packet is not None:
+                    self.packet.tick()
                 job = self._sstv_job()
                 if job is not None:
                     self._sstv_send(job)
@@ -305,14 +318,19 @@ class RadioLink(threading.Thread):
                     self._sstv_poll()
                 elif self.hearing is not None and now >= self.next_track:
                     self._sstv_track()
+                elif self.packet is not None and self.packet.due(now):
+                    self.packet.step(now)
                 elif self.radio is not None and now >= self.next_info:
                     self._sync()
-                time.sleep(0.02 if self.hearing is not None else 0.1)
+                fast = self.hearing is not None or (self.packet is not None and self.packet.busy())
+                time.sleep(0.02 if fast else 0.1)
             except NoAnswer:
                 self.misses += 1
                 if self.radio is not None and self.misses >= 3:
                     self.log("The radio stopped answering")
                     self.radio = None
+                    if self.packet is not None:
+                        self.packet.reset(None)
                     self._gps(state="no answer", radio=None)
                     self._sstv_gone("The radio's SSTV screen: the radio stopped answering")
                     self.next_ping = time.monotonic() + PING_EVERY_S
@@ -343,6 +361,16 @@ class RadioLink(threading.Thread):
         self.lists_seen = None
         self.log("Radio answering:", self.radio["board"], self.radio["firmware"])
         self._gps(state="connected", radio=self.radio, error=None)
+        if self.packet is not None:
+            self.packet.reset(self.radio["id"])
+
+    def _between(self):
+        """A long copy lets packet radio go on between its requests (its keep-alive, the frames heard)"""
+        if self.packet is not None:
+            self.packet.tick()
+            now = time.monotonic()
+            if self.packet.due(now):
+                self.packet.step(now)
 
     def _sync(self):
         info = decode_info(self._request(NAV, bytes([NAV_INFO])))
@@ -395,6 +423,7 @@ class RadioLink(threading.Thread):
                          "copying from its oldest")
             pts = [decode_point(d, 8 + 15 * i) for i in range(count)]
             new += self.store.add_points(pts)
+            self._between()
             done += count
             place = None if last_seq == NAV_NONE else [last_seq, last_idx]
             self.store.put(key, place)
@@ -413,6 +442,7 @@ class RadioLink(threading.Thread):
             for _ in range(count):
                 item, at = decode(d, at)
                 items.append(item)
+            self._between()
         return items
 
 

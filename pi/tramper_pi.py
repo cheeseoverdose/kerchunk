@@ -11,6 +11,9 @@
 #   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
 #             (radio_link.py, gps_store.py): each day's walk, GPX files to download
 #   Weather   the Kestrel bridge: what the DROP reads, what goes to the radio, start and stop it
+#   Packet    packet radio through the radio on the programming cable (the bridge runs it: radio_packet.py, packet.py,
+#             packet_store.py): APRS text messages, a terminal for BBSs, nodes and other stations, your own mailbox
+#             others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS TNC
 #   Pi        clock (set from the phone or the radio's GPS), temperature, storage, restart, shut down
 #
 # SSTV goes two ways. With the programming cable in and Tools > SSTV open on the radio (Tramper Nav Basic), the
@@ -44,6 +47,7 @@ from pysstv.sstv import FREQ_BLACK, FREQ_SYNC, byte_to_freq
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gps_store    # noqa: E402
+import packet_store  # noqa: E402
 DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
 RUN = os.environ.get("TRAMPER_PI_RUN", "/run/tramper-pi")
 PHOTOS = os.path.join(DATA, "photos")
@@ -57,6 +61,7 @@ SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/kestrel-bridge/sstv")        # r
 RADIO_RX_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/kestrel-bridge/sstv-rx")  # the radio's pictures, coming in
 SENDING_FLAG = os.path.join(RUN, "sending")      # sstv_rx.py doesn't take our own picture for one heard
 GPS_DB = os.environ.get("TRAMPER_GPS_DB", os.path.join(DATA, "gps", "gps.db"))
+PACKET_DB = os.environ.get("TRAMPER_PACKET_DB", os.path.join(DATA, "packet", "packet.db"))
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 RATE = 22050            # SSTV audio samples a second
 
@@ -609,6 +614,24 @@ def gps_db():
     return gps_store.Store(GPS_DB)
 
 
+# --- Packet radio (the bridge runs it; both open packet_store.py's file) -----------------------------------------
+
+_pkt = {"db": None}
+pkt_lock = threading.Lock()     # one connection, shared by the server's threads in turn
+
+
+def pkt():
+    if _pkt["db"] is None:
+        _pkt["db"] = packet_store.Store(PACKET_DB)
+    return _pkt["db"]
+
+
+def pkt_unread():
+    with pkt_lock:
+        db = pkt()
+        return db.aprs_unread() + db.mail_unread(db.get("mycall"))
+
+
 # --- The Pi ------------------------------------------------------------------------------------------------------
 
 def pi_status():
@@ -752,7 +775,8 @@ def icon():
 def api_status():
     s = load_settings()
     return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
-                   path=send_path(s), modes=[{"id": k, "name": v[1]} for k, v in MODES.items()])
+                   path=send_path(s), modes=[{"id": k, "name": v[1]} for k, v in MODES.items()],
+                   packet_unread=pkt_unread())
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -951,6 +975,175 @@ def gps_gpx(name):
         db.close()
     return Response(text, mimetype="application/gpx+xml",
                     headers={"Content-Disposition": 'attachment; filename="tramper-%s.gpx"' % name})
+
+
+@app.route("/api/packet")
+def api_packet():
+    """What the Packet tab shows: the bridge's packet status, the settings, the terminal's lines after ?term=, the
+    monitor's after ?mon= (when asked), the lists' counters (a list is read again when its counter moves)"""
+    after = int(request.args.get("term", 0) or 0)
+    with pkt_lock:
+        db = pkt()
+        mycall = db.get("mycall")
+        out = {"status": bridge_status().get("packet"), "service": bridge_status().get("service"),
+               "settings": db.settings(), "mycall": mycall, "revs": db.revs(), "recent": db.get("recent", []),
+               "unread": {"aprs": db.aprs_unread(), "mail": db.mail_unread(mycall)},
+               "term": db.term_after(after, 400 if after else 300)}
+        if "mon" in request.args:
+            out["mon"] = db.frames_after(int(request.args.get("mon") or 0), 200)
+    return jsonify(out)
+
+
+@app.route("/api/packet/settings", methods=["POST"])
+def api_packet_settings():
+    with pkt_lock:
+        return ok(settings=pkt().set_settings(request.get_json(force=True) or {}))
+
+
+@app.route("/api/packet/connect", methods=["POST"])
+def api_packet_connect():
+    j = request.get_json(force=True) or {}
+    call, via = packet_store.norm_call(j.get("call")), packet_store.norm_path(j.get("via", ""))
+    with pkt_lock:
+        db = pkt()
+        recent = [r for r in db.get("recent", []) if r != [call, via]]
+        db.put("recent", ([[call, via]] + recent)[:6])
+        db.add_cmd("connect", {"call": call, "via": via})
+    return ok()
+
+
+@app.route("/api/packet/disconnect", methods=["POST"])
+def api_packet_disconnect():
+    with pkt_lock:
+        pkt().add_cmd("disconnect")
+    return ok()
+
+
+@app.route("/api/packet/line", methods=["POST"])
+def api_packet_line():
+    text = str((request.get_json(force=True) or {}).get("text", ""))[:2000]     # empty: Enter alone, on a link
+    with pkt_lock:
+        pkt().add_cmd("line", {"text": text})
+    return ok()
+
+
+@app.route("/api/packet/term", methods=["DELETE"])
+def api_packet_term_clear():
+    with pkt_lock:
+        pkt().term_clear()
+    return ok()
+
+
+@app.route("/packet/terminal.txt")
+def packet_terminal_txt():
+    with pkt_lock:
+        text = pkt().term_text()
+    return Response(text, mimetype="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="packet-terminal-%s.txt"' %
+                             time.strftime("%Y%m%d-%H%M")})
+
+
+@app.route("/api/packet/heard")
+def api_packet_heard():
+    with pkt_lock:
+        return jsonify(heard=pkt().heard_list(200))
+
+
+@app.route("/api/packet/heard", methods=["DELETE"])
+def api_packet_heard_clear():
+    with pkt_lock:
+        pkt().heard_clear()
+    return ok()
+
+
+@app.route("/api/packet/aprs")
+def api_packet_aprs():
+    with pkt_lock:
+        return jsonify(conversations=pkt().aprs_conversations())
+
+
+@app.route("/api/packet/aprs", methods=["POST"])
+def api_packet_aprs_send():
+    j = request.get_json(force=True) or {}
+    with pkt_lock:
+        mid = pkt().aprs_queue(j.get("to"), j.get("text"), bool(j.get("ack", True)), bool(j.get("pos", False)))
+    return ok(id=mid, station=packet_store.norm_call(j.get("to")))
+
+
+@app.route("/api/packet/aprs/<station>")
+def api_packet_thread(station):
+    station = packet_store.norm_call(station)
+    with pkt_lock:
+        return jsonify(station=station, messages=pkt().aprs_thread(station))
+
+
+@app.route("/api/packet/aprs/<station>/read", methods=["POST"])
+def api_packet_thread_read(station):
+    with pkt_lock:
+        return ok(marked=pkt().aprs_read(packet_store.norm_call(station)))
+
+
+@app.route("/api/packet/aprs/<station>", methods=["DELETE"])
+def api_packet_thread_delete(station):
+    with pkt_lock:
+        pkt().aprs_delete(station=packet_store.norm_call(station))
+    return ok()
+
+
+@app.route("/api/packet/aprs/msg/<int:mid>", methods=["DELETE"])
+def api_packet_msg_delete(mid):
+    with pkt_lock:
+        pkt().aprs_delete(mid=mid)
+    return ok()
+
+
+@app.route("/api/packet/aprs/msg/<int:mid>/again", methods=["POST"])
+def api_packet_msg_again(mid):
+    with pkt_lock:
+        return ok(id=pkt().aprs_again(mid))
+
+
+@app.route("/api/packet/mail")
+def api_packet_mail():
+    with pkt_lock:
+        db = pkt()
+        return jsonify(owner=db.get("mycall"), mail=db.list_mail()[::-1])
+
+
+@app.route("/api/packet/mail/<int:mid>")
+def api_packet_mail_get(mid):
+    with pkt_lock:
+        db = pkt()
+        m = db.get_mail(mid)
+        if m is None:
+            abort(404)
+        owner = db.get("mycall") or ""
+        if not m["read"] and owner and m["to"].split("-")[0] == owner:
+            db.mark_mail(mid, True)     # for the owner, read on the phone
+    return jsonify(m)
+
+
+@app.route("/api/packet/mail", methods=["POST"])
+def api_packet_mail_add():
+    j = request.get_json(force=True) or {}
+    to = packet_store.norm_call(j.get("to"))
+    subject = " ".join(str(j.get("subject", "")).split())[:60]
+    body = str(j.get("body", "")).replace("\r\n", "\n").replace("\r", "\n").strip("\n")[:4000]
+    if not body.strip():
+        raise ValueError("Write the message first")
+    with pkt_lock:
+        db = pkt()
+        owner = db.get("mycall")
+        if not owner:
+            raise ValueError("The Pi doesn't know your callsign yet: plug in the radio with its callsign set")
+        return ok(id=db.add_mail(owner, to, subject, body))
+
+
+@app.route("/api/packet/mail/<int:mid>", methods=["DELETE"])
+def api_packet_mail_delete(mid):
+    with pkt_lock:
+        pkt().delete_mail(mid)
+    return ok()
 
 
 @app.route("/api/clock", methods=["POST"])
