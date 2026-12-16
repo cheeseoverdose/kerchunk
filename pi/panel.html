@@ -416,6 +416,21 @@ let S = null, photos = [], sel = null, mode = null, previewV = 0, lastOk = 0;
 const MODE_SECONDS = { robot36: 36, martin1: 114, scottie1: 110, pd120: 126 };
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// A text changed only when it differs: the status comes every second or so, and a page that changes moves an
+// iPhone's view back to a text field that has the focus
+function txt(el, t) { t = String(t); if (el.textContent !== t) el.textContent = t; }
+function cls(el, c) { if (el.className !== c) el.className = c; }
+function hid(el, h) { if (el.hidden !== !!h) el.hidden = !!h; }
+// That pull goes with the focus: a touch anywhere but on a control lets the field go, and so does Enter in a field
+// that sends nothing (the keyboard closes and the value is saved)
+document.addEventListener("touchstart", e => {
+  const a = document.activeElement;
+  if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && !e.target.closest("input, textarea, select, button, label, a"))
+    a.blur();
+}, { passive: true });
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.matches && e.target.matches('input[type=text]:not(#k-text):not(#k-line)')) e.target.blur();
+});
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t);
   toast.t = setTimeout(() => t.classList.remove("on"), 3500); }
 async function api(path, opts = {}) {
@@ -555,28 +570,30 @@ function drawTx(st) {
 // --- Settings ---
 const fields = ["callsign", "caption", "add_weather", "fsk_id", "level", "countdown"];
 function fillSettings(s) {
-  for (const k of fields) { const el = $(k); if (document.activeElement === el) continue;
-    if (el.type === "checkbox") el.checked = s[k]; else el.value = s[k]; }
-  $("levelv").textContent = s.level + "%"; $("countv").textContent = s.countdown + " s";
+  for (const k of fields) { const el = $(k); if (document.activeElement === el || saved !== edits) continue;
+    if (el.type === "checkbox") { if (el.checked !== s[k]) el.checked = s[k]; } else if (el.value !== String(s[k])) el.value = s[k]; }
+  txt($("levelv"), s.level + "%"); txt($("countv"), s.countdown + " s");
   const radio = S && S.path === "radio", r = (S && S.bridge.sstv) || {};
-  $("sendnote").textContent = !s.callsign ? "Set your callsign in Settings first." : radio ?
-    "The radio sends it itself, on the channel it's on. Keep Tools > SSTV open on it." : "Then hold the radio's PTT when the countdown says.";
-  $("send").disabled = !s.callsign;
-  for (const b of $("via").children) b.classList.toggle("on", b.dataset.v === s.send_via);
-  $("vianote").textContent = (radio ? "Now: the radio, through the programming cable." : "Now: the sound card and the APRS-K1 cable.") +
+  txt($("sendnote"), !s.callsign ? "Put your callsign in below first." : radio ?
+    "The radio sends it itself, on the channel it's on. Keep Tools > SSTV open on it." : "Then hold the radio's PTT when the countdown says.");
+  if ($("send").disabled !== !s.callsign) $("send").disabled = !s.callsign;
+  for (const b of $("via").children) if (b.classList.contains("on") !== (b.dataset.v === s.send_via)) b.classList.toggle("on");
+  txt($("vianote"), (radio ? "Now: the radio, through the programming cable." : "Now: the sound card and the APRS-K1 cable.") +
     (s.send_via === "auto" && !radio ? (r.supported === false ? " This radio's firmware has no SSTV over the cable." :
       r.supported ? " For the radio: open Tools > SSTV on it." : " For the radio: plug in the programming cable.") : "") +
-    (s.send_via === "radio" && !(r.supported && r.open) ? " Open Tools > SSTV on the radio, with the programming cable in." : "");
+    (s.send_via === "radio" && !(r.supported && r.open) ? " Open Tools > SSTV on the radio, with the programming cable in." : ""));
 }
 for (const b of $("via").children) b.onclick = async () => {
   try { const j = await api("/api/settings", { body: { send_via: b.dataset.v } }); S.settings = j.settings; poll(); }
   catch (e) { toast(e.message); }
 };
-let saveT = null;
-function saveSoon() { clearTimeout(saveT); saveT = setTimeout(async () => {
+// Edits not saved yet: the status that comes meanwhile leaves the fields alone, or it would put the old values back
+let saveT = null, edits = 0, saved = 0;
+function saveSoon() { const n = ++edits; clearTimeout(saveT); saveT = setTimeout(async () => {
   const body = {}; for (const k of fields) { const el = $(k); body[k] = el.type === "checkbox" ? el.checked : el.value; }
-  try { const j = await api("/api/settings", { body }); S.settings = j.settings; fillSettings(j.settings); refreshPreview(); }
-  catch (e) { toast(e.message); }
+  try { const j = await api("/api/settings", { body }); saved = Math.max(saved, n); S.settings = j.settings;
+    if (saved === edits) fillSettings(j.settings); refreshPreview(); }
+  catch (e) { saved = Math.max(saved, n); toast(e.message); }
 }, 500); }
 for (const k of fields) { $(k).addEventListener(k === "level" || k === "countdown" ? "input" : "change", () => {
   if (k === "level") $("levelv").textContent = $(k).value + "%";
@@ -644,13 +661,17 @@ function drawRx(r) {
   const live = r.state === "receiving", radio = r.via === "radio";
   // What the picture is: going out (the radio's own, forwarded as it sends) or coming in
   const tx = radio && live && r.radio_tx === "sending";
-  $("rx-h").innerHTML = "";
-  if (live) { const d = document.createElement("span"); d.className = "dir " + (tx ? "tx" : "rx"); d.textContent = tx ? "TX" : "RX";
-    $("rx-h").appendChild(d); }
-  $("rx-h").appendChild(document.createTextNode(live ? (tx ? "Sending " : "Receiving ") + r.mode :
+  const head = live ? (tx ? "Sending " : "Receiving ") + r.mode :
     r.state === "listening" ? (radio ? "Listening through the radio" : "Listening") :
-    r.state === "no sound card" ? "No sound card" : r.state === "off" ? "Not listening" : (r.state || "–")));
-  $("rx-img").hidden = !live; $("rx-bar").hidden = !live;
+    r.state === "no sound card" ? "No sound card" : r.state === "off" ? "Not listening" : (r.state || "–");
+  const key = (live ? (tx ? "TX|" : "RX|") : "|") + head;
+  if ($("rx-h").dataset.k !== key) {
+    $("rx-h").dataset.k = key; $("rx-h").innerHTML = "";
+    if (live) { const d = document.createElement("span"); d.className = "dir " + (tx ? "tx" : "rx"); d.textContent = tx ? "TX" : "RX";
+      $("rx-h").appendChild(d); }
+    $("rx-h").appendChild(document.createTextNode(head));
+  }
+  hid($("rx-img"), !live); hid($("rx-bar"), !live);
   if (live) { $("rx-img").src = "/live.jpg?v=" + (++liveV); $("rx-bar").firstChild.style.width = (100 * r.lines / r.total) + "%"; }
   $("rx-note").textContent = live ? r.lines + " of " + r.total + " lines, about " +
       Math.max(0, Math.round(r.seconds - (Date.now() / 1000 - r.started))) + " s to go" + (radio ? " (through the programming cable)" : "") :
@@ -821,32 +842,32 @@ function drawPk(j) {
     note += " Heard " + st.heard + ", sent " + st.sent + (st.dropped ? ", unsent " + st.dropped : "") + (st.lost ? ", lost " + st.lost : "") + ".";
     if (st.refused) { note += " The radio didn't send the last: " + st.refused + "."; warn = true; }
   }
-  $("k-state").textContent = state; $("k-state").className = "big " + (st && st.on ? "good" : warn ? "warn" : "");
-  $("k-note").textContent = note;
-  $("k-onoff").textContent = s.on ? "Turn off" : "Turn on"; $("k-onoff").className = s.on ? "" : "primary";
-  $("k-bm").hidden = !j.unread.aprs; $("k-bm").textContent = j.unread.aprs;
-  $("k-bx").hidden = !j.unread.mail; $("k-bx").textContent = j.unread.mail;
+  txt($("k-state"), state); cls($("k-state"), "big " + (st && st.on ? "good" : warn ? "warn" : ""));
+  txt($("k-note"), note);
+  txt($("k-onoff"), s.on ? "Turn off" : "Turn on"); cls($("k-onoff"), s.on ? "" : "primary");
+  hid($("k-bm"), !j.unread.aprs); txt($("k-bm"), j.unread.aprs);
+  hid($("k-bx"), !j.unread.mail); txt($("k-bx"), j.unread.mail);
   const t = (st && st.term) || { state: "disconnected" }, linked = t.state === "connected";
-  $("k-th").textContent = linked ? "Connected to " + t.peer + (t.via ? " via " + t.via : "") :
-    t.state === "connecting" ? "Connecting to " + t.peer + "…" : t.state === "disconnecting" ? "Disconnecting…" : "Connect";
-  $("k-th").className = linked ? "good" : "";
-  $("k-conn").hidden = t.state !== "disconnected"; $("k-disc").hidden = t.state === "disconnected";
-  $("k-disc").textContent = t.state === "connecting" ? "Cancel" : "Disconnect";
-  $("k-lnote").textContent = linked ? "Lines go to " + t.peer + (t.pending ? " (" + t.pending + " bytes on their way)" : "") + "." :
-    "Not connected: lines go out to " + s.unproto_to + (s.unproto_via ? " via " + s.unproto_via : "") + " for anyone listening (unproto).";
+  txt($("k-th"), linked ? "Connected to " + t.peer + (t.via ? " via " + t.via : "") :
+    t.state === "connecting" ? "Connecting to " + t.peer + "…" : t.state === "disconnecting" ? "Disconnecting…" : "Connect");
+  cls($("k-th"), linked ? "good" : "");
+  hid($("k-conn"), t.state !== "disconnected"); hid($("k-disc"), t.state === "disconnected");
+  txt($("k-disc"), t.state === "connecting" ? "Cancel" : "Disconnect");
+  txt($("k-lnote"), linked ? "Lines go to " + t.peer + (t.pending ? " (" + t.pending + " bytes on their way)" : "") + "." :
+    "Not connected: lines go out to " + s.unproto_to + (s.unproto_via ? " via " + s.unproto_via : "") + " for anyone listening (unproto).");
   const rc = JSON.stringify(j.recent);
   if (rc !== drawPk.rc) { drawPk.rc = rc; const box = $("k-recent"); box.textContent = "";
     for (const [call, via] of j.recent) { const b = document.createElement("button"); b.textContent = call + (via ? " via " + via : "");
       b.onclick = () => { $("k-call").value = call; $("k-via").value = via; }; box.appendChild(b); } }
   fillPkSettings(s);
-  $("k-mnote").textContent = !s.mailbox ? "The mailbox is off (Setup)." : (st && st.mailbox_call ? "Stations connect to " + st.mailbox_call :
+  txt($("k-mnote"), !s.mailbox ? "The mailbox is off (Setup)." : (st && st.mailbox_call ? "Stations connect to " + st.mailbox_call :
     "Stations connect to your callsign with SSID " + s.mailbox_ssid) + " to read what's for them and leave messages" +
     (s.on ? "" : ", while packet is on") + ". You see them all here." +
-    (st && st.mailbox_users && st.mailbox_users.length ? " Connected now: " + st.mailbox_users.join(", ") + "." : "");
-  $("k-kissnote").textContent = st && st.kiss_apps !== null && st.kiss_apps !== undefined ?
+    (st && st.mailbox_users && st.mailbox_users.length ? " Connected now: " + st.mailbox_users.join(", ") + "." : ""));
+  txt($("k-kissnote"), st && st.kiss_apps !== null && st.kiss_apps !== undefined ?
     "Apps connect to " + (document.querySelector(".pname").textContent || "tramper.local") + " (or 10.42.0.1), port 8001, as a KISS TNC over TCP. " +
     st.kiss_apps + (st.kiss_apps === 1 ? " app connected" : " apps connected") + ": packet stays on while one is." :
-    "The radio sends only frames from your callsign, whatever an app asks.";
+    "The radio sends only frames from your callsign, whatever an app asks.");
 }
 function termLine(box, r) {
   if (r.cont && box.lastChild) { box.lastChild.lastChild.textContent += r.text; return; }
@@ -975,14 +996,14 @@ const pkFields = ["term_ssid", "mailbox_ssid", "mailbox", "unproto_to", "unproto
 for (const id of ["k-s-term_ssid", "k-s-mailbox_ssid"]) for (let i = 0; i <= 15; i++) {
   const o = document.createElement("option"); o.value = i; o.textContent = i ? "-" + i : "none (0)"; $(id).appendChild(o); }
 function fillPkSettings(s) { for (const k of pkFields) { const el = $("k-s-" + k); if (document.activeElement === el) continue;
-  if (el.type === "checkbox") el.checked = s[k]; else el.value = s[k]; } }
+  if (el.type === "checkbox") { if (el.checked !== s[k]) el.checked = s[k]; } else if (el.value !== String(s[k])) el.value = s[k]; } }
 for (const k of pkFields) $("k-s-" + k).addEventListener("change", async () => {
   const el = $("k-s-" + k);
   try { const j = await api("/api/packet/settings", { body: { [k]: el.type === "checkbox" ? el.checked : el.value } });
     if (PK) PK.settings = j.settings; el.blur(); fillPkSettings(j.settings); }
   catch (e) { toast(e.message); el.blur(); if (PK) fillPkSettings(PK.settings); } });
 function drawPkBadge(n) {
-  const b = $("k-nav"); b.hidden = !n; b.textContent = n;
+  const b = $("k-nav"); hid(b, !n); txt(b, n);
   if (pkUnreadSeen !== null && n > pkUnreadSeen && !pkOn()) toast("A new message: see the Packet tab");
   pkUnreadSeen = n;
 }
@@ -1007,14 +1028,14 @@ async function poll() {
   try {
     const j = await api("/api/status");
     const first = !S; S = j; lastOk = Date.now();
-    $("conn").textContent = "connected"; $("conn").className = "good";
+    txt($("conn"), "connected"); cls($("conn"), "good");
     if (first) { mode = j.settings.mode; drawModes(); fillSettings(j.settings); loadPatterns().then(() => loadPhotos()); }
     else fillSettings(j.settings);
     drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(j.packet_unread || 0);
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
     if ($("s-gps").classList.contains("on")) loadGps();
   } catch (e) {
-    if (Date.now() - lastOk > 4000) { $("conn").textContent = "not connected"; $("conn").className = "bad"; }
+    if (Date.now() - lastOk > 4000) { txt($("conn"), "not connected"); cls($("conn"), "bad"); }
   }
   const tx = S && ["preparing", "countdown", "sending"].includes(S.sender.state), rx = S && S.rx.state === "receiving";
   pollT = setTimeout(poll, tx ? 400 : rx ? 1000 : 1500);
