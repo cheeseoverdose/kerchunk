@@ -14,6 +14,10 @@
 #   Packet    packet radio through the radio on the programming cable (the bridge runs it: radio_packet.py, packet.py,
 #             packet_store.py): APRS text messages, a terminal for BBSs, nodes and other stations, your own mailbox
 #             others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS TNC
+#   Radio     NZART's repeater maps and its 2 m / 70 cm band plan, kept on the Pi for the field; the radio's firmware
+#             (Tramper Nav Basic's builds, fetched from GitHub by themselves, installed over the programming cable) and
+#             its codeplug (backed up by itself, restored, edited in RadioFoundry's Codeplug Editor on the phone):
+#             radio_panel.py
 #   Pi        clock (set from the phone or the radio's GPS), temperature, storage, restart, shut down
 #
 # SSTV goes two ways. With the programming cable in and Tools > SSTV open on the radio (Tramper Nav Basic), the
@@ -48,6 +52,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gps_store    # noqa: E402
 import packet_store  # noqa: E402
+import radio_panel  # noqa: E402
 DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
 RUN = os.environ.get("TRAMPER_PI_RUN", "/run/tramper-pi")
 PHOTOS = os.path.join(DATA, "photos")
@@ -104,6 +109,7 @@ VIA = ("auto", "radio", "card")
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
+app.register_blueprint(radio_panel.bp)
 lock = threading.Lock()
 
 
@@ -776,7 +782,7 @@ def api_status():
     s = load_settings()
     return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
                    path=send_path(s), modes=[{"id": k, "name": v[1]} for k, v in MODES.items()],
-                   packet_unread=pkt_unread())
+                   packet_unread=pkt_unread(), radio=radio_panel.status())
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -868,6 +874,9 @@ def api_stop():
 def api_bridge(action):
     if action not in ("start", "stop", "restart"):
         abort(404)
+    if action != "stop" and radio_panel.cable.owner:
+        raise ValueError("The programming cable is in use (%s): the bridge starts again by itself when that is done"
+                         % ("the Codeplug Editor" if radio_panel.cable.owner == "editor" else "a radio job"))
     code, out = run("systemctl", action, BRIDGE_UNIT, timeout=30)
     if code != 0:
         raise ValueError(out or "systemctl failed")

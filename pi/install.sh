@@ -1,7 +1,8 @@
 #!/bin/sh
 # install.sh - turn a Raspberry Pi running Raspberry Pi OS Lite into the radio's companion: the Kestrel DROP to radio
-# bridge, the radio's GPS copy, SSTV sending and colour SSTV receiving, with its own Wi-Fi hotspot and a control panel
-# for your phone, all started at power-up and nothing else. Run it once, with the Pi on the internet by Ethernet:
+# bridge, the radio's GPS copy, SSTV sending and colour SSTV receiving, packet radio, the radio's firmware updates and
+# codeplug backups, NZART's repeater maps and band plans, with its own Wi-Fi hotspot and a control panel for your phone,
+# all started at power-up and nothing else. Run it once, with the Pi on the internet by Ethernet:
 #
 #     sudo sh install.sh                                   asks for a password for the Pi's Wi-Fi
 #     sudo sh install.sh --wifi-password 'longpassword'    the same without asking
@@ -36,25 +37,27 @@ while [ ${#PASS} -lt 8 ]; do
 	read -r PASS
 done
 
-echo "== Packages: Bluetooth LE, serial, the web panel, SSTV pictures and sound, the hotspot"
+echo "== Packages: Bluetooth LE, serial, the web panel, SSTV pictures and sound, the band plan's pages, the hotspot"
 apt-get update
 apt-get install -y python3-bleak python3-serial bluez rfkill \
 	python3-flask python3-waitress python3-pil python3-numpy python3-venv python3-pip fonts-dejavu-core \
-	alsa-utils dnsmasq-base iw
+	alsa-utils dnsmasq-base iw poppler-utils
 command -v nmcli >/dev/null || { echo "This needs Raspberry Pi OS Bookworm or newer (NetworkManager)."; exit 1; }
 
-echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet), the SSTV receiver, the panel"
+echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, codeplug backups), the SSTV"
+echo "   receiver, the panel, and the hourly fetch (firmware builds, NZART's maps)"
 install -d /opt/tramper-pi
-install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py /opt/tramper-pi/
+install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py /opt/tramper-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
-	/opt/tramper-pi/
+	radio_panel.py codeplug_store.py pi_link.js /opt/tramper-pi/
 rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge
 [ -x /opt/tramper-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tramper-pi/venv
 /opt/tramper-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"
-install -m 644 kestrel-bridge.service sstv-rx.service tramper-pi.service /etc/systemd/system/
+install -m 644 kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-fetch.service tramper-fetch.timer \
+	/etc/systemd/system/
 
 systemctl daemon-reload
-systemctl enable bluetooth.service kestrel-bridge.service sstv-rx.service tramper-pi.service
+systemctl enable bluetooth.service kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-fetch.timer
 
 # Days in the GPS tab are New Zealand days, unless the Pi was given its own time zone
 [ "$(timedatectl show -p Timezone --value 2>/dev/null)" = "Etc/UTC" ] && timedatectl set-timezone Pacific/Auckland
@@ -102,10 +105,14 @@ for s in triggerhappy.service cups.service cups-browsed.service ModemManager.ser
 done
 
 systemctl restart kestrel-bridge.service sstv-rx.service tramper-pi.service
+systemctl restart tramper-fetch.timer
+# The first fetch now, while the Pi is on the internet: the newest firmware build (its tools back up the codeplug), and
+# NZART's maps and band plans. It goes on in the background: journalctl -u tramper-fetch -f
+systemctl start --no-block tramper-fetch.service
 echo
 echo "== Done. On your phone: join the Wi-Fi \"$SSID\" and the panel pops up. In Safari it's http://$NAME.local"
 echo "   (Share > Add to Home Screen gives it an icon). SSH from now on: ssh $(logname 2>/dev/null || echo user)@$NAME.local"
-echo "   Logs: journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -f"
+echo "   Logs: journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -f"
 
 if [ -n "$READONLY" ]; then
 	echo "== Read-only SD card (takes effect after the reboot)"

@@ -18,6 +18,11 @@ it directly (no router) and runs everything from Safari:
   through the radio: a terminal for BBSs, nodes and other stations, your own
   mailbox others connect to, the channel's chat, the stations heard. The
   radio can also be a KISS TNC for APRS apps on the Pi's Wi-Fi.
+- **Radio:** NZART's repeater maps and its 2 m / 70 cm band plan, kept on the
+  Pi for the field. The radio's firmware: each new Tramper Nav Basic build
+  fetched from GitHub by itself, installed from your phone over the
+  programming cable. Its codeplug: backed up by itself, written back, and
+  edited on your phone in RadioFoundry's Codeplug Editor.
 - **Pi:** clock, temperature, storage, restart and shut down.
 
 ```
@@ -82,7 +87,8 @@ sudo sh tramper-pi-main/pi/install.sh
 
 It asks for a password for the Pi's Wi-Fi (8 or more characters), installs
 everything, and starts the bridge, the SSTV receiver, the hotspot and the
-panel. It also renames the Pi **tramper**: from now on it is `tramper.local`
+panel. While it still has the internet it then fetches the newest firmware
+build and NZART's maps in the background (a few minutes). It also renames the Pi **tramper**: from now on it is `tramper.local`
 (in Termius too: change the host from `raspberrypi.local`). Run it again any
 time to update them or change the password: copy the new `pi` folder over the
 old one first (`scp -r pi user@tramper.local:` puts it in your home folder;
@@ -218,6 +224,55 @@ Connected mode is AX.25 2.2's (modulo 8, 128 bytes a frame, two frames out
 at a time to fit the radio's queue), so it works with FBB, BPQ and JNOS BBSs
 and nodes, and with other Tramper Pis.
 
+## The Radio tab
+
+**Repeaters** shows NZART's ten repeater maps (VHF and UHF for each island,
+data and digipeaters, Wellington and Wairarapa, the National System, the
+AREC ZL TRBO DMR network and the beacons). Tap one to open it: **+** and **−**
+zoom, **Open** gives it to Safari to zoom further or save to Photos. **Band
+plans** shows NZART's 2 m and 70 cm band plan page by page, with the PDFs of
+it and of the whole band plan. The Pi fetches them from nzart.org.nz while it
+has the internet (at home on Ethernet), looks for newer ones once a day, and
+finds next year's maps by itself. They are NZART's: they stay on the Pi, for
+you.
+
+**Firmware** says what the radio runs and what the Pi has. Each push to
+Tramper Nav Basic that builds clean is a release on GitHub, and the Pi looks
+for a new one every hour while it has the internet, checks every file against
+the release's checksums, and keeps the newest five and the one on the radio.
+**Install** writes it over the programming cable with the radio on and
+running Tramper Nav Basic: no keys to hold, only the parts that changed are
+written, and the codeplug, the settings and the codec stay. The Pi backs up
+the codeplug first, and checks the radio runs the new build after its
+restart.
+
+If the radio won't start, or runs Baofeng's firmware, it can only go through
+its update mode (**The radio won't start?**). That erases the codec too, so the
+Pi needs your stock firmware file once (DM32.01.01.049 or DM32.00.01.046) to
+make it again; the file stays on the Pi. Tap **Install the newest through
+update mode**, switch the radio off, hold PTT and SK1, switch it on and let
+go: the screen stays dark while it writes. This way hasn't been tried through
+the Pi on a radio yet; the RadioFoundry web installer is the tried way back.
+
+**Codeplug** lists the backups. The bridge backs the codeplug up whenever the
+radio comes onto the cable and checks it every 10 minutes (only the parts
+that changed are read, so a check takes a moment); one the same as the last
+isn't kept twice, and the newest 30 are kept. **Back up now**, **Download** (a
+.bin that opens in the Codeplug Editor and RadioFoundry's tools), and **Write
+it to the radio** (the Pi backs up what the radio has first, so you can go
+back; only to the radio the backup is from).
+
+**Codeplug Editor** opens RadioFoundry's editor from the newest build, in a new
+tab. It reads and writes the radio through the Pi's cable, so it works in
+Safari on the phone (no Web Serial needed). While it reads or writes, the
+cable is the editor's: weather, the GPS copy and packet pause, and carry on
+a minute and a half after its last read or write, or when its tab closes
+(**Give the cable back** does it at once).
+
+The Pi runs the RadioFoundry tools that come with each build, as root: it
+trusts the releases of github.com/cheeseoverdose/tramper-nav-basic as it
+trusts the install from GitHub.
+
 ## Weather
 
 As before: the radio needs Tools > APRS > **KISS on USB off**, and Kestrel LiNK
@@ -233,9 +288,15 @@ The weather sentences and the GPS copy share the cable: the Pi takes turns.
 - **Hum in pictures heard or sent:** the Pi and the radio joined by two cables
   can make a ground loop. A USB isolator (an ADUM3160 board) between the Pi and
   the sound card breaks it.
-- **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -f`.
+- **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -f`.
 - **Tests:** `python3 -m unittest discover -s tests` from the repository's top
-  folder: packet radio against a stand-in for the radio, two Pis talking.
+  folder: packet radio against a stand-in for the radio, two Pis talking, the
+  firmware builds and NZART's maps against stand-ins for GitHub and
+  nzart.org.nz, the codeplug backups and the Radio tab. With a Tramper Nav
+  Basic checkout beside it (`RFOUNDRY_CHECKOUT=../tramper-nav-basic`, cpsSim
+  built) they also drive RadioFoundry's tools against a simulated radio, and
+  with `RFOUNDRY_EDITOR` (the site's build) the Codeplug Editor in a headless
+  browser through the Pi.
 - **Anyone on the Pi's Wi-Fi can use the panel,** so keep the password to yourself.
 - **A laptop instead of the Pi** for the weather and the GPS copy:
   `pip install bleak pyserial`, then `python kestrel_serial_bridge.py`

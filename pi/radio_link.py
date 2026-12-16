@@ -7,6 +7,11 @@
 # the radio is the Pi's 1200 baud modem on the FM channel it is on while the panel has packet on, and the radio's APRS
 # messages list is copied, and ours sent, whenever the radio answers.
 #
+# The codeplug is backed up whenever the radio comes onto the cable, and checked again every 10 minutes
+# (codeplug_store.py keeps the backups): with the fast codeplug protocol of the Tramper Nav Basic build the Pi has
+# (fw_store.py), only the 4 KB blocks whose CRC differs from the last backup are read, so a check with nothing changed
+# is three requests. A read never changes anything on the radio.
+#
 # SSTV through the cable (radio_sstv.py), with Tools > SSTV open on the radio: a picture the phone panel leaves in
 # SSTV_SPOOL is sent by the radio itself (it keys, no PTT to hold), and what the radio's SSTV screen hears and sends is
 # forwarded to the Pi (as the tone's frequency the radio measures) and decoded in colour, kept with the pictures the
@@ -48,6 +53,9 @@ PING_EVERY_S = 5.0                  # looking for the radio
 INFO_EVERY_S = 10.0                 # with it: new points, the fix
 LISTS_EVERY_S = 600.0               # waypoints and courses again at least this often
 CLOCK_SLACK_S = 2.0
+BACKUP_AFTER_S = 3.0                # the codeplug backed up this long after the radio answers (the GPS copy first)
+BACKUP_EVERY_S = 600.0              # and checked again this often
+BACKUP_RETRY_S = 120.0              # after a failed read
 
 
 class LinkError(Exception):
@@ -201,10 +209,32 @@ def set_clock(t, log):
         return False
 
 
+class PortTransport:
+    """The bridge's open port as the fast codeplug protocol's transport (tools/cps_client.py SerialTransport's
+    methods): the port stays open after"""
+
+    def __init__(self, ser):
+        self.s = ser
+
+    def write(self, b):
+        self.s.write(b)
+        self.s.flush()
+
+    def read(self, n, timeout):
+        end = time.monotonic() + timeout
+        out = b""
+        while len(out) < n and time.monotonic() < end:
+            out += self.s.read(n - len(out))
+        return out
+
+    def close(self):
+        pass
+
+
 class RadioLink(threading.Thread):
     """The cable's one owner: weather sentences out, the GPS copy in"""
 
-    def __init__(self, want_port, store, status, log, dry_run=False, clock=True, packet_store=None):
+    def __init__(self, want_port, store, status, log, dry_run=False, clock=True, packet_store=None, backups=True):
         super().__init__(daemon=True, name="radio")
         self.want, self.store, self.status, self.log = want_port, store, status, log
         self.packet = None              # radio_packet.Driver: packet radio and the APRS messages
@@ -226,6 +256,10 @@ class RadioLink(threading.Thread):
         self.sstv = None                # the radio's SSTV: None (not asked yet), False (its firmware has none), or dict
         self.next_sstv = self.next_track = 0.0
         self.hearing = None             # radio_sstv.Hearing while the radio's SSTV screen is open
+        self.features = []              # the radio's VERSION features
+        self.backup_due = None          # when the codeplug is backed up next (None: not with this radio)
+        self.cps_fast = None            # the build's tools/cps_fast.py, once loaded
+        self.backups = backups          # back up the codeplug (codeplug_store.py)
         try:
             os.makedirs(SSTV_SPOOL, exist_ok=True)
         except OSError:
@@ -320,6 +354,8 @@ class RadioLink(threading.Thread):
                     self._sstv_track()
                 elif self.packet is not None and self.packet.due(now):
                     self.packet.step(now)
+                elif self.radio is not None and self.backup_due is not None and now >= self.backup_due:
+                    self._backup()
                 elif self.radio is not None and now >= self.next_info:
                     self._sync()
                 fast = self.hearing is not None or (self.packet is not None and self.packet.busy())
@@ -355,6 +391,8 @@ class RadioLink(threading.Thread):
         except LinkError:
             uid = "radio"
         self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", "")}
+        self.features = kv.get("features", "").split(",")
+        self.backup_due = time.monotonic() + BACKUP_AFTER_S if self.backups and "CPS_FAST" in self.features else None
         self.misses = 0
         self.sstv = None
         self.next_info = self.next_lists = self.next_sstv = 0.0
@@ -445,6 +483,55 @@ class RadioLink(threading.Thread):
             self._between()
         return items
 
+
+    # --- the codeplug's backups (codeplug_store.py) ---
+    def _tools(self):
+        """The build's tools/cps_fast.py (fw_store.py keeps the builds), or None while the Pi has none. Loaded once: a newer
+        build's are taken when the bridge starts again (after an update, the editor, a restart)"""
+        if self.cps_fast is None:
+            import fw_store
+            path = fw_store.tools_dir()
+            if path is None:
+                return None
+            for sub in ("stub", "tools"):
+                if os.path.join(path, sub) not in sys.path:
+                    sys.path.insert(0, os.path.join(path, sub))
+            import cps_fast
+            self.cps_fast = cps_fast
+        return self.cps_fast
+
+    def _backup(self):
+        import codeplug_store
+        self.backup_due = time.monotonic() + BACKUP_RETRY_S
+        try:
+            cps_fast = self._tools()
+        except Exception as e:
+            self.log("Codeplug backup: the build's tools:", e)
+            self.backup_due = time.monotonic() + BACKUP_EVERY_S
+            return
+        if cps_fast is None:
+            self.backup_due = time.monotonic() + BACKUP_EVERY_S     # no build on the Pi yet
+            return
+        self._flush_weather()
+        wait = GAP_S - (time.monotonic() - self.last_line)
+        if wait > 0:
+            time.sleep(wait)
+        uid, t0 = self.radio["id"], time.monotonic()
+        link = cps_fast.FastLink(PortTransport(self.ser), timeout=2.0)
+        try:
+            img = link.read_image(codeplug_store.REGIONS, cache=codeplug_store.newest_image(uid))
+        except cps_fast.FastError as e:
+            self.log("Codeplug backup:", e)
+            self.status(codeplug={"error": str(e), "checked": time.time()})
+            return
+        meta, new = codeplug_store.add(uid, img, "automatic", firmware=self.radio["firmware"],
+                                       board=self.radio["board"])
+        self.backup_due = time.monotonic() + BACKUP_EVERY_S
+        if new:
+            self.log("Codeplug backed up: %s (%d block(s) read, %.1f s)" % (meta["id"], link.moved,
+                                                                             time.monotonic() - t0))
+        self.status(codeplug={"backup": meta["id"], "new": new, "moved": link.moved, "checked": time.time(),
+                              "radio": uid, "error": None})
 
     # --- SSTV through the cable (radio_sstv.py) ---
     def _sstv_status(self):

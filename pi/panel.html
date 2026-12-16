@@ -65,7 +65,7 @@ input[type=range] { width:100%; accent-color:var(--accent); }
   margin:0 0 14px; font-size:14px; }
 .warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
 pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--dim); max-height:260px; overflow:auto; margin:10px 0 0; }
-nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(6, minmax(0, 1fr));
+nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(7, minmax(0, 1fr));
   background:#0c1013; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
 nav button { background:none; border-radius:0; min-height:58px; flex-direction:column; gap:2px; font-size:12px; font-weight:500; color:var(--dim); }
 nav button svg { width:24px; height:24px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
@@ -77,6 +77,29 @@ nav .badge { position:absolute; top:5px; left:calc(50% + 5px); }
 .tabs5 { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:5px; margin:0 0 14px; }
 .tabs5 button { background:#222a31; font-weight:500; padding:8px 2px; min-height:42px; font-size:13px; gap:3px; }
 .tabs5 button.on { background:#2f4a31; outline:2px solid var(--accent); }
+.tabs4 { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px; margin:0 0 14px; }
+.tabs4 button { background:#222a31; font-weight:500; padding:8px 2px; min-height:42px; font-size:13px; }
+.tabs4 button.on { background:#2f4a31; outline:2px solid var(--accent); }
+.maps { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px 10px; margin-top:10px; }
+.maps a { display:block; color:var(--fg); text-decoration:none; font-size:13px; line-height:1.25; }
+.maps img { width:100%; aspect-ratio:400/284; object-fit:cover; border-radius:9px; display:block; background:#f4f4f0;
+  margin-bottom:5px; }
+.pages img { width:100%; display:block; border-radius:6px; margin-top:10px; background:#fff; }
+.btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } .btns > * { flex:1 1 140px; }
+.list button.sel { outline:2px solid var(--accent); }
+details.card summary { cursor:pointer; color:var(--dim); font-weight:600; font-size:15px; text-transform:uppercase;
+  letter-spacing:.04em; list-style:none; } details.card summary::-webkit-details-marker { display:none; }
+details.card summary::after { content:" ›"; } details.card[open] summary::after { content:" ⌄"; }
+details.card[open] summary { margin-bottom:10px; }
+#view { position:fixed; inset:0; z-index:11; display:none; flex-direction:column; background:#000; }
+#view.on { display:flex; }
+#view .vbar { display:flex; gap:8px; padding:calc(env(safe-area-inset-top) + 8px) 10px 8px; background:#101418;
+  align-items:center; }
+#view .vbar button, #view .vbar a { min-height:42px; padding:8px 14px; }
+#view .vbar span { flex:1; min-width:0; font-size:14px; color:var(--dim); overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; }
+#v-scroll { flex:1; overflow:auto; -webkit-overflow-scrolling:touch; background:#fff; }
+#v-img { display:block; width:100%; max-width:none; }
 .list button { width:100%; justify-content:space-between; background:#222a31; margin-top:8px; font-weight:500;
   text-align:left; gap:10px; }
 .list button span:first-child { min-width:0; overflow:hidden; }
@@ -368,6 +391,102 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   </div>
 </section>
 
+<section id="s-radio">
+  <div class="tabs4" id="r-tabs">
+    <button data-r="rep" class="on">Repeaters</button>
+    <button data-r="plan">Band plans</button>
+    <button data-r="fw">Firmware</button>
+    <button data-r="cp">Codeplug</button>
+  </div>
+
+  <div class="card" id="r-job" hidden>
+    <h2 id="r-jt"></h2>
+    <div class="big" id="r-jstep" style="font-size:21px"></div>
+    <div class="bar" id="r-jbar" hidden style="margin:10px 0"><i></i></div>
+    <p class="note" id="r-jnote"></p>
+    <pre id="r-jlog" hidden></pre>
+    <div class="row" style="margin-top:10px"><button id="r-jlogb">Show the log</button><button id="r-jdone" hidden>OK</button></div>
+  </div>
+
+  <div id="r-rep">
+    <div class="card">
+      <h2>NZART repeater maps</h2>
+      <p class="note" id="r-mnote" style="margin-top:0"></p>
+      <div class="maps" id="r-maps"></div>
+      <div class="btns"><a class="btn" id="r-mpdf" target="_blank" rel="noopener" hidden>All maps (PDF)</a><button id="r-mcheck">Check for new maps</button></div>
+      <p class="note">The maps are NZART's (nzart.org.nz), kept on the Pi so they're here without the internet. Corrections go to maps@nzart.org.nz.</p>
+    </div>
+  </div>
+
+  <div id="r-plan" hidden>
+    <div class="card">
+      <h2 id="r-p2t">2 m and 70 cm band plan</h2>
+      <p class="note" id="r-pnote" style="margin-top:0"></p>
+      <div class="pages" id="r-pages"></div>
+      <div class="btns"><a class="btn" id="r-p2pdf" target="_blank" rel="noopener" hidden>This plan (PDF)</a><a class="btn" id="r-pall" target="_blank" rel="noopener" hidden>All bands (PDF)</a></div>
+      <p class="note">NZART's band plans (nzart.org.nz), kept on the Pi with the maps and checked for newer ones once a day while the Pi has the internet.</p>
+    </div>
+  </div>
+
+  <div id="r-fw" hidden>
+    <div class="card">
+      <h2>The radio's firmware</h2>
+      <div class="big" id="f-state" style="font-size:22px">–</div>
+      <div class="kv" style="margin-top:8px">
+        <div>On the radio</div><div id="f-radio">–</div>
+        <div>Newest on the Pi</div><div id="f-newest">–</div>
+      </div>
+      <p class="note" id="f-subject"></p>
+      <div class="btns"><button class="primary" id="f-install" hidden>Install the newest</button></div>
+      <p class="note">Over the programming cable, with the radio on and running Tramper Nav Basic: no keys to hold. Its codeplug, settings and codec stay, and the Pi backs up the codeplug first. The radio restarts at the end.</p>
+    </div>
+    <div class="card">
+      <h2>Builds on the Pi</h2>
+      <div class="list" id="f-list"></div>
+      <div class="card" id="f-sel" hidden style="background:#151b20;margin:10px 0 0">
+        <b id="f-seltag"></b><p class="note" id="f-selnote" style="margin-top:4px"></p>
+        <div class="btns"><button id="f-selinstall">Install this one</button><a class="btn" id="f-seldl">Download</a></div>
+      </div>
+      <p class="note" id="f-checked"></p>
+      <div class="btns"><button id="f-check">Check now</button></div>
+      <p class="note">While the Pi has the internet (Ethernet at home) it looks for a new build every hour, and keeps the newest five and the one on the radio.</p>
+    </div>
+    <details class="card">
+      <summary>The radio won't start?</summary>
+      <p class="note" style="margin-top:0">Then it can only be installed through the radio's update mode, as on Baofeng's firmware. That erases the codec slot, so it needs the codec from your stock firmware file (DM32.01.01.049 or DM32.00.01.046). The file stays on the Pi and never goes anywhere else.</p>
+      <p id="f-stock" class="note"></p>
+      <div class="btns"><label class="btn" id="f-stockadd">Add your stock file<input id="f-stockfile" type="file" hidden></label><button class="danger" id="f-stockdel" hidden>Remove it</button></div>
+      <div class="btns"><button id="f-boot" disabled>Install the newest through update mode</button></div>
+      <p class="note">The Pi waits two minutes for the radio: switch it off, hold PTT and SK1, switch it on, then let go. The screen stays dark while it writes.</p>
+    </details>
+  </div>
+
+  <div id="r-cp" hidden>
+    <div class="card">
+      <h2>The radio's codeplug</h2>
+      <div class="kv">
+        <div>Radio</div><div id="c-radio">–</div>
+        <div>Last checked</div><div id="c-checked">–</div>
+        <div>Backups</div><div id="c-count">–</div>
+      </div>
+      <div class="btns"><button id="c-backup">Back up now</button><a class="btn primary" id="c-editor" href="/editor/codeplug/" target="_blank" rel="noopener">Codeplug Editor</a></div>
+      <div class="btns" id="c-cablebox" hidden><button class="danger" id="c-cable">Give the cable back</button></div>
+      <p class="note" id="c-note">The Pi backs the codeplug up by itself whenever the radio comes onto the cable, and checks it every 10 minutes. A backup the same as the last one isn't kept twice; the newest 30 are kept.</p>
+      <p class="note">The editor has the programming cable while it reads or writes: weather, the GPS copy and packet pause, and carry on a minute and a half after its last read or write.</p>
+    </div>
+    <div class="card">
+      <h2>Backups</h2>
+      <div class="list" id="c-list"></div>
+      <div class="card" id="c-sel" hidden style="background:#151b20;margin:10px 0 0">
+        <b id="c-seltitle"></b><p class="note" id="c-selnote" style="margin-top:4px"></p>
+        <div class="btns"><a class="btn" id="c-seldl">Download</a><button id="c-selrestore">Write it to the radio</button><button class="danger" id="c-seldel">Delete</button></div>
+      </div>
+      <p class="note" id="c-none" hidden>No backups yet: plug in the radio with the programming cable.</p>
+      <p class="note">A downloaded backup opens in the Codeplug Editor (Open file) and in RadioFoundry's tools.</p>
+    </div>
+  </div>
+</section>
+
 <section id="s-pi">
   <div class="card">
     <h2>The Pi</h2>
@@ -395,6 +514,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   <button data-s="s-gps"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>GPS</button>
   <button data-s="s-wx"><svg viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0z"/></svg>Weather</button>
   <button data-s="s-pkt"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>Packet<span class="badge" id="k-nav" hidden></span></button>
+  <button data-s="s-radio"><svg viewBox="0 0 24 24"><rect x="6" y="8" width="12" height="14" rx="2"/><path d="M9 8V2M9 12h6M9 16h6"/></svg>Radio</button>
   <button data-s="s-pi"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg>Pi</button>
 </nav>
 
@@ -408,6 +528,11 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   <button id="tx-close" style="min-width:200px" hidden>Close</button>
 </div>
 <div id="toast"></div>
+<div id="view">
+  <div class="vbar"><button id="v-out" aria-label="Zoom out">−</button><button id="v-in" aria-label="Zoom in">+</button>
+    <span id="v-title"></span><a class="btn" id="v-open" target="_blank" rel="noopener">Open</a><button id="v-close">Close</button></div>
+  <div id="v-scroll"><img id="v-img" alt=""></div>
+</div>
 
 <script>
 "use strict";
@@ -434,7 +559,7 @@ document.addEventListener("keydown", e => {
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t);
   toast.t = setTimeout(() => t.classList.remove("on"), 3500); }
 async function api(path, opts = {}) {
-  const o = { method: opts.method || (opts.body ? "POST" : "GET"), headers: {} };
+  const o = { method: opts.method || (opts.body ? "POST" : "GET"), headers: { "X-Tramper": "1" } };
   if (opts.body !== undefined) { o.body = JSON.stringify(opts.body); o.headers["Content-Type"] = "application/json"; }
   const r = await fetch(path, o);
   const j = await r.json().catch(() => ({}));
@@ -453,6 +578,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (b.dataset.s === "s-gps") loadGps(true).catch(e => toast(e.message));
   if (b.dataset.s === "s-rx") loadReceived().catch(e => toast(e.message));
   if (b.dataset.s === "s-pkt") pkPoll();
+  if (b.dataset.s === "s-radio") rLoad();
 });
 
 // --- Pictures ---
@@ -1008,6 +1134,210 @@ function drawPkBadge(n) {
   pkUnreadSeen = n;
 }
 
+// --- Radio: NZART's repeater maps and band plan, the firmware, the codeplug ---
+let rSub = "rep", NZ = null, NZkey = "", RF = null, RC = null, rBuild = null, rBackup = null, rJobSeen = null, rJobDone = null,
+  rLoadedAt = 0;
+const rOn = () => $("s-radio").classList.contains("on");
+const nzUrl = name => "/nzart/" + encodeURIComponent(name);
+document.querySelectorAll("#r-tabs button").forEach(b => b.onclick = () => {
+  rSub = b.dataset.r;
+  document.querySelectorAll("#r-tabs button").forEach(x => x.classList.toggle("on", x === b));
+  for (const k of ["rep", "plan", "fw", "cp"]) hid($("r-" + k), k !== rSub);
+  rLoad();
+});
+async function rLoad() {
+  rLoadedAt = Date.now();
+  try {
+    if (rSub === "rep" || rSub === "plan") { NZ = await api("/api/nzart"); drawNz(); }
+    else if (rSub === "fw") { RF = await api("/api/firmware"); drawFw(); }
+    else { RC = await api("/api/codeplug"); drawCp(); }
+  } catch (e) { toast(e.message); }
+}
+// The maps and the band plan's pages: drawn again only when they change
+function drawNz() {
+  const n = NZ, key = JSON.stringify([n.maps, n.plans]);
+  const have = n.maps.length > 0, p2 = n.plans.find(p => p.kind === "2m70"), pall = n.plans.find(p => p.kind === "all");
+  if (key !== NZkey) {
+    NZkey = key;
+    const box = $("r-maps"); box.textContent = "";
+    for (const m of n.maps) {
+      const a = document.createElement("a"); a.href = nzUrl(m.file);
+      a.innerHTML = "<img alt='' loading='lazy'><span></span>";
+      a.firstChild.src = nzUrl(m.thumb_file || m.file); a.lastChild.textContent = m.title;
+      a.onclick = e => { e.preventDefault(); view(nzUrl(m.file), m.title); };
+      box.appendChild(a);
+    }
+    const pages = $("r-pages"); pages.textContent = "";
+    for (const [i, name] of ((p2 && p2.pages) || []).entries()) {
+      const im = document.createElement("img"); im.alt = ""; im.loading = "lazy"; im.src = nzUrl(name);
+      im.onclick = () => view(nzUrl(name), (p2.title || "Band plan") + ", page " + (i + 1));
+      pages.appendChild(im);
+    }
+  }
+  const checked = n.checked ? " Checked " + ago(Date.now() / 1000 - n.checked) + (n.fetch_ok === false ? ": " + n.error : "") + "." : "";
+  txt($("r-mnote"), have ? "Updated " + (n.maps_updated || "by NZART") + ". Tap a map to open it and zoom in." + checked
+    : "Not on the Pi yet. Connect the Pi to the internet (Ethernet at home) and tap Check for new maps." + checked);
+  hid($("r-mpdf"), !n.maps_pdf); if (n.maps_pdf) $("r-mpdf").href = nzUrl(n.maps_pdf.file);
+  $("r-mcheck").disabled = n.checking; txt($("r-mcheck"), n.checking ? "Checking…" : "Check for new maps");
+  txt($("r-pnote"), p2 ? (p2.updated ? "From the " + p2.updated + " review. " : "") + ((p2.pages || []).length ? "Tap a page to zoom in." : "Open the PDF below.")
+    : "Not on the Pi yet: it comes with the maps (Repeaters, Check for new maps).");
+  hid($("r-p2pdf"), !p2); if (p2) $("r-p2pdf").href = nzUrl(p2.file);
+  hid($("r-pall"), !pall); if (pall) { $("r-pall").href = nzUrl(pall.file); txt($("r-pall"), "All bands" + (pall.updated ? ", " + pall.updated : "") + " (PDF)"); }
+}
+$("r-mcheck").onclick = async () => {
+  try { await api("/api/nzart/check", { body: {} }); toast("Checking nzart.org.nz…"); NZ.checking = true; drawNz();
+    const t = setInterval(async () => { NZ = await api("/api/nzart").catch(() => NZ); drawNz(); if (!NZ.checking) clearInterval(t); }, 2500);
+  } catch (e) { toast(e.message); }
+};
+// A map or a page full screen: + and − zoom about the middle; Open gives it to Safari (its own zoom, Save to Photos)
+let vZoom = 1;
+function view(src, title) {
+  vZoom = 1; $("v-img").style.width = "100%"; $("v-img").src = src; $("v-open").href = src; txt($("v-title"), title);
+  $("view").classList.add("on"); $("v-scroll").scrollTo(0, 0);
+}
+function vSet(z) {
+  const s = $("v-scroll"), cx = (s.scrollLeft + s.clientWidth / 2) / s.scrollWidth, cy = (s.scrollTop + s.clientHeight / 2) / s.scrollHeight;
+  vZoom = Math.max(1, Math.min(5, z)); $("v-img").style.width = (100 * vZoom) + "%";
+  s.scrollLeft = cx * s.scrollWidth - s.clientWidth / 2; s.scrollTop = cy * s.scrollHeight - s.clientHeight / 2;
+}
+$("v-in").onclick = () => vSet(vZoom * 1.6);
+$("v-out").onclick = () => vSet(vZoom / 1.6);
+$("v-close").onclick = () => { $("view").classList.remove("on"); $("v-img").removeAttribute("src"); };
+// Firmware
+const short = g => (g || "").slice(0, 8);
+function drawFw() {
+  const f = RF, r = f.radio, newest = f.builds[0];
+  const current = newest && r.git && short(newest.git) === short(r.git);
+  txt($("f-state"), !newest ? "No build on the Pi yet" : current ? "Up to date" : r.git ? "A newer build is here" : "Plug in the radio");
+  cls($("f-state"), "big" + (!newest ? " warn" : current ? " good" : r.git ? " warn" : ""));
+  txt($("f-radio"), r.git ? (r.tag || short(r.git)) + (r.connected ? "" : " (last seen)") : r.connected ? "unknown" : "not connected");
+  txt($("f-newest"), newest ? newest.tag : "none yet");
+  txt($("f-subject"), newest ? "Newest: " + newest.subject + (newest.committed ? " (" + when(newest.committed) + ")" : "") : "");
+  const busy = !!(f.job && f.job.running) || !!f.cable;
+  hid($("f-install"), !newest || current); if (newest) txt($("f-install"), "Install " + newest.tag);
+  $("f-install").disabled = busy; $("f-selinstall").disabled = busy;
+  const box = $("f-list"); box.textContent = "";
+  for (const b of f.builds) {
+    const el = document.createElement("button");
+    el.innerHTML = "<span><b></b><small></small></span><span class='note' style='margin:0;flex:none'></span>";
+    el.querySelector("b").textContent = b.tag + (short(b.git) === short(r.git) ? " (on the radio)" : "");
+    el.querySelector("small").textContent = b.subject; el.lastChild.textContent = b.committed ? when(b.committed) : "";
+    el.classList.toggle("sel", rBuild === b.tag);
+    el.onclick = () => { rBuild = rBuild === b.tag ? null : b.tag; drawFw(); };
+    box.appendChild(el);
+  }
+  if (!f.builds.length) box.innerHTML = '<p class="note">None yet. The Pi fetches them from GitHub when it has the internet.</p>';
+  const sel = f.builds.find(b => b.tag === rBuild);
+  hid($("f-sel"), !sel);
+  if (sel) { txt($("f-seltag"), sel.tag); txt($("f-selnote"), sel.subject + " · " + Math.round(sel.bytes / 1024) + " KB · commit " + short(sel.git));
+    $("f-seldl").href = "/firmware/" + encodeURIComponent(sel.tag) + "/" + encodeURIComponent(sel.file); }
+  const st = f.state || {}, ck = f.check || {};
+  txt($("f-checked"), ck.running ? "Checking GitHub…" : st.checked ? "Checked " + ago(Date.now() / 1000 - st.checked) +
+    (st.ok === false ? ": " + st.error : st.latest ? ", newest " + st.latest : "") + "." : "Not checked yet.");
+  $("f-check").disabled = !!ck.running;
+  txt($("f-stock"), f.stock ? "On the Pi: your stock file (" + (f.stock.name || f.stock.file) + ")." : "No stock file on the Pi.");
+  hid($("f-stockdel"), !f.stock); txt($("f-stockadd").firstChild, f.stock ? "Replace it" : "Add your stock file");
+  $("f-boot").disabled = busy || !f.stock || !newest;
+}
+async function install(tag, route) {
+  const steps = route === "bootloader" ? "\n\nThen: switch the radio off, hold PTT and SK1, switch it on and let go. The Pi waits two minutes."
+    : "\n\nKeep the radio on and the cable in until it restarts.";
+  if (!confirm("Install " + tag + " on the radio" + (route === "bootloader" ? " through update mode?" : "?") + steps)) return;
+  try { await api("/api/firmware/install", { body: { tag, route } }); rJobSeen = null; poll(); } catch (e) { toast(e.message); }
+}
+$("f-install").onclick = () => RF.builds[0] && install(RF.builds[0].tag, "auto");
+$("f-selinstall").onclick = () => rBuild && install(rBuild, "auto");
+$("f-boot").onclick = () => RF.builds[0] && install(RF.builds[0].tag, "bootloader");
+$("f-check").onclick = async () => {
+  try { await api("/api/firmware/check", { body: {} }); RF.check = { running: true }; drawFw();
+    const t = setInterval(async () => { RF = await api("/api/firmware").catch(() => RF); drawFw(); if (!(RF.check || {}).running) clearInterval(t); }, 2500);
+  } catch (e) { toast(e.message); }
+};
+$("f-stockfile").onchange = () => {
+  const f = $("f-stockfile").files[0]; if (!f) return;
+  const fd = new FormData(); fd.append("stock", f);
+  toast("Checking " + f.name + "…");
+  fetch("/api/firmware/stock", { method: "POST", body: fd, headers: { "X-Tramper": "1" } }).then(r => r.json()).then(j => {
+    $("f-stockfile").value = "";
+    if (!j.ok) throw new Error(j.error || "Not taken");
+    toast("Stock file kept: " + (j.stock.name || j.stock.file)); rLoad();
+  }).catch(e => toast(e.message));
+};
+$("f-stockdel").onclick = () => confirm("Remove your stock file from the Pi?") &&
+  api("/api/firmware/stock", { method: "DELETE" }).then(rLoad).catch(e => toast(e.message));
+// Codeplug
+const REASON = { "automatic": "automatic", "by hand": "by hand", "before a restore": "before a restore",
+  "before a firmware update": "before an update", "before the editor": "before the editor" };
+function drawCp() {
+  const c = RC, list = c.backups, br = c.bridge || {};
+  txt($("c-radio"), c.connected ? "on the cable" : c.radio ? "not connected (its backups below)" : "not connected");
+  txt($("c-checked"), br.checked ? ago(Date.now() / 1000 - br.checked) + (br.error ? ": " + br.error : "") : "–");
+  txt($("c-count"), list.length ? list.length + (list.length === 1 ? " backup" : " backups") : "none");
+  const editorHas = c.cable === "editor";
+  hid($("c-cablebox"), !editorHas);
+  $("c-backup").disabled = !!c.cable;
+  hid($("c-editor"), !c.editor);
+  const box = $("c-list"); box.textContent = "";
+  for (const b of list) {
+    const el = document.createElement("button");
+    el.innerHTML = "<span><b></b><small></small></span><span class='note' style='margin:0;flex:none'></span>";
+    el.querySelector("b").textContent = when(b.time);
+    el.querySelector("small").textContent = [REASON[b.reason] || b.reason, b.name, b.dmr_id, b.channels + " channels"].filter(x => x).join(" · ");
+    el.lastChild.textContent = b.firmware ? short(b.firmware) : "";
+    el.classList.toggle("sel", rBackup === b.id);
+    el.onclick = () => { rBackup = rBackup === b.id ? null : b.id; drawCp(); };
+    box.appendChild(el);
+  }
+  hid($("c-none"), list.length > 0);
+  const sel = list.find(b => b.id === rBackup);
+  hid($("c-sel"), !sel);
+  if (sel) {
+    txt($("c-seltitle"), new Date(sel.time * 1000).toLocaleString());
+    txt($("c-selnote"), (REASON[sel.reason] || sel.reason) + (sel.checked && sel.checked - sel.time > 60 ? ", still the radio's codeplug " + ago(Date.now() / 1000 - sel.checked) : "") +
+      (sel.firmware ? " · firmware " + short(sel.firmware) : ""));
+    $("c-seldl").href = "/codeplug/" + encodeURIComponent(sel.uid) + "/" + encodeURIComponent(sel.id) + ".bin";
+    $("c-selrestore").disabled = !c.connected || !!c.cable;
+  }
+}
+$("c-backup").onclick = () => api("/api/codeplug/backup", { body: {} }).then(() => { rJobSeen = null; poll(); }).catch(e => toast(e.message));
+$("c-selrestore").onclick = () => {
+  const b = RC.backups.find(x => x.id === rBackup); if (!b) return;
+  if (!confirm("Write the backup of " + new Date(b.time * 1000).toLocaleString() + " to the radio? The Pi backs up what's on the radio first, so you can go back.")) return;
+  api("/api/codeplug/" + encodeURIComponent(b.uid) + "/" + encodeURIComponent(b.id) + "/restore", { body: {} })
+    .then(() => { rJobSeen = null; poll(); }).catch(e => toast(e.message));
+};
+$("c-seldel").onclick = () => {
+  const b = RC.backups.find(x => x.id === rBackup); if (!b || !confirm("Delete this backup from the Pi?")) return;
+  api("/api/codeplug/" + encodeURIComponent(b.uid) + "/" + encodeURIComponent(b.id), { method: "DELETE" })
+    .then(() => { rBackup = null; rLoad(); }).catch(e => toast(e.message));
+};
+$("c-cable").onclick = () => api("/api/link/close?any=1", { body: {} }).then(() => { toast("The cable is back with the bridge"); rLoad(); }).catch(e => toast(e.message));
+// A job on the cable (an install, a backup, a restore): its card on every Radio page while it runs, and once after
+function drawRadioJob(rs) {
+  const j = rs && rs.job;
+  const show = !!j && (j.running || (j.finished && rJobSeen !== j.id && Date.now() / 1000 - j.finished < 3600));
+  hid($("r-job"), !show);
+  if (j && j.finished && rJobDone !== j.id) { rJobDone = j.id; if (rOn()) rLoad(); }
+  if (!show) return;
+  txt($("r-jt"), j.title);
+  txt($("r-jstep"), j.running ? j.step : j.error ? "Didn't work" : "Done");
+  cls($("r-jstep"), "big" + (j.running ? "" : j.error ? " bad" : " good"));
+  const p = j.running && j.progress;
+  hid($("r-jbar"), !p); if (p) $("r-jbar").firstChild.style.width = Math.min(100, 100 * p.done / Math.max(1, p.total)) + "%";
+  const res = j.result || {};
+  let note = j.error || "";
+  if (!j.running && !j.error) note = res.note || (res.tag ? "The radio runs " + res.tag + (res.git ? " (" + short(res.git) + ")" : "") + "." :
+    res.restored ? "Written. What the radio had is the newest backup, if you want it back." : res.backup ? (res.new ? "Kept as a new backup." : "The same as the last backup: nothing new to keep.") : "");
+  if (j.running && /update mode/i.test(j.step)) note = "Switch the radio off, hold PTT and SK1, switch it on, then let go. The screen stays dark.";
+  else if (j.running && p) note = p.done + " of " + p.total + " " + (p.what || "");
+  txt($("r-jnote"), note);
+  if (!$("r-jlog").hidden) txt($("r-jlog"), (j.log || []).join("\n"));
+  hid($("r-jdone"), j.running);
+}
+$("r-jlogb").onclick = () => { const l = $("r-jlog"); l.hidden = !l.hidden; txt($("r-jlogb"), l.hidden ? "Show the log" : "Hide the log");
+  if (!l.hidden && S) txt(l, ((S.radio && S.radio.job && S.radio.job.log) || []).join("\n")); };
+$("r-jdone").onclick = () => { if (S && S.radio && S.radio.job) rJobSeen = S.radio.job.id; hid($("r-job"), true); };
+
 // --- The Pi ---
 function drawPi(p) {
   $("p-clock").textContent = new Date(p.time * 1000).toLocaleString() + (p.clock_synced ? "" : " (from phone)");
@@ -1031,7 +1361,8 @@ async function poll() {
     txt($("conn"), "connected"); cls($("conn"), "good");
     if (first) { mode = j.settings.mode; drawModes(); fillSettings(j.settings); loadPatterns().then(() => loadPhotos()); }
     else fillSettings(j.settings);
-    drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(j.packet_unread || 0);
+    drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(j.packet_unread || 0); drawRadioJob(j.radio);
+    if (rOn() && rSub !== "rep" && rSub !== "plan" && Date.now() - rLoadedAt > 5000) rLoad();
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
     if ($("s-gps").classList.contains("on")) loadGps();
   } catch (e) {
