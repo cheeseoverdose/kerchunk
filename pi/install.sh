@@ -83,18 +83,22 @@ install -d /etc/NetworkManager/dnsmasq-shared.d
 	done
 } > /etc/NetworkManager/dnsmasq-shared.d/tramper-portal.conf
 
-echo "== The Wi-Fi hotspot \"$SSID\" on the USB Wi-Fi adapter: the Pi is 10.42.0.1"
+echo "== The Wi-Fi hotspot \"$SSID\" on the Pi's own Wi-Fi or a USB adapter: the Pi is 10.42.0.1"
 raspi-config nonint do_wifi_country NZ 2>/dev/null || true
 rfkill unblock wifi 2>/dev/null || true
 nmcli connection delete tramper-hotspot >/dev/null 2>&1 || true
+# WPA2 with AES and no protected management frames (pmf): the built-in Wi-Fi of a Pi 3 or newer offers them but can't
+# keep them, so a phone that uses them sees the network and can't join
 nmcli connection add type wifi ifname '*' con-name tramper-hotspot autoconnect yes ssid "$SSID" \
 	802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 802-11-wireless.powersave 2 \
 	ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled \
-	wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp wifi-sec.psk "$PASS" >/dev/null
+	wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp wifi-sec.pmf disable \
+	wifi-sec.psk "$PASS" >/dev/null
 if nmcli connection up tramper-hotspot >/dev/null 2>&1; then
-	echo "Hotspot up."
+	echo "Hotspot up. A phone that joined it before the update: forget TramperPi on it, then join again."
 else
-	echo "The hotspot starts when a Wi-Fi adapter that can be an access point is plugged in (see README.md)."
+	echo "The hotspot starts when the Pi has Wi-Fi that can be an access point: its own (a Pi 3 or newer) or a USB"
+	echo "adapter (see README.md)."
 fi
 
 echo "== Nothing else: boot to the console, without what an appliance doesn't need"

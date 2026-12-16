@@ -42,7 +42,7 @@ plug at the radio; the Pi notices which one is in.
 
 | Part | Notes |
 |---|---|
-| USB Wi-Fi adapter that can be an **access point** | One with a Ralink **RT5370** or **RT5372** chip works out of the box (about NZ$10–15). Check any other with `iw list`: under "Supported interface modes" it must list `AP` |
+| USB Wi-Fi adapter that can be an **access point** | Only on a Pi 2: a Pi 3 or newer has Wi-Fi and Bluetooth built in and needs neither adapter. One with a Ralink **RT5370** or **RT5372** chip works out of the box (about NZ$10–15). Check any other with `iw list`: under "Supported interface modes" it must list `AP` |
 | USB sound card with a 4-pole headset jack | For SSTV. The APRS-K1's plug is a phone-style 4-pole one. A card with separate mic and headphone jacks needs a headset splitter |
 | Your BTECH APRS-K1 cable | Sound card to the radio for SSTV |
 | Your programming cable | Pi to the radio for the weather and the GPS copy |
@@ -55,8 +55,8 @@ Packet radio and the Packet tab's messages need the build with packet radio
 
 ## 1. The SD card
 
-1. In Raspberry Pi Imager pick **Raspberry Pi 2**, then **Raspberry Pi OS Lite
-   (32-bit)**.
+1. In Raspberry Pi Imager pick your Pi (**Raspberry Pi 2** or **3**), then
+   **Raspberry Pi OS Lite (32-bit)**.
 2. In its settings: a user and password, **Enable SSH**, and your time zone.
 3. Leave the card in the computer for step 2.
 
@@ -111,6 +111,10 @@ then `sudo sh pi/install.sh`), or run the two GitHub lines again.
 
 At home with Ethernet plugged in, the phone gets the internet through the Pi
 too, and the panel is also at tramper.local on your home Wi-Fi.
+
+If the phone sees **TramperPi** but can't join, run the install again (step 2,
+the two GitHub lines, with the Ethernet cable in), then on the phone tap the
+(i) beside TramperPi, **Forget This Network**, and join it again.
 
 ## Sending a picture
 
