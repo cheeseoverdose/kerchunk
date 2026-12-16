@@ -18,6 +18,9 @@ it directly (no router) and runs everything from Safari:
   through the radio: a terminal for BBSs, nodes and other stations, your own
   mailbox others connect to, the channel's chat, the stations heard. The
   radio can also be a KISS TNC for APRS apps on the Pi's Wi-Fi.
+- **Voice:** a recording from your phone sent over the radio: as packet data
+  for another Tramper Pi (which plays it back), or on FM for anyone listening,
+  with your callsign in Morse after it.
 - **Radio:** NZART's repeater maps and its 2 m / 70 cm band plan, kept on the
   Pi for the field. The radio's firmware: each new Tramper Nav Basic build
   fetched from GitHub by itself, installed from your phone over the
@@ -227,6 +230,67 @@ asks. Off by default: at home anyone on your network could reach it.
 Connected mode is AX.25 2.2's (modulo 8, 128 bytes a frame, two frames out
 at a time to fit the radio's queue), so it works with FBB, BPQ and JNOS BBSs
 and nodes, and with other Tramper Pis.
+
+## Voice memos
+
+The **Voice** tab, with the programming cable in. Record in **Voice Memos** on
+the phone, then on the recording tap **⋯ > Save to Files** and pick it in
+**Add a recording** (or pick **Take Video** there: the Pi keeps only the
+sound). The Pi trims the silence, evens out the level and keeps up to 60 s.
+**Say your callsign in it.** Tap a recording to hear it, then send it one of
+two ways:
+
+- **As data** (for a Tramper Pi): the recording in Codec2 (**Clear**, 1300
+  bit/s, or **Short**, 700 bit/s), sent in packet frames through the radio's
+  modem, to a callsign or (left empty) to anyone. Packet goes on for it. A 10 s
+  memo takes about 30 s on the air in Clear, 20 s in Short. Another Tramper Pi
+  with packet on puts it back together and plays it in its Voice tab, with a
+  dot until you've heard it. When the memo was for that station, it asks once
+  or twice for any pieces it missed; anyone else plays silence in their place.
+- **On FM** (for anyone): the radio plays it on the FM channel it is on, at
+  that channel's power, then sends your callsign in Morse. No PTT to hold:
+  pick the channel first. The tab says whether the radio's channel will take
+  it (FM, in an amateur band, one it may transmit on, its time-out long
+  enough). It waits up to 30 s for a busy channel to clear. **PTT on the
+  radio** or **Stop the memo on FM** stops it. Needs Tramper Nav Basic with
+  voice memos (the Radio tab updates it).
+
+Nothing goes on the air for more than 2 minutes: a 60 s memo is about 90 s as
+Clear data, 50 s as Short and 65 s on FM, and pieces asked for again stop at
+2 minutes too. The radio refuses an FM memo over 2 minutes itself.
+
+### The law (New Zealand)
+
+The General User Radio Licence for Amateur Radio Operators (Notice 2025,
+section 6) is what applies. How the memos stay inside it:
+
+| Condition | How |
+|---|---|
+| 2: your callsign at least every 15 minutes | Say it in the memo. Every data frame carries it as the sender (the radio refuses any other), and an FM memo ends with it in Morse |
+| 3: amateur purposes, nothing for money | Your own messages, nothing commercial |
+| 4: nothing encoded to hide its meaning | Codec2 is open and published; nothing is encrypted; every memo starts with a plain-text line naming the format and this page, and the format is below |
+| 7: no beacons, repeaters or fixed links | You send each memo; nothing is relayed or repeated. A receiving Pi only asks for missing pieces of a memo sent to it |
+
+Use a band-plan data frequency for data memos, not the APRS one (144.575).
+
+### The data format
+
+Version 1, for anyone who wants to decode the memos. Each memo is AX.25 UI
+frames (PID F0) from the sender to the station it is for, or to `VMEMO` for
+anyone. The information field starts with `VMEM`, then (big endian) the
+version (1), the kind (`H` header, `D` data, `E` end, `R` ask again), the memo
+number (16 bits), the mode (0: Codec2 1300, 1: Codec2 700C) and the number of
+chunks (16 bits). Then:
+
+| Kind | What follows |
+|---|---|
+| H | the Codec2 bytes in all (32 bits), the length in ms (32 bits), a plain-text note: who, how long, the mode, and this page |
+| D | the chunk's number (16 bits), then its Codec2 frames: 32 frames (1.28 s) of 7 bytes in 1300, 56 frames (2.24 s) of 4 bytes in 700C |
+| E | the CRC-32 of all the chunks' bytes in order |
+| R | sent by the station the memo was for, to its sender: a count (8 bits), then the missing chunks' numbers (16 bits each) |
+
+The Codec2 frames are the codec's own (`c2enc` from codec2 1.2 makes them),
+with nothing around them. A missing chunk plays as silence.
 
 ## The Radio tab
 

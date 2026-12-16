@@ -14,6 +14,10 @@ Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
 - **Packet radio and APRS messages**: text messages with delivery receipts,
   a terminal for BBSs and nodes, your own mailbox, the channel's chat, the
   stations heard, and the radio as a KISS TNC for apps on the Wi-Fi.
+- **Voice memos**: a recording from your phone sent over the radio, as packet
+  data for another Tramper Pi or on FM for anyone, with your callsign in
+  Morse after it. The data format is published in
+  [pi/README.md](pi/README.md#voice-memos).
 - **The radio itself**: NZART's repeater maps and 2 m / 70 cm band plan kept
   for the field; each new firmware build fetched from GitHub and installed
   from your phone; the codeplug backed up by itself and edited on the phone.
@@ -38,7 +42,8 @@ sudo sh tramper-pi-main/pi/install.sh
 Run the same two lines again to update it.
 
 The radio needs Tramper Nav Basic: the `tramper-nav` branch's build has the
-weather, the GPS copy, SSTV and packet radio through the programming cable.
+weather, the GPS copy, SSTV, packet radio and voice memos on FM through the
+programming cable.
 Each build is a release on GitHub, and the Pi fetches the newest by itself
 (the Radio tab installs it).
 

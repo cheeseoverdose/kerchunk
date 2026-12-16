@@ -43,12 +43,13 @@ MAX_S = 60.0                # a memo's speech, at most
 MODES = {"1300": (0, 7, 32), "700C": (1, 4, 56)}
 MODE_NAMES = {code: name for name, (code, _, _) in MODES.items()}
 HEAD = struct.Struct(">4sBcHBH")    # magic, version, kind, memo, mode, chunks: 11 bytes
-FORMAT_AT = "github.com/cheeseoverdose/tramper-pi"
+FORMAT_AT = "github.com/cheeseoverdose/tramper-pi, pi/README.md: Voice memos"
 END_WAIT_S = 15.0           # a memo heard that goes this quiet before its end: put together as far as it came
 RESEND_WAIT_S = 20.0        # the sender listens this long after its end for the station it was for to ask again
 ASK_WAIT_S = 30.0           # the station that asked waits this long for the chunks it asked for
 ASK_ROUNDS = 2              # times the station a memo is for asks again
 ASK_MAX = 100               # chunks in one ask (fits a frame easily)
+AIR_MAX_S = 120.0           # one memo's frames on the air in all, the chunks sent again included: 2 minutes
 DONE_KEEP_S = 600.0         # a memo put together: more of its frames (sent again for us or another) left alone
 
 
@@ -173,6 +174,12 @@ def air_seconds(ms, mode):
     return round((chunks + 2) * 2.0)
 
 
+def frame_air_s(f):
+    """A frame's time on the air at 1200 baud: its bytes with the FCS and flags, bit stuffing, and its share of a
+    key-up (the radio sends two or so back to back)"""
+    return (len(f) + 4) * 8 * 1.03 / 1200 + 0.25
+
+
 # --- frames ---
 
 def _info(kind, memo, mode, chunks, rest=b""):
@@ -243,6 +250,7 @@ class Outgoing:
         self.rounds = 0             # times it was asked again
         self.ended_t = None         # its end handed to the radio (then a station may ask again)
         self.waiting = set()        # frames queued, not yet handed to the radio
+        self.air = 0.0              # seconds on the air its frames queued take
 
     def _f(self, kind, rest=b""):
         return frame(self.src, self.dst, _info(kind, self.memo, self.mode, len(self.chunks), rest), self.via)
@@ -335,11 +343,14 @@ class Service:
         if self.call is None:
             raise ValueError("No callsign: set it in the radio's Tools > APRS")
         dst = (ANYONE, 0) if not row.get("peer") else ax25.parse_call(row["peer"])
-        memo = self.next_memo
-        self.next_memo = (self.next_memo + 1) & 0xFFFF
-        o = Outgoing(row["id"], self.call, dst, memo, row["mode"], bits, row["ms"], via)
-        self.out[memo] = o
+        o = Outgoing(row["id"], self.call, dst, self.next_memo, row["mode"], bits, row["ms"], via)
         frames = o.all_frames(ax25.call_text(*self.call))
+        air = sum(frame_air_s(f) for f in frames)
+        if air > AIR_MAX_S:
+            raise ValueError("Too long: about %d s on the air, and the most is %d" % (air, AIR_MAX_S))
+        memo = o.memo
+        self.next_memo = (self.next_memo + 1) & 0xFFFF
+        self.out[memo] = o
         self._queue(o, frames)
         self.store.memo_set(row["id"], state="sending", done=0, total=len(frames), memo=memo)
         return memo
@@ -349,6 +360,7 @@ class Service:
             self.sent_frames[f] = o.memo
             o.waiting.add(f)
             o.total += 1
+            o.air += frame_air_s(f)
             self._send(f)
 
     def sent(self, data):
@@ -441,11 +453,24 @@ class Service:
                 o.rounds >= ASK_ROUNDS:
             return      # only the station it was for (any SSID of its callsign) asks again, twice at most
         o.rounds += 1
-        o.ended_t = None
-        missing = [k for k in m["missing"] if k < len(o.chunks)]
+        missing = sorted(set(k for k in m["missing"] if k < len(o.chunks)))
         self.log("Voice memo %d: %s asks again for %d chunks" % (o.memo, ax25.call_text(*f.src), len(missing)))
+        # As many as fit the memo's 2 minutes on the air, its end frame included
+        used = o.air + frame_air_s(o.again([])[0])
+        keep = []
+        for k in missing:
+            t = frame_air_s(o.again([k])[0])
+            if used + t > AIR_MAX_S:
+                break
+            keep.append(k)
+            used += t
+        if missing and not keep:
+            self.log("Voice memo %d: its 2 minutes on the air are used, nothing sent again" % o.memo)
+            self.store.memo_set(o.row, state="sent", error="Not all of it arrived; its 2 minutes on the air are used")
+            return
+        o.ended_t = None
         self.store.memo_set(o.row, state="sending again", error=None)
-        self._queue(o, o.again(missing))
+        self._queue(o, o.again(keep))
 
     def _ask(self, key, rx):
         missing = rx.missing()[:ASK_MAX]

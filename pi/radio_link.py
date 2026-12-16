@@ -17,6 +17,9 @@
 # forwarded to the Pi (as the tone's frequency the radio measures) and decoded in colour, kept with the pictures the
 # panel shows.
 #
+# Voice memos on FM through the cable (radio_voice.py): a recording the panel leaves in VOICE_SPOOL is played by the
+# radio itself on the channel it is on (it keys, no PTT to hold), its callsign in Morse after it.
+#
 # The radio's debug link (docs/spec/debuglink.md in the firmware): frames A5 5A cmd seq len16 payload crc16. The radio
 # takes a frame where a request may begin, so a frame never follows a weather sentence without a short gap, and
 # nothing is sent while a reply is due (request and answer in turn: on this radio the cable's line is its PTT too,
@@ -45,6 +48,8 @@ SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/kestrel-bridge/sstv")    # the p
 SSTV_HEARD_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/kestrel-bridge/sstv-rx")   # the radio's, as it comes in
 DATA = os.environ.get("TRAMPER_DATA", "/var/lib/tramper-pi")
 SSTV_EVERY_S = 2.0                  # the radio's SSTV screen: open or not, what it does
+VOICE_SPOOL = os.environ.get("VOICE_SPOOL", "/run/kestrel-bridge/voice")   # the panel's memos for FM, as job.*
+VOICE_EVERY_S = 5.0                 # whether the radio's channel would take a memo on FM, for the panel
 TRACK_EVERY_S = 0.12                # the radio's SSTV track, while its screen is open (it keeps 0.22 s)
 
 GAP_S = 0.06                        # quiet between a sentence and a frame
@@ -59,7 +64,9 @@ BACKUP_RETRY_S = 120.0              # after a failed read
 
 
 class LinkError(Exception):
-    pass
+    def __init__(self, msg, data=b""):
+        super().__init__(msg)
+        self.data = data                    # what a refusal's reply carried after its status (VOICE BEGIN: why)
 
 
 class NoAnswer(LinkError):
@@ -190,7 +197,7 @@ class Link:
                 if body[0] != (cmd | 0x80):
                     continue
                 if not data or data[0] != 0:
-                    raise LinkError(STATUS.get(data[0] if data else None, "error"))
+                    raise LinkError(STATUS.get(data[0] if data else None, "error"), bytes(data[1:]))
                 return data[1:]
         raise NoAnswer("no answer")
 
@@ -260,10 +267,12 @@ class RadioLink(threading.Thread):
         self.backup_due = None          # when the codeplug is backed up next (None: not with this radio)
         self.cps_fast = None            # the build's tools/cps_fast.py, once loaded
         self.backups = backups          # back up the codeplug (codeplug_store.py)
-        try:
-            os.makedirs(SSTV_SPOOL, exist_ok=True)
-        except OSError:
-            pass
+        self.next_voice = 0.0
+        for d in (SSTV_SPOOL, VOICE_SPOOL):
+            try:
+                os.makedirs(d, exist_ok=True)
+            except OSError:
+                pass
 
     # --- weather (the DROP side calls this) ---
     def weather(self, line):
@@ -344,8 +353,11 @@ class RadioLink(threading.Thread):
                 if self.packet is not None:
                     self.packet.tick()
                 job = self._sstv_job()
+                vjob = self._voice_job() if job is None else None
                 if job is not None:
                     self._sstv_send(job)
+                elif vjob is not None:
+                    self._voice_send(vjob)
                 elif self.radio is None and now >= self.next_ping:
                     self._find_radio()
                 elif self.radio is not None and self.sstv is not False and now >= self.next_sstv:
@@ -354,6 +366,8 @@ class RadioLink(threading.Thread):
                     self._sstv_track()
                 elif self.packet is not None and self.packet.due(now):
                     self.packet.step(now)
+                elif self.radio is not None and "HOST_VOICE" in self.features and now >= self.next_voice:
+                    self._voice_poll()
                 elif self.radio is not None and self.backup_due is not None and now >= self.backup_due:
                     self._backup()
                 elif self.radio is not None and now >= self.next_info:
@@ -395,7 +409,9 @@ class RadioLink(threading.Thread):
         self.backup_due = time.monotonic() + BACKUP_AFTER_S if self.backups and "CPS_FAST" in self.features else None
         self.misses = 0
         self.sstv = None
-        self.next_info = self.next_lists = self.next_sstv = 0.0
+        self.next_info = self.next_lists = self.next_sstv = self.next_voice = 0.0
+        if "HOST_VOICE" not in self.features:
+            self.status(voice={"supported": False, "updated": time.time()})
         self.lists_seen = None
         self.log("Radio answering:", self.radio["board"], self.radio["firmware"])
         self._gps(state="connected", radio=self.radio, error=None)
@@ -688,3 +704,154 @@ class RadioLink(threading.Thread):
             self.log("SSTV send:", e)
         finally:
             self.next_sstv = 0.0
+
+    # --- Voice memos on FM through the cable (radio_voice.py) ---
+    def _voice_status(self):
+        import radio_voice
+        return radio_voice.decode_status(self._request(radio_voice.VOICE, bytes([radio_voice.OP_STATUS])))
+
+    def _voice_poll(self):
+        """Whether the channel the radio is on would take a memo, for the panel to say before one is sent"""
+        import radio_voice
+        self.next_voice = time.monotonic() + VOICE_EVERY_S
+        try:
+            st = self._voice_status()
+        except NoAnswer:
+            raise
+        except LinkError:
+            self.features = [f for f in self.features if f != "HOST_VOICE"]
+            self.status(voice={"supported": False, "updated": time.time()})
+            return
+        ok = radio_voice.channel_ok(st)
+        self.status(voice={"supported": True, "channel_ok": ok, "busy": st["channel_why"] == radio_voice.WHY_BUSY,
+                           "note": None if ok else radio_voice.why_text(st["channel_why"], st["channel_deny"]),
+                           "channel_mhz": st["channel_hz"] / 1e6, "call": st["call"], "on_air": st["on_air"],
+                           "updated": time.time()})
+
+    def _voice_job(self):
+        """A memo the panel left to send on FM: job.json (taken here) beside job.wav. A stop already asked drops it"""
+        path = os.path.join(VOICE_SPOOL, "job.json")
+        try:
+            with open(path) as f:
+                job = json.load(f)
+            os.remove(path)
+        except (OSError, ValueError):
+            return None
+        if self._voice_cancelled():
+            self._voice_report(job.get("id"), "stopped", error="Stopped before it went to the radio")
+            return None
+        return job
+
+    def _voice_cancelled(self):
+        path = os.path.join(VOICE_SPOOL, "cancel")
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return True
+        return False
+
+    def _voice_report(self, mid, state, error=None, **kw):
+        self.status(voice_tx=dict(id=mid, state=state, error=error, updated=time.time(), **kw))
+        if self.packet is not None and mid is not None:
+            fields = {k: v for k, v in kw.items() if k in ("done", "total")}
+            self.packet.store.memo_set(mid, state=state, error=error, **fields)
+
+    def _voice_send(self, job):
+        """A memo on FM: BEGIN, the stream ahead of what goes out, GO; the radio keys, plays it, then sends its
+        callsign in Morse. PTT on the radio or the panel's stop ends it"""
+        import radio_voice
+        mid = job.get("id")
+        secs = 0
+        try:
+            self._voice_report(mid, "preparing")
+            if self.radio is None:
+                raise LinkError("The radio isn't answering on the programming cable")
+            if "HOST_VOICE" not in self.features:
+                raise LinkError("The radio's firmware can't play memos: update Tramper Nav Basic (Radio tab)")
+            st = self._voice_status()
+            if not radio_voice.channel_ok(st):
+                raise LinkError(radio_voice.why_text(st["channel_why"], st["channel_deny"]))
+            data = radio_voice.encode(radio_voice.prepare(os.path.join(VOICE_SPOOL, "job.wav"), st["narrow"]))
+            secs = round(len(data) * 2 / radio_voice.RATE)
+            deadline = time.monotonic() + 5.0
+            while True:
+                try:
+                    d = self._request(radio_voice.VOICE, struct.pack("<BI", radio_voice.OP_BEGIN, len(data)))
+                    break
+                except NoAnswer:
+                    raise
+                except LinkError as e:
+                    if str(e) == "refused" and len(e.data) >= 2:
+                        raise LinkError(radio_voice.why_text(e.data[0], e.data[1]))
+                    if str(e) == "bad argument":
+                        raise LinkError("Too long: the radio sends at most %d s" % radio_voice.AIR_MAX_S)
+                    if str(e) != "busy" or time.monotonic() > deadline:
+                        raise LinkError("The radio is busy sending another" if str(e) == "busy" else str(e))
+                    time.sleep(0.2)
+            ring, _, rec_ms, air_ms = struct.unpack_from("<HHII", d, 0)
+            serial = self._voice_status()["serial"]
+            self._voice_report(mid, "loading", done=0, total=secs)
+            self.log("Memo on FM: %.1f s, about %.0f s on the air" % (rec_ms / 1000, air_ms / 1000))
+            total, wr, rd = len(data), 0, 0
+            go = stopping = False
+            last = None
+            next_status = next_between = time.monotonic() + 0.5
+            give_up = time.monotonic() + air_ms / 1000 + 45      # loading, a busy channel's 30 s, the air time
+            while True:
+                if not stopping and (self._voice_cancelled() or time.monotonic() > give_up):
+                    self._request(radio_voice.VOICE, bytes([radio_voice.OP_CANCEL]))
+                    stopping = True
+                n = min(radio_voice.DATA_MAX, total - wr, ring - (wr - rd))
+                try:
+                    if n > 0 and not stopping:
+                        d = self._request(radio_voice.VOICE, struct.pack("<BI", radio_voice.OP_DATA, wr) +
+                                          data[wr:wr + n])
+                    else:
+                        time.sleep(0.03)        # the ring full, or all of it there: how far it is played
+                        d = self._request(radio_voice.VOICE, struct.pack("<BI", radio_voice.OP_DATA, wr))
+                except NoAnswer:
+                    raise
+                except LinkError as e:
+                    if str(e) != "unavailable":
+                        raise
+                    break                       # the memo has gone: sent, stopped or refused
+                wr, rd = struct.unpack_from("<II", d, 0)
+                if not go and wr >= min(total, ring):
+                    self._request(radio_voice.VOICE, bytes([radio_voice.OP_GO]))
+                    go = True
+                now = time.monotonic()
+                if now >= next_between:
+                    next_between = now + 1.0
+                    self._between()             # packet mode kept on meanwhile
+                if now >= next_status:
+                    next_status = now + 0.5
+                    last = self._voice_status()
+                    if last["serial"] == serial and last["begun"]:
+                        state = "sending" if last["on_air"] else "waiting" if go else "loading"
+                        self._voice_report(mid, state, done=round(last["played_ms"] / 1000), total=secs)
+            last = self._voice_status()
+            if last["serial"] != serial:
+                raise LinkError("The radio lost the memo")
+            if last["state"] == "sent":
+                self._voice_report(mid, "sent", done=secs, total=secs)
+                self.log("Memo on FM: sent, %s in Morse after it" % last["call"])
+            elif last["state"] == "refused":
+                raise LinkError(radio_voice.why_text(last["why"], last["deny"]))
+            else:
+                why = radio_voice.why_text(last["why"], last["deny"]) if last["why"] else "Stopped"
+                self._voice_report(mid, "stopped", error=why, done=round(last["played_ms"] / 1000), total=secs)
+                self.log("Memo on FM stopped:", why)
+        except NoAnswer:
+            self._voice_report(mid, "error", error="The radio stopped answering on the cable")
+            raise
+        except Exception as e:
+            self._voice_report(mid, "error", error=str(e))
+            self.log("Memo on FM:", e)
+        finally:
+            self.next_voice = 0.0
+            try:
+                os.remove(os.path.join(VOICE_SPOOL, "job.wav"))
+            except OSError:
+                pass

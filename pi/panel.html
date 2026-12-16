@@ -416,6 +416,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     <div id="v-fm" hidden>
       <p class="note">The radio plays it on the channel it's on, at that channel's power, then sends your callsign in Morse. No PTT to hold. Pick an FM channel you may talk on first; PTT on the radio stops it.</p>
       <p class="note warn" id="v-fmnote" hidden></p>
+      <p class="note" id="v-fmok" hidden></p>
     </div>
     <button class="primary" id="v-go" style="width:100%;margin-top:12px">Send</button>
     <button class="danger" id="v-del" style="width:100%;margin-top:8px">Delete this recording</button>
@@ -1189,7 +1190,8 @@ document.querySelectorAll("#r-tabs button").forEach(b => b.onclick = () => {
 // --- Voice memos ---
 const V = { rev: -1, sel: null, how: "packet", mode: "1300", recs: [], memos: [], last: 0, playing: null };
 const V_STATE = { queued: "waiting", sending: "sending", "sending again": "sending again", "waiting for an answer":
-  "sent, listening for a reply", receiving: "coming in" };
+  "sent, listening for a reply", receiving: "coming in", preparing: "getting it ready", loading: "loading into the radio",
+  waiting: "waiting for a clear channel" };
 function vSecs(ms) { return (ms / 1000).toFixed(1) + " s"; }
 function vAir(ms, mode) { const chunk = mode === "1300" ? 1280 : 2240; return Math.round((Math.ceil(ms / chunk) + 2) * 2); }
 async function vLoad(force) {
@@ -1199,15 +1201,19 @@ async function vLoad(force) {
   V.recs = j.recordings;
   if (V.sel && !V.recs.some(r => r.id === V.sel)) V.sel = null;
   vRecs(); vSel();
-  const fm = j.memos.some(m => m.dir === "out" && m.via === "fm" && /^(queued|sending|waiting)/.test(m.state));
+  const fm = j.memos.some(m => m.dir === "out" && m.via === "fm" && /^(queued|preparing|loading|sending|waiting)/.test(m.state));
   hid($("v-stop"), !fm);
   if (force || j.rev !== V.rev) { V.rev = j.rev; V.memos = j.memos; vList(); }
   const tools = !j.ffmpeg ? "The Pi needs ffmpeg to read recordings, and codec2 for memos as data: run the install again." :
     !j.codec ? "The Pi needs codec2 for memos as data: run the install again." : "";
   txt($("v-tools"), tools); hid($("v-tools"), !tools);
   const rv = j.radio_voice;
-  const fmNote = rv && rv.supported === false ? "The radio's firmware can't play memos yet: update Tramper Nav Basic (Radio tab)." : "";
+  const fmNote = !rv ? "" : rv.supported === false ? "The radio's firmware can't play memos yet: update Tramper Nav Basic (Radio tab)." :
+    rv.note ? rv.note + "." : "";
   txt($("v-fmnote"), fmNote); hid($("v-fmnote"), !fmNote);
+  const fmOk = rv && rv.supported && !rv.note ? "Ready on " + rv.channel_mhz.toFixed(4) + " MHz" +
+    (rv.call ? ", Morse ID " + rv.call : "") + (rv.busy ? " (busy now: it waits for a clear channel)" : "") + "." : "";
+  txt($("v-fmok"), fmOk); hid($("v-fmok"), !fmOk);
 }
 function vRecs() {
   const box = $("v-recs"); box.textContent = "";
@@ -1234,7 +1240,8 @@ function vList() {
     const who = m.dir === "in" ? "From " + m.peer + (m.dst ? " to " + m.dst : "") :
       m.via === "fm" ? "On FM" : "To " + (m.peer || "anyone");
     const st = V_STATE[m.state] || m.state;
-    const prog = m.total && /^(sending|coming|receiving)/.test(m.state) ? " " + m.done + "/" + m.total : "";
+    const prog = !m.total || !/^(sending|coming|receiving)/.test(m.state) ? "" :
+      m.via === "fm" ? " " + m.done + " of " + m.total + " s" : " " + m.done + "/" + m.total;
     d.innerHTML = "<b></b> <span class='note'></span><small></small>";
     d.firstChild.textContent = (m.dir === "in" ? "⬇ " : "⬆ ") + who;
     d.children[1].textContent = ago(Date.now() / 1000 - m.t);
