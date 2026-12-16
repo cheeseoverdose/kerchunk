@@ -1,0 +1,195 @@
+# Raspberry Pi: the radio's companion, run from your phone
+
+Your Pi 2 sits beside the DM-32UV and makes its own Wi-Fi, so your iPhone joins
+it directly (no router) and runs everything from Safari:
+
+- **Send:** take or pick a photo, see it as an SSTV picture with your callsign
+  (and the DROP's weather) on it, and send it into the radio.
+- **Received:** every SSTV picture the radio hears, decoded in colour on the
+  Pi (Robot 36 and 72, Martin 1 and 2, Scottie 1, 2 and DX, PD 50, 90, 120 and
+  180), shown live while it comes in. Save any of them to Photos, or send one on.
+- **GPS:** the radio's track, waypoints and courses, copied to the Pi by
+  itself each time the programming cable goes in (only what's new after the
+  first time). Each day's walk drawn with its height profile, and GPX files
+  for any maps app. The radio's GPS also sets the Pi's clock.
+- **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
+  through an ordinary, **uncut** programming cable.
+- **Pi:** clock, temperature, storage, restart and shut down.
+
+```
+DROP ))) USB Bluetooth adapter --+
+iPhone ))) USB Wi-Fi adapter ----+-- Pi 2 --- USB programming cable ---> radio's K1 jack: weather, GPS copy
+                                 +---------- USB sound card + APRS-K1 cable ---> radio's K1 jack: SSTV out and in
+```
+
+The radio has one K1 jack. With Tramper Nav Basic's SSTV on the radio, the
+**programming cable does everything**: weather, the GPS copy, and SSTV both
+ways (the radio sends the picture itself and forwards what it hears; see
+below). The APRS-K1 cable and the sound card are still there for SSTV through
+the radio's microphone and speaker. Leave both plugged into the Pi and swap the
+plug at the radio; the Pi notices which one is in.
+
+## What you need
+
+| Part | Notes |
+|---|---|
+| USB Wi-Fi adapter that can be an **access point** | One with a Ralink **RT5370** or **RT5372** chip works out of the box (about NZ$10–15). Check any other with `iw list`: under "Supported interface modes" it must list `AP` |
+| USB sound card with a 4-pole headset jack | For SSTV. The APRS-K1's plug is a phone-style 4-pole one. A card with separate mic and headphone jacks needs a headset splitter |
+| Your BTECH APRS-K1 cable | Sound card to the radio for SSTV |
+| Your programming cable | Pi to the radio for the weather and the GPS copy |
+| 5 V 2.5 A micro-USB supply | Four USB devices on a Pi 2 need a good one |
+
+The GPS copy needs the radio's firmware with the copy command (Tramper Nav
+Basic with "NAV" in its debug link: the build after the weather update).
+
+## 1. The SD card
+
+1. In Raspberry Pi Imager pick **Raspberry Pi 2**, then **Raspberry Pi OS Lite
+   (32-bit)**.
+2. In its settings: a user and password, **Enable SSH**, and your time zone.
+3. Leave the card in the computer for step 2.
+
+## 2. Install
+
+The Pi has no screen, so this is the one time it needs a computer, or
+**Termius** on your iPhone (a free SSH app).
+
+1. With the card still in the computer, copy this whole `pi` folder onto the
+   card's **bootfs** drive (the one that opens on Windows or a Mac). Or skip
+   this and download it from GitHub in step 4.
+2. Put the card in the Pi, plug in the Bluetooth and Wi-Fi adapters and an
+   Ethernet cable to your router, and power it up. Give it two minutes.
+3. Connect to it: `ssh user@raspberrypi.local` from a computer, or a new host
+   `raspberrypi.local` in Termius, with the user and password from step 1.
+4. Run:
+
+```
+sudo sh /boot/firmware/pi/install.sh
+```
+
+Or straight from GitHub (the Pi needs the Ethernet cable for this):
+
+```
+curl -L https://github.com/cheeseoverdose/tramper-pi/archive/refs/heads/main.tar.gz | tar xz
+sudo sh tramper-pi-main/pi/install.sh
+```
+
+It asks for a password for the Pi's Wi-Fi (8 or more characters), installs
+everything, and starts the bridge, the SSTV receiver, the hotspot and the
+panel. It also renames the Pi **tramper**: from now on it is `tramper.local`
+(in Termius too: change the host from `raspberrypi.local`). Run it again any
+time to update them or change the password: copy the new `pi` folder over the
+old one first (`scp -r pi user@tramper.local:` puts it in your home folder;
+then `sudo sh pi/install.sh`), or run the two GitHub lines again.
+
+## 3. Your phone
+
+1. Settings > Wi-Fi > **TramperPi**, with the password you chose. The panel
+   **pops up by itself** (the Pi is a captive portal, like a hotel's Wi-Fi
+   sign-in page).
+2. When you're done with it, tap **Cancel**, then **Use Without Internet**: the
+   phone stays on the Pi's Wi-Fi and keeps using its mobile data for the
+   internet. (At home, with the Pi on Ethernet, it says **Done** instead, and
+   the phone gets the internet through the Pi.)
+3. Any time after that, in Safari: **tramper.local** (or http://10.42.0.1).
+   Share > **Add to Home Screen** there gives it an icon that opens full screen.
+   The pop-up window can't download files and may not let you pick photos:
+   use Safari for those.
+4. Send tab: your callsign, under "On every picture you send".
+
+At home with Ethernet plugged in, the phone gets the internet through the Pi
+too, and the panel is also at tramper.local on your home Wi-Fi.
+
+## Sending a picture
+
+**Through the programming cable (the easy way):** on the radio, pick the FM
+channel to send on and open **Tools > SSTV**. On the Send tab, pick a photo or
+a test pattern and a mode, then **Send picture**. The radio keys and sends it
+by itself (no PTT to hold), and its screen shows **TX** and the picture going
+out. If someone is talking on the channel it waits for it to clear. **Send
+through** (on the Send tab) is **Auto** by default: the radio when its SSTV
+screen is open with the programming cable in, the sound card otherwise. The
+level is the radio's APRS level. The radio's own test patterns (press **#** on
+its SSTV screen) work without the Pi at all.
+
+**Through the sound card and the APRS-K1 cable:**
+
+1. Radio: the FM channel to send on, the APRS-K1 cable in the K1 jack.
+2. Send tab: **Add a photo**, pick the mode (Robot 36 is quickest), check
+   the preview.
+3. **Send picture**. When the countdown says **HOLD PTT**, press and hold the
+   radio's PTT until it reaches 0. The DM-32UV's VOX can't be relied on, so PTT
+   is by hand.
+4. First time: set the audio level with a friend listening (Send a test tone,
+   holding PTT). Start at 40%.
+
+**Test patterns** (under your photos on the Send tab): colour bars, gray
+steps, a grid and a test card, each with your callsign, drawn at the size of
+whichever mode you pick. The grid shows a slanted or squashed picture at a
+glance; the bars and steps show the colours and the audio level.
+
+Every picture you send is kept on the Pictures tab, marked **SENT**, beside
+the ones heard.
+
+Keep the radio's transmit timeout longer than the picture: Robot 36 takes 39 s
+with its lead-in, Martin 1 nearly 2 minutes.
+
+## Receiving pictures
+
+**Through the programming cable:** with **Tools > SSTV** open on the radio,
+everything its SSTV screen hears comes to the Pi as the tone the radio measures
+(not as sound: that came out grainy) and is decoded here in colour, while the
+radio shows it in gray. Pictures the radio sends from its own menu come too,
+marked **SENT**. The Pictures tab marks a picture going out **TX** and one
+coming in **RX**.
+
+**Through the APRS-K1 cable:** the Pi listens all the time: set the
+radio's volume about halfway and leave it on the channel. A picture shows up
+on the Pictures tab as it comes in, line by line, marked **HEARD**, and stays
+on the Pi (the newest 200). Tap one to see it full size, then touch and hold it to save it
+to Photos. **Send it on** puts it with your photos, your callsign at the
+bottom, to send back or on.
+
+It finds each picture by its VIS header, straightens it by the sync pulses
+(a sound card a little fast or slow doesn't slant it) and takes off a tuning
+error, so SSB pictures on HF come out too. A picture that fades out partway is
+kept as far as it came. While the Pi sends, it doesn't listen to itself.
+
+## The GPS copy
+
+Plug the programming cable into the radio and switch it on: the GPS tab says
+**Copying**, then **Up to date**. The first copy of a full track log takes a
+minute or two; after that only the new points cross the cable, every 10
+seconds while it stays in. The radio only reads its memory for this: nothing
+on it changes, and it carries on recording.
+
+The Pi keeps everything it has copied, also after the radio deletes its track
+or writes over its oldest points, so copy before you clear the radio. The
+waypoints the radio no longer has stay on the Pi too. **Download this day** or
+**Download everything** gives a GPX file: Safari puts it in Files, and Gaia GPS,
+OsmAnd or Topo GPS open it.
+
+## Weather
+
+As before: the radio needs Tools > APRS > **KISS on USB off**, and Kestrel LiNK
+closed (or the bridge stopped from the Weather tab, to use LiNK). The Pi's green
+LED blinks once per reading and flashes quickly while it looks for the DROP.
+The weather sentences and the GPS copy share the cable: the Pi takes turns.
+
+## Good to know
+
+- **Read-only card:** `sudo sh install.sh --readonly` lets you pull the power
+  at any time, but photos, pictures heard and the GPS copy then only last until
+  the next restart. Otherwise use the panel's **Shut down** first.
+- **Hum in pictures heard or sent:** the Pi and the radio joined by two cables
+  can make a ground loop. A USB isolator (an ADUM3160 board) between the Pi and
+  the sound card breaks it.
+- **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -f`.
+- **Anyone on the Pi's Wi-Fi can use the panel,** so keep the password to yourself.
+- **A laptop instead of the Pi** for the weather and the GPS copy:
+  `pip install bleak pyserial`, then `python kestrel_serial_bridge.py`
+  (Windows, macOS or Linux); `--no-drop` for the GPS copy alone. The copy goes
+  into `tramper-gps.db` beside it. Decode a recording with
+  `python sstv_rx.py --file recording.wav`.
+- The Pi draws too much for a day in the bush on a power bank; the Pico W is
+  the field version of the weather bridge.

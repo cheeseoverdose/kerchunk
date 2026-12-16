@@ -1,0 +1,573 @@
+# radio_link.py - the programming cable to the radio, owned by one thread: it sends the weather sentences, and while
+# the radio answers on the cable it copies the radio's GPS data to the Pi, on its own, each time the cable goes in:
+# the track (only the points the Pi doesn't have yet), the waypoints and the courses (gps_store.py keeps them). It also
+# sets the Pi's clock from the radio's GPS, since the Pi has no clock of its own.
+#
+# SSTV through the cable (radio_sstv.py), with Tools > SSTV open on the radio: a picture the phone panel leaves in
+# SSTV_SPOOL is sent by the radio itself (it keys, no PTT to hold), and what the radio's SSTV screen hears and sends is
+# forwarded to the Pi (as the tone's frequency the radio measures) and decoded in colour, kept with the pictures the
+# panel shows.
+#
+# The radio's debug link (docs/spec/debuglink.md in the firmware): frames A5 5A cmd seq len16 payload crc16. The radio
+# takes a frame where a request may begin, so a frame never follows a weather sentence without a short gap, and
+# nothing is sent while a reply is due (request and answer in turn: on this radio the cable's line is its PTT too,
+# and both ends sending at once can latch it). The GPS copy only reads: NAV (0x29) never changes anything on the radio.
+
+import binascii
+import glob
+import json
+import os
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+SOF = b"\xA5\x5A"
+PING, VERSION, INFO_CHIP, NAV = 0x01, 0x02, 0x0B, 0x29
+NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES = range(4)
+NAV_NONE, SLOT_END = 0xFFFFFFFF, 0xFFFF
+FLAGS = {0x01: "ready", 0x02: "fix", 0x04: "recording", 0x08: "lock", 0x10: "moving"}
+FROM_OLDEST, MORE = 0x01, 0x02
+EPOCH = 946684800                   # the radio counts seconds from 2000-01-01 UTC
+STATUS = {1: "unknown command", 2: "bad argument", 3: "busy", 4: "unavailable", 7: "refused"}
+
+SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/kestrel-bridge/sstv")    # the panel's pictures to send, as job.*
+SSTV_HEARD_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/kestrel-bridge/sstv-rx")   # the radio's, as it comes in
+DATA = os.environ.get("TRAMPER_DATA", "/var/lib/tramper-pi")
+SSTV_EVERY_S = 2.0                  # the radio's SSTV screen: open or not, what it does
+TRACK_EVERY_S = 0.12                # the radio's SSTV track, while its screen is open (it keeps 0.22 s)
+
+GAP_S = 0.06                        # quiet between a sentence and a frame
+REPLY_S = 1.0                       # a reply's longest wait (1 KB at 115200 baud is 90 ms)
+PING_EVERY_S = 5.0                  # looking for the radio
+INFO_EVERY_S = 10.0                 # with it: new points, the fix
+LISTS_EVERY_S = 600.0               # waypoints and courses again at least this often
+CLOCK_SLACK_S = 2.0
+
+
+class LinkError(Exception):
+    pass
+
+
+class NoAnswer(LinkError):
+    pass
+
+
+def crc16(data, crc=0xFFFF):
+    """CRC-16/CCITT-FALSE"""
+    return binascii.crc_hqx(bytes(data), crc)
+
+
+def frame(cmd, seq, payload=b""):
+    body = bytes([cmd, seq]) + struct.pack("<H", len(payload)) + payload
+    return SOF + body + struct.pack("<H", crc16(body))
+
+
+def find_port():
+    """The first USB serial port (a programming cable), or None"""
+    try:
+        from serial.tools import list_ports
+        ports = [p.device for p in list_ports.comports() if p.vid is not None]
+        if ports:
+            return sorted(ports)[0]
+    except Exception:
+        pass
+    for pattern in ("/dev/serial/by-id/*", "/dev/ttyUSB*", "/dev/ttyACM*"):
+        found = sorted(glob.glob(pattern))
+        if found:
+            return found[0]
+    return None
+
+
+def low_latency(port):
+    """An FTDI adapter holds what it receives up to 16 ms: 1 ms instead (each request waits for its answer)"""
+    try:
+        dev = os.path.basename(os.path.realpath(port))
+        path = "/sys/bus/usb-serial/devices/%s/latency_timer" % dev
+        if os.path.exists(path):
+            with open(path, "w") as f:
+                f.write("1")
+    except OSError:
+        pass
+
+
+def nav_time(t):
+    return None if t == 0 else t + EPOCH
+
+
+def nav_alt(a):
+    return None if a == -32768 else a
+
+
+def decode_info(d):
+    (version, flags, wpts, courses, points, capacity, o_seq, o_idx, n_seq, n_idx, lat, lon, alt, t, kmh, course,
+     hdop10, sats, mode, age, zone, odo, moving_s, stopped_s, max_kmh, alt_max, alt_min, ascent, descent) = \
+        struct.unpack_from("<BBHBIIIHIHiihIHHHBBIbIIIHhhII", d, 0)
+    return {"version": version, "flags": [n for b, n in FLAGS.items() if flags & b], "waypoints": wpts,
+            "courses": courses, "points": points, "capacity": capacity,
+            "oldest": None if o_seq == NAV_NONE else [o_seq, o_idx],
+            "newest": None if n_seq == NAV_NONE else [n_seq, n_idx],
+            "fix": None if age == NAV_NONE else {
+                "lat": lat / 1e7, "lon": lon / 1e7, "alt": nav_alt(alt), "time": nav_time(t),
+                "speed_kmh": None if kmh == 0xFFFF else kmh, "course": None if course == 0xFFFF else course,
+                "sats": sats or None, "hdop": hdop10 / 10 if hdop10 else None, "age_ms": age},
+            "zone_min": None if zone == 0x7F else zone * 15,
+            "trip": {"odo_m": odo, "moving_s": moving_s, "stopped_s": stopped_s, "max_kmh": max_kmh,
+                     "alt_max": nav_alt(alt_max), "alt_min": nav_alt(alt_min), "ascent_m": ascent,
+                     "descent_m": descent}}
+
+
+def decode_point(d, at):
+    lat, lon, t, alt, flags = struct.unpack_from("<iiIhB", d, at)
+    return {"lat": lat / 1e7, "lon": lon / 1e7, "time": nav_time(t), "alt": nav_alt(alt), "seg": bool(flags & 1)}
+
+
+def decode_wpt(d, at):
+    number, symbol, lat, lon, alt, t, n = struct.unpack_from("<HBiihIB", d, at)
+    return {"number": number, "name": d[at + 18:at + 18 + n].decode("latin-1"), "lat": lat / 1e7,
+            "lon": lon / 1e7, "alt": nav_alt(alt), "time": nav_time(t), "symbol": symbol}, at + 18 + n
+
+
+def decode_course(d, at):
+    number, n = struct.unpack_from("<HB", d, at)
+    count = d[at + 3 + n]
+    return {"number": number, "name": d[at + 3:at + 3 + n].decode("latin-1"),
+            "points": list(struct.unpack_from(f"<{count}H", d, at + 4 + n))}, at + 4 + n + 2 * count
+
+
+class Link:
+    """Debug link requests on an open serial port, one at a time"""
+
+    def __init__(self, ser):
+        self.ser, self.seq, self.buf = ser, 0, bytearray()
+
+    def request(self, cmd, payload=b"", timeout=REPLY_S):
+        self.seq = (self.seq + 1) & 0xFF
+        self.buf.clear()
+        self.ser.reset_input_buffer()
+        self.ser.write(frame(cmd, self.seq, payload))
+        self.ser.flush()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.buf += self.ser.read(max(1, self.ser.in_waiting))
+            while True:
+                i = self.buf.find(SOF)
+                if i < 0:
+                    del self.buf[:-1]
+                    break
+                del self.buf[:i]
+                if len(self.buf) < 6:
+                    break
+                n = self.buf[4] | self.buf[5] << 8
+                if n > 1024:
+                    del self.buf[:1]
+                    continue
+                if len(self.buf) < 8 + n:
+                    break
+                body = bytes(self.buf[2:6 + n])
+                if crc16(body) != (self.buf[6 + n] | self.buf[7 + n] << 8):
+                    del self.buf[:1]        # not a frame after all: look past this start
+                    continue
+                del self.buf[:8 + n]
+                if body[1] != self.seq:
+                    continue                # a late answer to an earlier request
+                data = body[4:]
+                if body[0] == 0xFF:
+                    raise LinkError("the radio couldn't read the request")
+                if body[0] != (cmd | 0x80):
+                    continue
+                if not data or data[0] != 0:
+                    raise LinkError(STATUS.get(data[0] if data else None, "error"))
+                return data[1:]
+        raise NoAnswer("no answer")
+
+
+def set_clock(t, log):
+    """The Pi's clock to Unix time t (root on Linux only)"""
+    if not sys.platform.startswith("linux") or os.geteuid() != 0:
+        return False
+    try:
+        subprocess.run(["date", "-u", "-s", "@%d" % round(t)], check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=10)
+        log("Clock set from the radio's GPS:", time.strftime("%Y-%m-%d %H:%M:%S %Z"))
+        return True
+    except Exception as e:
+        log("Clock:", e)
+        return False
+
+
+class RadioLink(threading.Thread):
+    """The cable's one owner: weather sentences out, the GPS copy in"""
+
+    def __init__(self, want_port, store, status, log, dry_run=False, clock=True):
+        super().__init__(daemon=True, name="radio")
+        self.want, self.store, self.status, self.log = want_port, store, status, log
+        self.dry_run, self.clock = dry_run, clock
+        self.lock = threading.Lock()
+        self.pending = None
+        self.ser = None
+        self.link = None
+        self.radio = None               # the radio answering: {"id", "board", "firmware"}
+        self.last_line = 0.0
+        self.next_ping = self.next_info = self.next_lists = 0.0
+        self.lists_seen = None
+        self.misses = 0
+        self.gps = {"state": "no cable"}
+        self.sstv = None                # the radio's SSTV: None (not asked yet), False (its firmware has none), or dict
+        self.next_sstv = self.next_track = 0.0
+        self.hearing = None             # radio_sstv.Hearing while the radio's SSTV screen is open
+        try:
+            os.makedirs(SSTV_SPOOL, exist_ok=True)
+        except OSError:
+            pass
+
+    # --- weather (the DROP side calls this) ---
+    def weather(self, line):
+        """Queue a sentence: sent at the next chance (only the newest waits)"""
+        with self.lock:
+            self.pending = line
+        return self.ser is not None or self.dry_run
+
+    def _flush_weather(self):
+        with self.lock:
+            line, self.pending = self.pending, None
+        if line is None:
+            return
+        if self.dry_run:
+            self.log(line.strip())
+            return
+        if self.ser is None:
+            return
+        self.ser.write(line.encode())
+        self.ser.flush()
+        self.last_line = time.monotonic()
+        self.status(sentence=line.strip(), sent=time.time())
+
+    def _request(self, cmd, payload=b""):
+        self._flush_weather()
+        wait = GAP_S - (time.monotonic() - self.last_line)
+        if wait > 0:
+            time.sleep(wait)
+        return self.link.request(cmd, payload)
+
+    def _gps(self, **kw):
+        self.gps.update(kw, updated=time.time())
+        self.status(gps=dict(self.gps))
+
+    # --- the port ---
+    def _open(self):
+        import serial
+        name = self.want or find_port()
+        if name is None:
+            self.status(cable=None, cable_error="No programming cable found")
+            self._gps(state="no cable")
+            return False
+        self.ser = serial.Serial(name, 115200, timeout=0.05, write_timeout=2)
+        low_latency(name)
+        self.link = Link(self.ser)
+        self.log("Cable on", name)
+        self.status(cable=name, cable_error=None)
+        self._gps(state="looking", port=name)
+        self.next_ping = 0.0
+        return True
+
+    def _close(self, why):
+        if self.ser is not None:
+            self.log("Cable:", why)
+            try:
+                self.ser.close()
+            except Exception:
+                pass
+        self.ser = self.link = self.radio = None
+        self.status(cable=None, cable_error=str(why))
+        self._gps(state="no cable", radio=None)
+        self._sstv_gone()
+
+    def run(self):
+        while True:
+            try:
+                if self.dry_run:
+                    self._flush_weather()
+                    time.sleep(0.2)
+                    continue
+                if self.ser is None and not self._open():
+                    time.sleep(3)
+                    continue
+                self._flush_weather()
+                now = time.monotonic()
+                job = self._sstv_job()
+                if job is not None:
+                    self._sstv_send(job)
+                elif self.radio is None and now >= self.next_ping:
+                    self._find_radio()
+                elif self.radio is not None and self.sstv is not False and now >= self.next_sstv:
+                    self._sstv_poll()
+                elif self.hearing is not None and now >= self.next_track:
+                    self._sstv_track()
+                elif self.radio is not None and now >= self.next_info:
+                    self._sync()
+                time.sleep(0.02 if self.hearing is not None else 0.1)
+            except NoAnswer:
+                self.misses += 1
+                if self.radio is not None and self.misses >= 3:
+                    self.log("The radio stopped answering")
+                    self.radio = None
+                    self._gps(state="no answer", radio=None)
+                    self._sstv_gone("The radio's SSTV screen: the radio stopped answering")
+                    self.next_ping = time.monotonic() + PING_EVERY_S
+            except LinkError as e:
+                self.log("Radio:", e)
+                self.next_info = time.monotonic() + INFO_EVERY_S
+            except Exception as e:      # the cable pulled out, a port gone: open it again
+                self._close(e)
+                time.sleep(2)
+
+    def _find_radio(self):
+        try:
+            self._request(PING, b"tramper")
+        except NoAnswer:
+            self.next_ping = time.monotonic() + PING_EVERY_S
+            self._gps(state="no answer")      # the cable is in, the radio off or in another cable's place
+            return
+        text = self._request(VERSION).decode("ascii", "replace")
+        kv = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+        try:
+            uid = self._request(INFO_CHIP)[6:18].hex()
+        except LinkError:
+            uid = "radio"
+        self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", "")}
+        self.misses = 0
+        self.sstv = None
+        self.next_info = self.next_lists = self.next_sstv = 0.0
+        self.lists_seen = None
+        self.log("Radio answering:", self.radio["board"], self.radio["firmware"])
+        self._gps(state="connected", radio=self.radio, error=None)
+
+    def _sync(self):
+        info = decode_info(self._request(NAV, bytes([NAV_INFO])))
+        self.misses = 0
+        self.next_info = time.monotonic() + INFO_EVERY_S
+        self._gps(info=info)
+        if "ready" not in info["flags"]:
+            self._gps(state="connected", error="The radio has no navigation storage")
+            return
+        fix = info["fix"]
+        if self.clock and fix and "fix" in info["flags"] and fix["time"] and fix["age_ms"] < 3000:
+            radio_now = fix["time"] + fix["age_ms"] / 1000.0
+            if radio_now > 1704067200 and abs(radio_now - time.time()) > CLOCK_SLACK_S and \
+                    set_clock(radio_now, self.log):
+                self.status(clock_set=time.time(), clock_source="radio GPS")
+        self._copy_track(info)
+        counts = (info["waypoints"], info["courses"])
+        if counts != self.lists_seen or time.monotonic() >= self.next_lists:
+            wpts = self._list(NAV_WPTS, decode_wpt)
+            courses = self._list(NAV_COURSES, decode_course)
+            self.store.set_waypoints(wpts)
+            self.store.set_courses(courses, wpts)
+            self.lists_seen = counts
+            self.next_lists = time.monotonic() + LISTS_EVERY_S
+        self._gps(state="up to date", copied=time.time(), progress=None, summary=self._counts())
+
+    def _counts(self):
+        s = self.store.summary()
+        return {"points": s["points"], "days": len(s["days"]), "waypoints": s["waypoints"],
+                "courses": s["courses"]}
+
+    def _copy_track(self, info):
+        key = "place:" + self.radio["id"]
+        place = self.store.get(key)
+        if info["newest"] is None:
+            if place is not None:
+                self.store.put(key, None)     # the radio's track was cleared: the next one from its start
+            return
+        if place == info["newest"]:
+            return
+        todo = info["points"] if place is None else None
+        done = new = 0
+        self._gps(state="copying", progress={"done": 0, "todo": todo})
+        while True:
+            seq, idx = place if place is not None else (NAV_NONE, 0xFFFF)
+            d = self._request(NAV, struct.pack("<BIHB", NAV_TRACK, seq, idx, 0))
+            flags, count, last_seq, last_idx = struct.unpack_from("<BBIH", d, 0)
+            if flags & FROM_OLDEST and place is not None and count:
+                self.log("The radio's track doesn't hold the last point copied (cleared, trimmed or written over): "
+                         "copying from its oldest")
+            pts = [decode_point(d, 8 + 15 * i) for i in range(count)]
+            new += self.store.add_points(pts)
+            done += count
+            place = None if last_seq == NAV_NONE else [last_seq, last_idx]
+            self.store.put(key, place)
+            self._gps(progress={"done": done, "todo": todo})
+            if not flags & MORE:
+                break
+        if new:
+            self.log("Copied %d new track points" % new)
+
+    def _list(self, op, decode):
+        items, slot = [], 0
+        while slot != SLOT_END:
+            d = self._request(NAV, struct.pack("<BH", op, slot))
+            slot, count = struct.unpack_from("<HB", d, 0)
+            at = 3
+            for _ in range(count):
+                item, at = decode(d, at)
+                items.append(item)
+        return items
+
+
+    # --- SSTV through the cable (radio_sstv.py) ---
+    def _sstv_status(self):
+        import radio_sstv
+        return radio_sstv.decode_status(self._request(radio_sstv.SSTV, bytes([radio_sstv.OP_STATUS])))
+
+    def _sstv_poll(self):
+        """The radio's SSTV screen: open or not; while it is, what it hears and sends comes to the Pi"""
+        import radio_sstv
+        self.next_sstv = time.monotonic() + SSTV_EVERY_S
+        try:
+            st = self._sstv_status()
+        except NoAnswer:
+            raise
+        except LinkError as e:
+            if str(e) in ("unknown command", "unavailable"):
+                self.sstv = False               # firmware without SSTV: not asked again until the radio is found again
+                self.status(sstv={"supported": False})
+                return
+            raise
+        self.sstv = st
+        if st["open"] and self.hearing is None:
+            self.hearing = radio_sstv.Hearing(DATA, SSTV_HEARD_RUN, self.log)
+            self.next_track = 0.0
+            self.log("The radio's SSTV screen is open: its pictures come to the Pi")
+        elif not st["open"] and self.hearing is not None:
+            self._sstv_gone("The radio's SSTV screen closed")
+        self.status(sstv=dict(st, supported=True, forwarding=self.hearing is not None, updated=time.time()))
+
+    def _sstv_track(self):
+        import radio_sstv
+        self.next_track = time.monotonic() + TRACK_EVERY_S
+        try:
+            d = self._request(radio_sstv.SSTV, bytes([radio_sstv.OP_TRACK]))
+        except LinkError as e:
+            if str(e) == "unavailable":         # the screen closed
+                self._sstv_gone("The radio's SSTV screen closed")
+                self.next_sstv = 0.0
+                return
+            raise
+        count, lost = struct.unpack_from("<BH", d, 0)
+        if lost:
+            self.log("SSTV track: %d blocks lost (the Pi behind)" % lost)
+        self.hearing.blocks(d[3:], count)
+
+    def _sstv_gone(self, why=None):
+        if self.hearing is not None:
+            self.hearing.stop()
+            self.hearing = None
+            if why:
+                self.log(why)
+        if self.sstv:
+            self.sstv = None
+            self.status(sstv={"supported": True, "open": False, "forwarding": False, "updated": time.time()})
+
+    def _sstv_job(self):
+        """A picture the panel left to send: job.json (taken here) beside job.png"""
+        path = os.path.join(SSTV_SPOOL, "job.json")
+        try:
+            with open(path) as f:
+                job = json.load(f)
+            os.remove(path)
+            return job
+        except (OSError, ValueError):
+            return None
+
+    def _cancelled(self):
+        path = os.path.join(SSTV_SPOOL, "cancel")
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return True
+        return False
+
+    def _sstv_send(self, job):
+        """A picture through the radio: BEGIN, the stream ahead of what goes out, GO; the radio keys and sends it"""
+        import radio_sstv
+        from PIL import Image
+        jid = job.get("id")
+
+        def report(**kw):
+            self.status(sstv_tx=dict(id=jid, updated=time.time(), **kw))
+
+        report(state="starting")
+        try:
+            if self.radio is None:
+                raise LinkError("The radio isn't answering on the programming cable")
+            im = Image.open(os.path.join(SSTV_SPOOL, "job.png")).convert("RGB")
+            mode = radio_sstv.RADIO_MODE[job["mode"]]
+            call = radio_sstv.callsign(job.get("callsign")) if job.get("fsk_id", True) else ""
+            if self.hearing is not None:
+                self._sstv_gone()               # the radio's memory for the track goes to the picture
+            deadline = time.monotonic() + 5.0
+            while True:
+                try:
+                    d = self._request(radio_sstv.SSTV, bytes([radio_sstv.OP_BEGIN, mode, len(call)]) + call.encode())
+                    break
+                except LinkError as e:
+                    if str(e) == "unavailable":
+                        raise LinkError("Open Tools > SSTV on the radio first")
+                    if str(e) != "busy" or time.monotonic() > deadline:
+                        raise LinkError("The radio is busy sending" if str(e) == "busy" else str(e))
+                    time.sleep(0.15)            # the radio giving the track's memory back
+            layout = radio_sstv.decode_begin(d)
+            data = radio_sstv.stream(im, layout)
+            total, ring = layout["stream"], layout["ring"]
+            report(state="loading", lines=0, total=layout["lines"])
+            wr = rd = 0
+            go = stopping = False
+            next_status = time.monotonic() + 0.5
+            last = None
+            while True:
+                if not stopping and self._cancelled():
+                    self._request(radio_sstv.SSTV, bytes([radio_sstv.OP_CANCEL]))
+                    stopping = True
+                n = min(radio_sstv.DATA_MAX, total - wr, ring - (wr - rd))
+                try:
+                    if n > 0 and not stopping:
+                        d = self._request(radio_sstv.SSTV, struct.pack("<BI", radio_sstv.OP_DATA, wr) + data[wr:wr + n])
+                    else:
+                        time.sleep(0.02)        # the ring full, or all of it there: how far it is read
+                        d = self._request(radio_sstv.SSTV, struct.pack("<BI", radio_sstv.OP_DATA, wr))
+                except LinkError as e:
+                    if str(e) != "unavailable":
+                        raise
+                    break                       # the picture has gone: sent, stopped or refused
+                wr, rd = struct.unpack_from("<II", d, 0)
+                if not go and wr >= min(total, ring):
+                    self._request(radio_sstv.SSTV, bytes([radio_sstv.OP_GO]))
+                    go = True
+                if time.monotonic() >= next_status:
+                    next_status = time.monotonic() + 0.5
+                    last = self._sstv_status()
+                    if last["computer"]:
+                        report(state={"sending": "sending", "waiting": "waiting"}.get(last["tx"], last["tx"]),
+                               lines=last["tx_lines"], total=last["tx_total"], misses=last["tx_misses"])
+            last = self._sstv_status()
+            state = last["tx"]
+            if state == "refused":
+                report(state="error", error="The radio can't send on this channel: pick an FM channel it may "
+                                            "transmit on", lines=0, total=last["tx_total"])
+            else:
+                report(state="sent" if state == "sent" else "stopped", lines=last["tx_lines"],
+                       total=last["tx_total"], misses=last["tx_misses"])
+                self.log("SSTV %s: %s, %d of %d lines%s" % (state, last["tx_mode"], last["tx_lines"], last["tx_total"],
+                         ", %d scans gray (the cable behind)" % last["tx_misses"] if last["tx_misses"] else ""))
+        except NoAnswer:
+            report(state="error", error="The radio stopped answering on the cable")
+            raise
+        except Exception as e:
+            report(state="error", error=str(e))
+            self.log("SSTV send:", e)
+        finally:
+            self.next_sstv = 0.0

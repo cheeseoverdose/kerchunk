@@ -1,0 +1,22 @@
+# /etc/systemd/system/kestrel-bridge.service - the programming cable's owner, started at boot (install.sh puts it
+# here): the Kestrel DROP's weather to the radio, and the radio's tracks, waypoints and courses copied to the Pi.
+# Logs: journalctl -u kestrel-bridge -f
+[Unit]
+Description=Kestrel DROP weather to the DM-32UV, and the radio's GPS copy
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
+ExecStartPre=-/usr/bin/bluetoothctl power on
+ExecStart=/usr/bin/python3 /opt/tramper-pi/kestrel_serial_bridge.py
+# /run/kestrel-bridge/status.json: what it is doing, for the phone panel (tramper-pi.service);
+# /var/lib/tramper-pi/gps: the GPS copy
+RuntimeDirectory=kestrel-bridge
+StateDirectory=tramper-pi
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

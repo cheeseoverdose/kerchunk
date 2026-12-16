@@ -1,0 +1,113 @@
+#!/bin/sh
+# install.sh - turn a Raspberry Pi running Raspberry Pi OS Lite into the radio's companion: the Kestrel DROP to radio
+# bridge, the radio's GPS copy, SSTV sending and colour SSTV receiving, with its own Wi-Fi hotspot and a control panel
+# for your phone, all started at power-up and nothing else. Run it once, with the Pi on the internet by Ethernet:
+#
+#     sudo sh install.sh                                   asks for a password for the Pi's Wi-Fi
+#     sudo sh install.sh --wifi-password 'longpassword'    the same without asking
+#     sudo sh install.sh --wifi-name MyPi                  another network name (default TramperPi)
+#     sudo sh install.sh --name mypi                       the Pi's name: the panel at http://mypi.local (default
+#                                                          tramper: http://tramper.local, and ssh user@tramper.local)
+#     sudo sh install.sh --readonly                        also make the SD card read-only, so pulling the plug
+#                                                          can't hurt it (photos and settings then last until a reboot)
+#
+# Run it again to update the programs or change the Wi-Fi password. Undo the read-only card with:
+#     sudo raspi-config nonint disable_overlayfs && sudo reboot
+set -e
+cd "$(dirname "$0")"
+[ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo sh install.sh"; exit 1; }
+
+SSID=TramperPi
+NAME=tramper
+PASS=
+READONLY=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--wifi-name) SSID="$2"; shift 2 ;;
+	--name) NAME="$2"; shift 2 ;;
+	--wifi-password) PASS="$2"; shift 2 ;;
+	--readonly) READONLY=1; shift ;;
+	*) echo "Unknown option: $1"; exit 1 ;;
+	esac
+done
+while [ ${#PASS} -lt 8 ]; do
+	[ -n "$PASS" ] && echo "At least 8 characters, please."
+	printf "A password for the Pi's Wi-Fi \"%s\" (8 or more characters): " "$SSID"
+	read -r PASS
+done
+
+echo "== Packages: Bluetooth LE, serial, the web panel, SSTV pictures and sound, the hotspot"
+apt-get update
+apt-get install -y python3-bleak python3-serial bluez rfkill \
+	python3-flask python3-waitress python3-pil python3-numpy python3-venv python3-pip fonts-dejavu-core \
+	alsa-utils dnsmasq-base iw
+command -v nmcli >/dev/null || { echo "This needs Raspberry Pi OS Bookworm or newer (NetworkManager)."; exit 1; }
+
+echo "== The programs, started at boot: the cable's bridge (weather, GPS copy), the SSTV receiver, the phone panel"
+install -d /opt/tramper-pi
+install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py /opt/tramper-pi/
+install -m 644 radio_link.py radio_sstv.py gps_store.py panel.html /opt/tramper-pi/
+rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge
+[ -x /opt/tramper-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tramper-pi/venv
+/opt/tramper-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"
+install -m 644 kestrel-bridge.service sstv-rx.service tramper-pi.service /etc/systemd/system/
+
+systemctl daemon-reload
+systemctl enable bluetooth.service kestrel-bridge.service sstv-rx.service tramper-pi.service
+
+# Days in the GPS tab are New Zealand days, unless the Pi was given its own time zone
+[ "$(timedatectl show -p Timezone --value 2>/dev/null)" = "Etc/UTC" ] && timedatectl set-timezone Pacific/Auckland
+
+echo "== The Pi's name: $NAME.local (the panel at http://$NAME.local, SSH to $NAME.local)"
+if [ "$(hostname)" != "$NAME" ]; then
+	raspi-config nonint do_hostname "$NAME" 2>/dev/null || hostnamectl set-hostname "$NAME"
+	grep -q "^127.0.1.1" /etc/hosts && sed -i "s/^127.0.1.1.*/127.0.1.1\t$NAME/" /etc/hosts \
+		|| echo "127.0.1.1	$NAME" >> /etc/hosts
+	systemctl restart avahi-daemon 2>/dev/null || true
+fi
+
+echo "== The captive portal: a phone joining \"$SSID\" opens the panel by itself"
+# Phones ask one of these whether a Wi-Fi has internet; on the hotspot they get the Pi, which answers with the panel
+# (tramper_pi.py). NetworkManager's DNS for the hotspot reads this directory
+install -d /etc/NetworkManager/dnsmasq-shared.d
+{
+	echo "# Tramper Pi's captive portal (install.sh): the phones' internet checks come to the Pi"
+	for h in captive.apple.com www.appleiphonecell.com www.itools.info www.ibook.info www.airport.us \
+		 www.thinkdifferent.us connectivitycheck.gstatic.com connectivitycheck.android.com clients3.google.com \
+		 www.msftconnecttest.com www.msftncsi.com detectportal.firefox.com; do
+		echo "address=/$h/10.42.0.1"
+	done
+} > /etc/NetworkManager/dnsmasq-shared.d/tramper-portal.conf
+
+echo "== The Wi-Fi hotspot \"$SSID\" on the USB Wi-Fi adapter: the Pi is 10.42.0.1"
+raspi-config nonint do_wifi_country NZ 2>/dev/null || true
+rfkill unblock wifi 2>/dev/null || true
+nmcli connection delete tramper-hotspot >/dev/null 2>&1 || true
+nmcli connection add type wifi ifname '*' con-name tramper-hotspot autoconnect yes ssid "$SSID" \
+	802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 802-11-wireless.powersave 2 \
+	ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled \
+	wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp wifi-sec.psk "$PASS" >/dev/null
+if nmcli connection up tramper-hotspot >/dev/null 2>&1; then
+	echo "Hotspot up."
+else
+	echo "The hotspot starts when a Wi-Fi adapter that can be an access point is plugged in (see README.md)."
+fi
+
+echo "== Nothing else: boot to the console, without what an appliance doesn't need"
+systemctl set-default multi-user.target
+for s in triggerhappy.service cups.service cups-browsed.service ModemManager.service \
+	 apt-daily.timer apt-daily-upgrade.timer man-db.timer; do
+	systemctl disable --now "$s" 2>/dev/null || true
+done
+
+systemctl restart kestrel-bridge.service sstv-rx.service tramper-pi.service
+echo
+echo "== Done. On your phone: join the Wi-Fi \"$SSID\" and the panel pops up. In Safari it's http://$NAME.local"
+echo "   (Share > Add to Home Screen gives it an icon). SSH from now on: ssh $(logname 2>/dev/null || echo user)@$NAME.local"
+echo "   Logs: journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -f"
+
+if [ -n "$READONLY" ]; then
+	echo "== Read-only SD card (takes effect after the reboot)"
+	raspi-config nonint enable_overlayfs
+	echo "Reboot now: sudo reboot"
+fi

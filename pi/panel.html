@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tramper Pi">
+<meta name="theme-color" content="#101418">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.json">
+<title>Tramper Pi</title>
+<!-- SPDX-License-Identifier: MIT -->
+<style>
+:root { --bg:#101418; --card:#1a2026; --line:#2a323a; --fg:#e6eee9; --dim:#8a969e; --accent:#66bb6a;
+  --warn:#ffb74d; --bad:#ef5350; --radius:14px; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+[hidden] { display:none !important; }
+html, body { margin:0; background:var(--bg); color:var(--fg);
+  font:16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+header { position:sticky; top:0; z-index:5; background:var(--bg); padding:calc(env(safe-area-inset-top) + 10px) 16px 8px;
+  display:flex; align-items:baseline; justify-content:space-between; border-bottom:1px solid var(--line); }
+header h1 { font-size:20px; margin:0; }
+#conn { font-size:13px; color:var(--dim); }
+main { padding:14px 14px calc(env(safe-area-inset-bottom) + 90px); max-width:560px; margin:0 auto; }
+section { display:none; } section.on { display:block; }
+.card { background:var(--card); border-radius:var(--radius); padding:14px; margin-bottom:14px; }
+.card h2 { font-size:15px; margin:0 0 10px; color:var(--dim); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+button, .btn { appearance:none; border:0; border-radius:12px; background:#26303a; color:var(--fg); font:inherit; font-weight:600;
+  padding:13px 16px; min-height:48px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+button.primary, .btn.primary { background:var(--accent); color:#0b1a0c; }
+button.danger { background:#3a2222; color:#ffb4b0; }
+button:disabled { opacity:.45; }
+.row { display:flex; gap:10px; } .row > * { flex:1; }
+.grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:12px; }
+.grid img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:10px; border:3px solid transparent; display:block; }
+.grid img.sel { border-color:var(--accent); }
+.pats { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; }
+.pats a { display:block; color:var(--dim); text-decoration:none; font-size:13px; text-align:center; }
+.pats img { width:100%; aspect-ratio:5/4; object-fit:cover; border-radius:10px; border:3px solid transparent; display:block;
+  margin-bottom:3px; }
+.pats a.sel img { border-color:var(--accent); } .pats a.sel { color:var(--fg); }
+#preview { width:100%; border-radius:10px; display:block; background:#000; aspect-ratio:4/3; object-fit:contain; }
+.seg { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin:12px 0; }
+.seg button { background:#222a31; font-weight:500; flex-direction:column; gap:0; padding:9px 6px; }
+.seg button small { color:var(--dim); font-weight:400; font-size:13px; }
+.seg button.on { background:#2f4a31; outline:2px solid var(--accent); }
+.big { font-size:34px; font-weight:700; letter-spacing:-.01em; }
+.kv { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; }
+.kv div:nth-child(odd) { color:var(--dim); }
+.kv div:nth-child(even) { text-align:right; font-variant-numeric:tabular-nums; }
+.wx { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center; margin:8px 0 12px; }
+.wx div small { display:block; color:var(--dim); font-size:13px; }
+.wx div b { font-size:26px; }
+label.field { display:block; margin-bottom:12px; }
+label.field span { display:block; color:var(--dim); font-size:14px; margin-bottom:5px; }
+input[type=text] { width:100%; font:inherit; font-size:18px; padding:12px; border-radius:10px; border:1px solid var(--line);
+  background:#0d1115; color:var(--fg); }
+input[type=range] { width:100%; accent-color:var(--accent); }
+.check { display:flex; align-items:center; justify-content:space-between; padding:10px 0; border-top:1px solid var(--line); }
+.check input { width:26px; height:26px; accent-color:var(--accent); }
+.note { color:var(--dim); font-size:14px; margin:8px 0 0; }
+.portal { background:#1f2b23; border:1px solid var(--accent); border-radius:var(--radius); padding:10px 12px;
+  margin:0 0 14px; font-size:14px; }
+.warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
+pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--dim); max-height:260px; overflow:auto; margin:10px 0 0; }
+nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(5, 1fr);
+  background:#0c1013; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+nav button { background:none; border-radius:0; min-height:58px; flex-direction:column; gap:2px; font-size:12px; font-weight:500; color:var(--dim); }
+nav button svg { width:24px; height:24px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+nav button.on { color:var(--accent); }
+#tx { position:fixed; inset:0; z-index:10; display:none; flex-direction:column; align-items:center; justify-content:center;
+  gap:18px; padding:30px; background:rgba(16,20,24,.97); text-align:center; }
+#tx.on { display:flex; }
+#tx .ptt { font-size:44px; font-weight:800; color:var(--bad); letter-spacing:.04em; }
+#tx .count { font-size:90px; font-weight:800; line-height:1; }
+.bar { width:100%; max-width:420px; height:14px; border-radius:7px; background:#26303a; overflow:hidden; }
+.bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .4s linear; }
+#up { display:none; margin-top:10px; } #up.on { display:block; }
+#toast { position:fixed; left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom) + 70px); z-index:9; background:#333c45;
+  color:var(--fg); padding:12px 14px; border-radius:12px; display:none; } #toast.on { display:block; }
+.thumbs { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
+.thumbs a { position:relative; display:block; color:var(--fg); text-decoration:none; }
+.thumbs img { width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:10px; display:block; background:#000; }
+.thumbs small { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,.6); padding:2px 7px; border-radius:7px; font-size:12px; }
+.thumbs a.part img { opacity:.75; }
+.thumbs b { position:absolute; right:6px; top:6px; padding:2px 7px; border-radius:7px; font-size:11px; font-weight:700;
+  letter-spacing:.04em; }
+.thumbs b.tx { background:var(--warn); color:#111; } .thumbs b.rx { background:var(--accent); color:#111; }
+.dir { display:inline-block; font-size:13px; font-weight:800; padding:2px 7px; border-radius:6px; margin-right:8px; vertical-align:3px; }
+.dir.tx { background:var(--bad); color:#fff; } .dir.rx { border:2px solid var(--accent); color:var(--accent); padding:0 5px; }
+.seg.three { grid-template-columns:repeat(3, 1fr); }
+#rx-img, #rx-vimg { width:100%; border-radius:10px; display:block; background:#000; }
+.days button { width:100%; justify-content:space-between; background:#222a31; margin-top:8px; font-weight:500; text-align:left; }
+.days button b { font-weight:600; } .days button small { color:var(--dim); font-weight:400; }
+.days button.on { outline:2px solid var(--accent); }
+svg.map { width:100%; display:block; background:#0d1115; border-radius:10px; }
+svg.map .trk { fill:none; stroke:#ff7043; stroke-width:2.5; stroke-linejoin:round; stroke-linecap:round; }
+svg.map .wpt { fill:#ffd54f; stroke:#000; stroke-width:1; } svg.map text { fill:#e6eee9; font-size:11px; paint-order:stroke;
+  stroke:#0d1115; stroke-width:3px; }
+svg.map .start { fill:var(--accent); } svg.map .end { fill:var(--bad); }
+svg.prof { width:100%; display:block; margin-top:8px; } svg.prof path { fill:rgba(102,187,106,.25); stroke:var(--accent); stroke-width:1.5; }
+svg.prof text { fill:var(--dim); font-size:11px; }
+</style>
+</head>
+<body>
+<header><h1>Tramper Pi</h1><span id="conn">connecting…</span></header>
+<main>
+<div id="portal" class="portal" hidden>
+  Opened because you joined the Pi's Wi-Fi. When you're done: <b>Cancel</b>, then <b>Use Without Internet</b>
+  (keeps your mobile data; at home it's <b>Done</b>). In Safari it's <b class="pname">tramper.local</b>, for any photo
+  or download that won't work in this window.
+</div>
+
+<section id="s-pics" class="on">
+  <div class="card">
+    <label class="btn primary" style="width:100%">Add a photo<input id="file" type="file" accept="image/*" hidden></label>
+    <div id="up" class="bar"><i></i></div>
+    <div class="grid" id="grid"></div>
+    <p class="note" id="nophotos">Take a photo or pick one from your library. It stays on the Pi.</p>
+    <h2 style="margin-top:16px">Test patterns</h2>
+    <div class="pats" id="pgrid"></div>
+  </div>
+  <div class="card" id="pick" hidden>
+    <h2>As it will be sent</h2>
+    <img id="preview" alt="">
+    <div class="seg" id="modes"></div>
+    <button class="primary" id="send" style="width:100%">Send picture</button>
+    <p class="note" id="sendnote"></p>
+    <div class="row" style="margin-top:10px"><button class="danger" id="del">Delete photo</button></div>
+  </div>
+  <div class="card">
+    <h2>On every picture you send</h2>
+    <label class="field"><span>Your callsign</span><input id="callsign" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC"></label>
+    <label class="field"><span>A line under it (optional)</span><input id="caption" type="text" maxlength="40" placeholder="From the summit"></label>
+    <div class="check"><span>Add the DROP's weather</span><input id="add_weather" type="checkbox"></div>
+    <div class="check"><span>Callsign as FSK ID after the picture</span><input id="fsk_id" type="checkbox"></div>
+  </div>
+  <div class="card">
+    <h2>Send through</h2>
+    <div class="seg three" id="via">
+      <button data-v="auto"><span>Auto</span><small>what's plugged in</small></button>
+      <button data-v="radio"><span>The radio</span><small>programming cable</small></button>
+      <button data-v="card"><span>Sound card</span><small>APRS-K1 cable</small></button>
+    </div>
+    <p class="note" id="vianote"></p>
+  </div>
+  <div class="card">
+    <h2>Sound card sending</h2>
+    <label class="field"><span>Audio level into the radio: <b id="levelv"></b></span><input id="level" type="range" min="5" max="100" step="5"></label>
+    <label class="field"><span>Seconds to hold PTT before it starts: <b id="countv"></b></span><input id="countdown" type="range" min="0" max="10" step="1"></label>
+    <button id="tone" style="width:100%">Send a test tone (5 s)</button>
+    <p class="note">Start at 40%. With a friend listening, raise it until the picture comes through clean, but not so far that it sounds harsh.</p>
+  </div>
+</section>
+
+<section id="s-rx">
+  <div class="card">
+    <h2 id="rx-h">Listening</h2>
+    <img id="rx-img" alt="" hidden>
+    <div class="bar" id="rx-bar" hidden><i></i></div>
+    <p class="note" id="rx-note"></p>
+    <div class="row" style="margin-top:10px"><button id="rx-start">Listen</button><button id="rx-stop">Stop listening</button></div>
+  </div>
+  <div class="card" id="rx-view" hidden>
+    <h2 id="rx-vt"></h2>
+    <a id="rx-full" target="_blank"><img id="rx-vimg" alt=""></a>
+    <p class="note">Tap it to open it full size, then touch and hold to save it to Photos.</p>
+    <div class="row" style="margin-top:10px"><button id="rx-use">Send it on</button><button class="danger" id="rx-del">Delete</button></div>
+  </div>
+  <div class="card">
+    <h2>Sent and heard</h2>
+    <div class="thumbs" id="rx-grid"></div>
+    <p class="note" id="rx-none">Nothing yet. Every SSTV picture you send is kept here, and with the APRS-K1 cable in the radio every one it hears, in colour.</p>
+  </div>
+</section>
+
+<section id="s-gps">
+  <div class="card">
+    <h2>The radio</h2>
+    <div class="big" id="g-state" style="font-size:24px">–</div>
+    <div class="bar" id="g-bar" hidden style="margin:8px 0"><i></i></div>
+    <div class="kv" style="margin-top:8px">
+      <div>Radio</div><div id="g-radio">–</div>
+      <div>Position</div><div id="g-pos">–</div>
+      <div>Height</div><div id="g-alt">–</div>
+      <div>GPS time</div><div id="g-time">–</div>
+      <div>Trip computer</div><div id="g-trip">–</div>
+      <div>Copied</div><div id="g-copied">–</div>
+    </div>
+    <p class="note">With the programming cable in the radio, the Pi copies its track, waypoints and courses by itself: the first time all of it, then only what's new. The radio's GPS also sets the Pi's clock.</p>
+  </div>
+  <div class="card" id="g-daycard" hidden>
+    <h2 id="g-dayt"></h2>
+    <div id="g-map"></div>
+    <div id="g-prof"></div>
+    <div class="kv" style="margin-top:10px" id="g-daykv"></div>
+    <a class="btn primary" id="g-daygpx" style="width:100%;margin-top:12px">Download this day (GPX)</a>
+  </div>
+  <div class="card">
+    <h2>Copied to the Pi</h2>
+    <div class="kv"><div>Days</div><div id="g-ndays">–</div><div>Track points</div><div id="g-pts">–</div>
+      <div>Waypoints</div><div id="g-wpts">–</div><div>Courses</div><div id="g-crs">–</div></div>
+    <div class="days" id="g-days"></div>
+    <a class="btn" href="/gps/all.gpx" style="width:100%;margin-top:12px">Download everything (GPX)</a>
+    <p class="note">GPX opens in maps apps (Gaia GPS, OsmAnd, Topo GPS), or keep it in Files. The Pi keeps what the radio deletes or writes over.</p>
+  </div>
+</section>
+
+<section id="s-wx">
+  <div class="card">
+    <h2>Kestrel DROP</h2>
+    <div class="wx"><div><small>Temperature</small><b id="w-t">–</b></div><div><small>Humidity</small><b id="w-h">–</b></div>
+      <div><small>Pressure</small><b id="w-p">–</b></div></div>
+    <div class="kv">
+      <div>Bridge</div><div id="w-svc">–</div>
+      <div>DROP</div><div id="w-drop">–</div>
+      <div>Dew point</div><div id="w-dew">–</div>
+      <div>Reading</div><div id="w-age">–</div>
+      <div>Cable</div><div id="w-cable">–</div>
+    </div>
+    <p class="note">Pressure is station pressure, as the DROP measures it. The radio works out the sea level figure.</p>
+  </div>
+  <div class="card">
+    <h2>Weather to the radio</h2>
+    <div class="row"><button id="b-start">Start</button><button id="b-stop">Stop</button><button id="b-restart">Restart</button></div>
+    <p class="note">Stop it to use Kestrel LiNK on your phone: the DROP talks to one thing at a time.</p>
+    <button id="b-log" style="width:100%;margin-top:10px">Show the bridge's log</button>
+    <pre id="log" hidden></pre>
+  </div>
+</section>
+
+
+
+<section id="s-pi">
+  <div class="card">
+    <h2>The Pi</h2>
+    <div class="kv">
+      <div>Clock</div><div id="p-clock">–</div>
+      <div>Running for</div><div id="p-up">–</div>
+      <div>Temperature</div><div id="p-cpu">–</div>
+      <div>Free space</div><div id="p-free">–</div>
+      <div>Sound card</div><div id="p-card">–</div>
+      <div>In Safari</div><div class="pname">tramper.local</div>
+      <div>Addresses</div><div id="p-ip">–</div>
+    </div>
+    <p class="note">With no internet the Pi takes the time from the radio's GPS while the programming cable is in, or from your phone when you open this page.</p>
+  </div>
+  <div class="card">
+    <div class="row"><button id="reboot">Restart</button><button class="danger" id="poweroff">Shut down</button></div>
+    <p class="note">Shut down before you pull the power, unless the SD card was made read-only.</p>
+  </div>
+</section>
+</main>
+
+<nav>
+  <button data-s="s-pics" class="on"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Send</button>
+  <button data-s="s-rx"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>Pictures</button>
+  <button data-s="s-gps"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>GPS</button>
+  <button data-s="s-wx"><svg viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0z"/></svg>Weather</button>
+  <button data-s="s-pi"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg>Pi</button>
+</nav>
+
+<div id="tx">
+  <div class="ptt" id="tx-ptt">HOLD PTT</div>
+  <div class="count" id="tx-count"></div>
+  <div id="tx-title"></div>
+  <div class="bar"><i id="tx-bar"></i></div>
+  <div id="tx-left" class="note"></div>
+  <button class="danger" id="tx-stop" style="min-width:200px">Stop</button>
+  <button id="tx-close" style="min-width:200px" hidden>Close</button>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let S = null, photos = [], sel = null, mode = null, previewV = 0, lastOk = 0;
+const MODE_SECONDS = { robot36: 36, martin1: 114, scottie1: 110, pd120: 126 };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove("on"), 3500); }
+async function api(path, opts = {}) {
+  const o = { method: opts.method || (opts.body ? "POST" : "GET"), headers: {} };
+  if (opts.body !== undefined) { o.body = JSON.stringify(opts.body); o.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(path, o);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function ago(sec) { sec = Math.max(0, Math.round(sec));
+  return sec < 60 ? sec + " s ago" : sec < 3600 ? Math.round(sec / 60) + " min ago" : Math.round(sec / 3600) + " h ago"; }
+function dur(sec) { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
+  return h ? h + " h " + m + " min" : m + " min"; }
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.s));
+  if (b.dataset.s === "s-wx" && !$("log").hidden) loadLog();
+  if (b.dataset.s === "s-gps") loadGps(true).catch(e => toast(e.message));
+  if (b.dataset.s === "s-rx") loadReceived().catch(e => toast(e.message));
+});
+
+// --- Pictures ---
+async function loadPhotos(select) {
+  photos = (await api("/api/photos")).photos;
+  const g = $("grid"); g.textContent = "";
+  for (const p of photos) {
+    const im = document.createElement("img");
+    im.src = "/photos/" + p.id + "/thumb.jpg"; im.alt = "";
+    im.onclick = () => choose(p.id);
+    if (p.id === sel) im.classList.add("sel");
+    g.appendChild(im);
+  }
+  $("nophotos").hidden = photos.length > 0;
+  if (select) choose(select);
+  else if (sel && !photos.some(p => p.id === sel) && !patterns.some(p => p.id === sel))
+    choose(photos.length ? photos[0].id : null);
+}
+let patterns = [];
+async function loadPatterns() {
+  patterns = (await api("/api/patterns")).patterns;
+  const g = $("pgrid"); g.textContent = "";
+  for (const p of patterns) {
+    const a = document.createElement("a"); a.href = "#";
+    a.innerHTML = '<img alt=""><span></span>';
+    a.firstChild.src = "/photos/" + p.id + "/thumb.jpg"; a.lastChild.textContent = p.name;
+    a.onclick = e => { e.preventDefault(); choose(p.id); $("pick").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    g.appendChild(a);
+  }
+}
+function choose(id) {
+  sel = id;
+  [...$("grid").children].forEach((im, i) => im.classList.toggle("sel", photos[i] && photos[i].id === id));
+  [...$("pgrid").children].forEach((a, i) => a.classList.toggle("sel", patterns[i] && patterns[i].id === id));
+  $("pick").hidden = !id;
+  const pat = patterns.some(p => p.id === id);
+  $("del").hidden = pat;            // a pattern is the Pi's own: nothing to delete
+  $("send").textContent = pat ? "Send test pattern" : "Send picture";
+  if (id) refreshPreview();
+}
+function refreshPreview() {
+  if (!sel || !mode) return;
+  $("preview").src = "/photos/" + sel + "/sstv.png?mode=" + mode + "&v=" + (++previewV);
+}
+function drawModes() {
+  const m = $("modes"); m.textContent = "";
+  for (const { id: k, name } of S.modes) {
+    const b = document.createElement("button");
+    b.innerHTML = "<span></span><small></small>";
+    b.firstChild.textContent = name; b.lastChild.textContent = MODE_SECONDS[k] + " s";
+    b.classList.toggle("on", k === mode);
+    b.onclick = () => { mode = k; drawModes(); refreshPreview(); };
+    m.appendChild(b);
+  }
+}
+$("file").onchange = () => {
+  const f = $("file").files[0]; if (!f) return;
+  const fd = new FormData(); fd.append("photo", f);
+  const x = new XMLHttpRequest(); x.open("POST", "/api/photos");
+  $("up").classList.add("on");
+  x.upload.onprogress = e => { if (e.lengthComputable) $("up").firstChild.style.width = (100 * e.loaded / e.total) + "%"; };
+  x.onload = () => { $("up").classList.remove("on"); $("file").value = "";
+    let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+    if (x.status === 200 && j.ok) loadPhotos(j.id); else toast(j.error || "Upload failed"); };
+  x.onerror = () => { $("up").classList.remove("on"); toast("Upload failed: is the phone still on the Pi's Wi-Fi?"); };
+  x.send(fd);
+};
+$("send").onclick = async () => {
+  try { await api("/api/send", { body: { photo: sel, mode } }); poll(); } catch (e) { toast(e.message); }
+};
+$("del").onclick = async () => {
+  if (!sel || !confirm("Delete this photo from the Pi?")) return;
+  await api("/api/photos/" + sel, { method: "DELETE" }); sel = null; loadPhotos();
+};
+
+// --- Sending overlay ---
+$("tx-stop").onclick = () => api("/api/stop", { body: {} }).catch(e => toast(e.message));
+$("tx-close").onclick = () => { $("tx").classList.remove("on"); txSeen = S.sender.finished; };
+let txSeen = null, txListed = null;
+function drawTx(st) {
+  if (st.finished && st.finished !== txListed) { txListed = st.finished; loadReceived().catch(() => {}); }  // kept: listed
+  const live = ["preparing", "countdown", "sending"].includes(st.state);
+  const ended = ["done", "stopped", "error"].includes(st.state) && st.finished && st.finished !== txSeen &&
+    (Date.now() / 1000 - st.finished) < 20;
+  $("tx").classList.toggle("on", live || ended);
+  $("tx-stop").hidden = !live; $("tx-close").hidden = live;
+  $("tx-title").textContent = st.title ? st.title + (st.seconds ? ", " + Math.round(st.seconds) + " s" : "") : "";
+  if (st.via === "radio" && live) {
+    // The radio sends it itself: nothing to hold. Its own words for where it is
+    const words = { starting: "Handing it to the radio…", loading: "Loading it into the radio…",
+      waiting: "The radio is waiting for a clear channel", sending: "The radio is sending it" };
+    $("tx-ptt").innerHTML = st.radio === "sending" ? '<span class="dir tx">TX</span>RADIO SENDING' : "Getting ready";
+    $("tx-ptt").className = st.radio === "sending" ? "big" : "";
+    const frac = st.total ? st.lines / st.total : 0;
+    $("tx-count").textContent = st.total && st.radio === "sending" ? Math.round(100 * frac) + "%" : "";
+    $("tx-bar").style.width = Math.min(100, 100 * frac) + "%";
+    $("tx-left").textContent = (words[st.radio] || "") + (st.total && st.radio === "sending" ? ": " + st.lines + " of " + st.total + " lines" : "") +
+      ". No need to touch PTT.";
+    return;
+  }
+  if (st.state === "preparing") { $("tx-ptt").textContent = "Preparing…"; $("tx-ptt").className = "";
+    $("tx-count").textContent = ""; $("tx-bar").style.width = "0"; $("tx-left").textContent = "Turning the picture into sound"; }
+  else if (st.state === "countdown") { $("tx-ptt").textContent = "HOLD PTT"; $("tx-ptt").className = "ptt";
+    $("tx-count").textContent = Math.ceil(st.left); $("tx-bar").style.width = "0"; $("tx-left").textContent = "Press and hold the radio's PTT now"; }
+  else if (st.state === "sending") { $("tx-ptt").textContent = "HOLD PTT"; $("tx-ptt").className = "ptt";
+    const left = Math.max(0, st.seconds - st.elapsed);
+    $("tx-count").textContent = Math.ceil(left); $("tx-bar").style.width = Math.min(100, 100 * st.elapsed / st.seconds) + "%";
+    $("tx-left").textContent = "seconds left. Keep holding PTT until this reaches 0"; }
+  else if (ended) { $("tx-count").textContent = ""; $("tx-bar").style.width = st.state === "done" ? "100%" : "0";
+    $("tx-ptt").className = st.state === "done" ? "big good" : "big warn";
+    $("tx-ptt").textContent = st.state === "done" ? (st.via === "radio" ? "Sent" : "Sent. Let go of PTT") : st.state === "stopped" ? "Stopped" : "Didn't send";
+    $("tx-left").textContent = st.state === "error" ? st.error : ""; }
+}
+
+// --- Settings ---
+const fields = ["callsign", "caption", "add_weather", "fsk_id", "level", "countdown"];
+function fillSettings(s) {
+  for (const k of fields) { const el = $(k); if (document.activeElement === el) continue;
+    if (el.type === "checkbox") el.checked = s[k]; else el.value = s[k]; }
+  $("levelv").textContent = s.level + "%"; $("countv").textContent = s.countdown + " s";
+  const radio = S && S.path === "radio", r = (S && S.bridge.sstv) || {};
+  $("sendnote").textContent = !s.callsign ? "Set your callsign in Settings first." : radio ?
+    "The radio sends it itself, on the channel it's on. Keep Tools > SSTV open on it." : "Then hold the radio's PTT when the countdown says.";
+  $("send").disabled = !s.callsign;
+  for (const b of $("via").children) b.classList.toggle("on", b.dataset.v === s.send_via);
+  $("vianote").textContent = (radio ? "Now: the radio, through the programming cable." : "Now: the sound card and the APRS-K1 cable.") +
+    (s.send_via === "auto" && !radio ? (r.supported === false ? " This radio's firmware has no SSTV over the cable." :
+      r.supported ? " For the radio: open Tools > SSTV on it." : " For the radio: plug in the programming cable.") : "") +
+    (s.send_via === "radio" && !(r.supported && r.open) ? " Open Tools > SSTV on the radio, with the programming cable in." : "");
+}
+for (const b of $("via").children) b.onclick = async () => {
+  try { const j = await api("/api/settings", { body: { send_via: b.dataset.v } }); S.settings = j.settings; poll(); }
+  catch (e) { toast(e.message); }
+};
+let saveT = null;
+function saveSoon() { clearTimeout(saveT); saveT = setTimeout(async () => {
+  const body = {}; for (const k of fields) { const el = $(k); body[k] = el.type === "checkbox" ? el.checked : el.value; }
+  try { const j = await api("/api/settings", { body }); S.settings = j.settings; fillSettings(j.settings); refreshPreview(); }
+  catch (e) { toast(e.message); }
+}, 500); }
+for (const k of fields) { $(k).addEventListener(k === "level" || k === "countdown" ? "input" : "change", () => {
+  if (k === "level") $("levelv").textContent = $(k).value + "%";
+  if (k === "countdown") $("countv").textContent = $(k).value + " s";
+  saveSoon(); }); }
+$("callsign").addEventListener("input", saveSoon);
+$("caption").addEventListener("input", saveSoon);
+$("tone").onclick = () => api("/api/tone", { body: {} }).then(poll).catch(e => toast(e.message));
+
+// --- Weather ---
+function fmt(v, d, u) { return v === null || v === undefined ? "–" : v.toFixed(d) + u; }
+function drawWx(b) {
+  const r = b.reading;
+  $("w-t").textContent = r ? fmt(r.temp_c, 1, "°") : "–";
+  $("w-h").textContent = r ? fmt(r.rh, 0, "%") : "–";
+  $("w-p").textContent = r ? fmt(r.press_hpa, 0, "") : "–";
+  $("w-dew").textContent = r ? fmt(r.dew_c, 1, " °C") : "–";
+  $("w-age").textContent = r ? ago(Date.now() / 1000 - r.time) : "none yet";
+  const svc = b.service === "active";
+  $("w-svc").textContent = svc ? "running" : b.service; $("w-svc").className = svc ? "good" : "warn";
+  $("w-drop").textContent = !svc ? "–" : b.state === "connected" ? (b.drop || "connected") : "looking for it…";
+  $("w-drop").className = b.state === "connected" && svc ? "good" : "";
+  $("w-cable").textContent = b.cable || (b.cable_error ? "not found" : "–");
+  $("w-cable").className = b.cable ? "" : b.cable_error ? "warn" : "";
+}
+for (const a of ["start", "stop", "restart"]) $("b-" + a).onclick = async () => {
+  try { await api("/api/bridge/" + a, { body: {} }); toast("Bridge: " + a); poll(); } catch (e) { toast(e.message); } };
+async function loadLog() { $("log").textContent = (await api("/api/bridge/log")).log || "(empty)"; }
+$("b-log").onclick = () => { const l = $("log"); l.hidden = !l.hidden; $("b-log").textContent = l.hidden ? "Show the bridge's log" : "Hide the log"; if (!l.hidden) loadLog(); };
+
+// --- Received ---
+let rxList = [], rxSel = null, rxLast = undefined, liveV = 0;
+async function loadReceived() {
+  rxList = (await api("/api/received")).pictures;
+  const g = $("rx-grid"); g.textContent = "";
+  for (const p of rxList) {
+    const a = document.createElement("a"); a.href = "#"; if (!p.complete) a.className = "part";
+    a.innerHTML = '<img alt=""><b></b><small></small>';
+    a.firstChild.src = "/received/" + p.id + ".jpg";
+    a.children[1].textContent = p.sent ? "SENT" : "HEARD"; a.children[1].className = p.sent ? "tx" : "rx";
+    a.lastChild.textContent = p.mode + " · " + new Date(p.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    a.onclick = e => { e.preventDefault(); showReceived(p.id); };
+    g.appendChild(a);
+  }
+  $("rx-none").hidden = rxList.length > 0;
+  if (rxSel && !rxList.some(p => p.id === rxSel)) showReceived(null);
+}
+function showReceived(id) {
+  rxSel = id; const p = rxList.find(x => x.id === id);
+  $("rx-view").hidden = !p; if (!p) return;
+  $("rx-vt").textContent = (p.sent ? "Sent: " : "Heard: ") + p.mode + ", " + new Date(p.time * 1000).toLocaleString() +
+    (p.complete ? "" : p.sent ? " (stopped partway)" : " (part: the signal went)");
+  $("rx-vimg").src = "/received/" + p.id + ".png"; $("rx-full").href = "/received/" + p.id + ".png";
+  $("rx-view").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("rx-use").onclick = async () => {
+  try { const j = await api("/api/received/" + rxSel + "/use", { body: {} });
+    document.querySelector('nav button[data-s="s-pics"]').click(); await loadPhotos(j.id); toast("Added to your photos: pick a mode and send"); }
+  catch (e) { toast(e.message); } };
+$("rx-del").onclick = async () => { if (!confirm("Delete this picture from the Pi?")) return;
+  await api("/api/received/" + rxSel, { method: "DELETE" }); rxSel = null; loadReceived(); };
+for (const a of ["start", "stop"]) $("rx-" + a).onclick = async () => {
+  try { await api("/api/rx/" + a, { body: {} }); poll(); } catch (e) { toast(e.message); } };
+function drawRx(r) {
+  const live = r.state === "receiving", radio = r.via === "radio";
+  // What the picture is: going out (the radio's own, forwarded as it sends) or coming in
+  const tx = radio && live && r.radio_tx === "sending";
+  $("rx-h").innerHTML = "";
+  if (live) { const d = document.createElement("span"); d.className = "dir " + (tx ? "tx" : "rx"); d.textContent = tx ? "TX" : "RX";
+    $("rx-h").appendChild(d); }
+  $("rx-h").appendChild(document.createTextNode(live ? (tx ? "Sending " : "Receiving ") + r.mode :
+    r.state === "listening" ? (radio ? "Listening through the radio" : "Listening") :
+    r.state === "no sound card" ? "No sound card" : r.state === "off" ? "Not listening" : (r.state || "–")));
+  $("rx-img").hidden = !live; $("rx-bar").hidden = !live;
+  if (live) { $("rx-img").src = "/live.jpg?v=" + (++liveV); $("rx-bar").firstChild.style.width = (100 * r.lines / r.total) + "%"; }
+  $("rx-note").textContent = live ? r.lines + " of " + r.total + " lines, about " +
+      Math.max(0, Math.round(r.seconds - (Date.now() / 1000 - r.started))) + " s to go" + (radio ? " (through the programming cable)" : "") :
+    r.state === "listening" ? (radio ? "The radio's SSTV screen is open: what it hears (and sends) comes here in colour through the programming cable." :
+      "The radio's speaker through the APRS-K1 cable: Robot, Martin, Scottie and PD pictures come out here in colour. Set the radio's volume about halfway.") :
+    r.state === "no sound card" ? "Plug in the USB sound card, or the programming cable with Tools > SSTV open on the radio." :
+    r.state === "off" ? "Tap Listen to hear pictures again." : "";
+  $("rx-start").disabled = r.service === "active"; $("rx-stop").disabled = r.service !== "active";
+  if (r.last !== rxLast) { const first = rxLast === undefined; rxLast = r.last; loadReceived().then(() => {
+    if (!first && r.last) toast("Picture received: " + (rxList[0] ? rxList[0].mode : "")); }); }
+}
+
+// --- GPS ---
+let gpsDay = null, gpsT = 0, gpsDays = [];
+const km = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 1 : 2) + " km" : Math.round(m) + " m";
+const hhmm = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function dayName(d) { const [y, m, dd] = d.split("-").map(Number);
+  return new Date(y, m - 1, dd).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" }); }
+function drawGpsLink(L) {
+  const st = L.state || "off", pr = L.progress, info = L.info;
+  const words = { "no cable": "No programming cable", "looking": "Cable in: asking the radio…",
+    "no answer": "Cable in, the radio isn't answering", connected: "Radio connected", copying: "Copying from the radio…",
+    "up to date": "Up to date", off: "Bridge stopped" };
+  let text = words[st] || st;
+  if (st === "copying" && pr) text = "Copying: " + pr.done.toLocaleString() + (pr.todo ? " of " + pr.todo.toLocaleString() : "") + " points";
+  $("g-state").textContent = text; $("g-state").className = "big " + (st === "up to date" ? "good" : st === "no answer" ? "warn" : "");
+  $("g-bar").hidden = !(st === "copying" && pr && pr.todo);
+  if (pr && pr.todo) $("g-bar").firstChild.style.width = (100 * pr.done / pr.todo) + "%";
+  $("g-radio").textContent = L.radio ? L.radio.board + (L.radio.firmware ? " " + L.radio.firmware : "") : "–";
+  const f = info && info.fix;
+  $("g-pos").textContent = f ? f.lat.toFixed(5) + ", " + f.lon.toFixed(5) + (info.flags.includes("fix") ? "" : " (last fix)") : "–";
+  $("g-alt").textContent = f && f.alt !== null ? f.alt + " m" : "–";
+  $("g-time").textContent = f && f.time ? new Date(f.time * 1000).toLocaleString() : "–";
+  const t = info && info.trip;
+  $("g-trip").textContent = t ? km(t.odo_m) + ", " + dur(t.moving_s) + " moving, up " + t.ascent_m + " m" : "–";
+  $("g-copied").textContent = L.copied ? ago(Date.now() / 1000 - L.copied) : "–";
+}
+async function loadGps(force) {
+  if (!force && Date.now() - gpsT < 10000) return;
+  gpsT = Date.now();
+  const j = await api("/api/gps");
+  drawGpsLink(j.link || {});
+  $("g-ndays").textContent = j.days.length; $("g-pts").textContent = j.points.toLocaleString();
+  $("g-wpts").textContent = j.waypoints + (j.waypoints !== j.waypoints_on_radio ? " (" + j.waypoints_on_radio + " on the radio)" : "");
+  $("g-crs").textContent = j.courses;
+  const key = JSON.stringify(j.days.map(d => [d.day, d.points]));
+  if (key !== JSON.stringify(gpsDays.map(d => [d.day, d.points]))) {
+    gpsDays = j.days; const box = $("g-days"); box.textContent = "";
+    for (const d of j.days) {
+      const b = document.createElement("button");
+      b.innerHTML = "<span><b></b><br><small></small></span><span>›</span>";
+      b.querySelector("b").textContent = dayName(d.day);
+      b.querySelector("small").textContent = km(d.dist_m) + ", " + hhmm(d.first_t) + "–" + hhmm(d.last_t) + ", up " + Math.round(d.up_m) + " m";
+      b.onclick = () => showDay(d.day);
+      b.classList.toggle("on", d.day === gpsDay);
+      box.appendChild(b);
+    }
+    if (gpsDay && gpsDays.some(d => d.day === gpsDay)) showDay(gpsDay, true);
+    else if (!gpsDay && gpsDays.length) showDay(gpsDays[0].day, true);
+  }
+}
+async function showDay(day, quiet) {
+  gpsDay = day;
+  [...$("g-days").children].forEach((b, i) => b.classList.toggle("on", gpsDays[i] && gpsDays[i].day === day));
+  const j = await api("/api/gps/day/" + day);
+  $("g-daycard").hidden = false;
+  $("g-dayt").textContent = dayName(day);
+  $("g-daygpx").href = "/gps/" + day + ".gpx";
+  drawMap(j); drawProfile(j.points);
+  const s = j.summary || {};
+  $("g-daykv").innerHTML = "";
+  for (const [k, v] of [["Distance", km(s.dist_m || 0)], ["Time", hhmm(s.first_t) + "–" + hhmm(s.last_t)],
+                        ["Up, down", Math.round(s.up_m || 0) + " m, " + Math.round(s.down_m || 0) + " m"],
+                        ["Highest", s.max_alt !== null && s.max_alt !== undefined ? s.max_alt + " m" : "–"],
+                        ["Points", (s.points || 0).toLocaleString()], ["Waypoints near it", j.waypoints.length]]) {
+    const a = document.createElement("div"), b = document.createElement("div"); a.textContent = k; b.textContent = v;
+    $("g-daykv").append(a, b);
+  }
+  if (!quiet) $("g-daycard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function drawMap(j) {
+  const P = j.points, W = 360;
+  let la0 = Infinity, la1 = -Infinity, lo0 = Infinity, lo1 = -Infinity;
+  for (const p of P) { la0 = Math.min(la0, p[1]); la1 = Math.max(la1, p[1]); lo0 = Math.min(lo0, p[2]); lo1 = Math.max(lo1, p[2]); }
+  for (const w of j.waypoints) { la0 = Math.min(la0, w.lat); la1 = Math.max(la1, w.lat); lo0 = Math.min(lo0, w.lon); lo1 = Math.max(lo1, w.lon); }
+  const k = Math.cos((la0 + la1) / 2 * 1e-7 * Math.PI / 180);
+  const spanX = Math.max((lo1 - lo0) * k, 50), spanY = Math.max(la1 - la0, 50);
+  const pad = 22, sc = Math.min((W - 2 * pad) / spanX, (380 - 2 * pad) / spanY);
+  const H = Math.round(spanY * sc + 2 * pad);
+  const X = lon => pad + ((lon - lo0) * k + (spanX - (lo1 - lo0) * k) / 2) * sc;
+  const Y = lat => H - pad - ((lat - la0) + (spanY - (la1 - la0)) / 2) * sc;
+  let d = "", prev = null;
+  for (const p of P) { const brk = !prev || p[4] || p[0] - prev[0] > 600;
+    d += (brk ? "M" : "L") + X(p[2]).toFixed(1) + " " + Y(p[1]).toFixed(1); prev = p; }
+  // a scale bar: 1e-7 degree of latitude is 1.11 cm
+  const mPerPx = 0.0111 / sc, nice = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+  const bar = nice.find(n => n / mPerPx > 70) || 20000, bpx = bar / mPerPx;
+  let svg = '<svg class="map" viewBox="0 0 ' + W + " " + H + '"><path class="trk" d="' + d + '"/>';
+  const placed = [];       // labels moved down out of each other's way
+  for (const w of j.waypoints) {
+    const x = X(w.lon), y = Y(w.lat); let ty = y + 4;
+    for (let n = 0; n < 6 && placed.some(p => Math.abs(p[1] - ty) < 12 && Math.abs(p[0] - x) < 70); n++) ty += 12;
+    placed.push([x, ty]);
+    svg += '<circle class="wpt" r="4" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '"/><text x="' + (x + 6).toFixed(1) +
+      '" y="' + ty.toFixed(1) + '">' + esc(w.name) + "</text>"; }
+  if (P.length) { const a = P[0], b = P[P.length - 1];
+    svg += '<circle class="start" r="5" cx="' + X(a[2]).toFixed(1) + '" cy="' + Y(a[1]).toFixed(1) + '"/>' +
+      '<circle class="end" r="5" cx="' + X(b[2]).toFixed(1) + '" cy="' + Y(b[1]).toFixed(1) + '"/>'; }
+  svg += '<path d="M' + pad + " " + (H - 8) + "h" + bpx.toFixed(1) + '" stroke="#e6eee9" stroke-width="2"/><text x="' + pad +
+    '" y="' + (H - 12) + '">' + (bar >= 1000 ? bar / 1000 + " km" : bar + " m") + "</text>";
+  svg += '<text x="' + (W - 14) + '" y="18" text-anchor="end">N ↑</text></svg>';
+  $("g-map").innerHTML = svg;
+}
+function drawProfile(P) {
+  const pts = []; let dist = 0, prev = null;
+  for (const p of P) { if (prev && !(p[4] || p[0] - prev[0] > 600)) {
+      const k = Math.cos(p[1] * 1e-7 * Math.PI / 180), dx = (p[2] - prev[2]) * k * 0.0111, dy = (p[1] - prev[1]) * 0.0111;
+      dist += Math.hypot(dx, dy); }
+    if (p[3] !== null) pts.push([dist, p[3]]); prev = p; }
+  if (pts.length < 2 || dist < 1) { $("g-prof").innerHTML = ""; return; }
+  const W = 360, H = 90, a0 = Math.min(...pts.map(p => p[1])), a1 = Math.max(...pts.map(p => p[1])), span = Math.max(a1 - a0, 20);
+  const X = x => 36 + x / dist * (W - 44), Y = a => H - 16 - (a - a0) / span * (H - 30);
+  let d = "M" + X(0) + " " + (H - 16);
+  for (const p of pts) d += "L" + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1);
+  d += "L" + X(dist).toFixed(1) + " " + (H - 16) + "Z";
+  $("g-prof").innerHTML = '<svg class="prof" viewBox="0 0 ' + W + " " + H + '"><path d="' + d + '"/><text x="0" y="' + (Y(a1) + 4) +
+    '">' + a1 + ' m</text><text x="0" y="' + (H - 16) + '">' + a0 + ' m</text><text x="' + (W - 8) + '" y="' + (H - 2) +
+    '" text-anchor="end">' + km(dist) + "</text></svg>";
+}
+
+// --- The Pi ---
+function drawPi(p) {
+  $("p-clock").textContent = new Date(p.time * 1000).toLocaleString() + (p.clock_synced ? "" : " (from phone)");
+  $("p-up").textContent = p.uptime ? dur(p.uptime) : "–";
+  $("p-cpu").textContent = p.cpu_c ? p.cpu_c.toFixed(0) + " °C" : "–";
+  $("p-free").textContent = p.free_mb !== undefined ? (p.free_mb > 2048 ? (p.free_mb / 1024).toFixed(1) + " GB" : p.free_mb + " MB") : "–";
+  $("p-card").textContent = p.card || "none: plug in a USB sound card"; $("p-card").className = p.card ? "" : "warn";
+  $("p-ip").textContent = (p.addresses || []).join(" ");
+  if (p.name) document.querySelectorAll(".pname").forEach(e => { e.textContent = p.name; });
+}
+$("reboot").onclick = () => confirm("Restart the Pi? This page comes back in about a minute.") && api("/api/system/reboot", { body: {} }).then(() => toast("Restarting…"));
+$("poweroff").onclick = () => confirm("Shut the Pi down? Wait for its green light to stop before pulling the power.") && api("/api/system/poweroff", { body: {} }).then(() => toast("Shutting down…"));
+
+// --- Status ---
+let pollT = null;
+async function poll() {
+  clearTimeout(pollT);
+  try {
+    const j = await api("/api/status");
+    const first = !S; S = j; lastOk = Date.now();
+    $("conn").textContent = "connected"; $("conn").className = "good";
+    if (first) { mode = j.settings.mode; drawModes(); fillSettings(j.settings); loadPatterns().then(() => loadPhotos()); }
+    else fillSettings(j.settings);
+    drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx);
+    if (j.bridge.gps) drawGpsLink(j.bridge.gps);
+    if ($("s-gps").classList.contains("on")) loadGps();
+  } catch (e) {
+    if (Date.now() - lastOk > 4000) { $("conn").textContent = "not connected"; $("conn").className = "bad"; }
+  }
+  const tx = S && ["preparing", "countdown", "sending"].includes(S.sender.state), rx = S && S.rx.state === "receiving";
+  pollT = setTimeout(poll, tx ? 400 : rx ? 1000 : 1500);
+}
+api("/api/clock", { body: { time: Date.now() / 1000 } }).catch(() => {});
+poll();
+// Opened by the captive portal (the phone joined the hotspot): say how to finish and where it lives in Safari
+if (new URLSearchParams(location.search).get("portal")) $("portal").hidden = false;
+</script>
+</body>
+</html>
