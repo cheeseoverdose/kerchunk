@@ -46,10 +46,18 @@ mail and voice memos), **Pictures** (sent and heard, and **Send a picture**), **
 firmware, codeplug backups, your settings and the Pi). A page under More or
 Pictures has a back button at the top.
 
-On an iPad in landscape, or a laptop, the same page turns into a sidebar with
-the tabs, and a list beside what it opens: conversations beside the one you
-read, More's list beside its page. The screen's width decides (1,000 points
-and wider), so there is nothing to set and turning the iPad switches it.
+On an iPad in landscape, the same page turns into a sidebar with the tabs, and
+a list beside what it opens: conversations beside the one you read, More's
+list beside its page. The screen's width decides (1,000 points and wider), so
+there is nothing to set and turning the iPad switches it.
+
+On a PC (a mouse, and a browser window 1,200 pixels wide or more) it turns
+into a layout for that: every page in the sidebar, under More's headings;
+controls sized for a mouse; the maps and the packet terminal as tall as the
+window, the GPS page's map beside the days; the Summary as tiles; pages of
+settings in columns side by side. Esc closes a picture or a map shown full
+screen, or goes back. It picks itself too; **The Pi > This screen** can pick
+Touch or PC instead, for that device only.
 
 ```
 DROP ))) USB Bluetooth adapter --+

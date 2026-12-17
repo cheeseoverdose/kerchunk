@@ -306,6 +306,88 @@ body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
   .pickone { display:block; }
 }
 @media (max-width: 999px) { .pickone { display:none !important; } }
+
+/* A PC: a mouse and a window 1200 px wide or more (body.pc, set by the script; The Pi > This screen can pick it
+   instead). Every page in the sidebar, controls sized for a mouse, hover and the keyboard's focus shown, the maps and
+   the terminal as tall as the window, the pages of cards side by side */
+#nav-more { display:none; }
+body.pc { font-size:14.5px; }
+body.pc header { padding:16px 32px 12px; min-height:0; } body.pc header h1 { font-size:22px; } body.pc.sub header h1 { font-size:19px; }
+body.pc #back { min-height:32px; font-size:15px; }
+body.pc main { max-width:1680px; padding:22px 32px 40px; }
+body.pc .card { padding:16px 18px; border-radius:12px; margin-bottom:16px; }
+body.pc .rows { padding:0 18px; }
+body.pc button, body.pc .btn { min-height:36px; padding:7px 14px; border-radius:9px; font-size:14px; }
+body.pc input[type=text], body.pc input[type=email], body.pc input[type=password], body.pc input[type=search],
+body.pc textarea, body.pc select { font-size:14.5px; padding:8px 10px; border-radius:8px; }
+body.pc input.mono { font-size:13.5px; }
+body.pc label.field { margin-bottom:10px; } body.pc label.field span { font-size:13px; margin-bottom:4px; }
+body.pc .note, body.pc .news small, body.pc .sub2, body.pc .val { font-size:13px; }
+body.pc .rows > a, body.pc .rows > label, body.pc .rows > div.r { min-height:42px; }
+body.pc .rows input[type=checkbox], body.pc .check input, body.pc .ap-listen input { width:18px; height:18px; }
+body.pc .check { padding:8px 0; }
+body.pc .big { font-size:26px; } body.pc .wx div b { font-size:22px; }
+body.pc .seg { gap:6px; margin:10px 0; } body.pc .seg button { padding:6px; font-size:14px; } body.pc .seg button small { font-size:12px; }
+body.pc .seg3 button, body.pc .tabs4 button { min-height:34px; font-size:14px; }
+body.pc .list button, body.pc .days button { margin-top:6px; }
+body.pc .chips button { min-height:30px; padding:4px 10px; font-size:13px; }
+body.pc .ap-hours button { min-height:32px; font-size:13px; }
+body.pc #ap-list button { min-height:50px; padding:7px 10px; }
+body.pc .ce-mv button { min-height:28px; width:30px; font-size:14px; }
+body.pc .att button.x { width:32px; min-height:32px; }
+body.pc .tm-btns button { width:34px; height:34px; min-height:34px; font-size:17px; border-radius:9px; }
+body.pc .tmap canvas { cursor:grab; }
+body.pc #ask p, body.pc .msgbody { font-size:15px; }
+body.pc #toast { left:auto; right:32px; width:400px; bottom:28px; }
+/* Hover, and where the keyboard is */
+body.pc button:not(:disabled):hover, body.pc .btn:hover { filter:brightness(1.18); }
+body.pc nav button:not(.on):hover { background:#161d22; color:var(--fg); filter:none; }
+body.pc .rows > a:hover { background:#20282f; box-shadow:0 0 0 7px #20282f; border-radius:1px; }
+body.pc .news a:hover, body.pc .mlist > a:hover:not(.sel) { background:#20282f; border-radius:8px; margin:0 -8px; padding-left:8px; padding-right:8px; }
+body.pc :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+/* The sidebar: every page, under the More page's headings */
+body.pc nav { overflow-y:auto; gap:2px; padding-top:calc(env(safe-area-inset-top) + 18px); padding-bottom:14px; }
+body.pc nav .brand { padding-bottom:10px; }
+body.pc nav button { min-height:32px; font-size:14.5px; padding:0 10px; flex:none; }
+body.pc nav button svg { width:19px; height:19px; }
+body.pc nav button[data-s="s-more"] { display:none; }
+body.pc #nav-more { display:flex; flex-direction:column; gap:2px; }
+body.pc #nav-more h4 { margin:10px 10px 3px; font-size:11.5px; font-weight:600; color:var(--dim); text-transform:uppercase; letter-spacing:.06em; }
+body.pc nav svg.ic { stroke:currentColor; }
+/* Pages of cards: side by side, as many columns as fit */
+body.pc #s-wx.on, body.pc #s-fw.on, body.pc #s-cp.on, body.pc #s-call.on, body.pc #s-pi.on, body.pc #s-mailset.on,
+body.pc #k-set:not([hidden]), body.pc #k-mail:not([hidden]) { columns:3 380px; column-gap:20px; max-width:1300px; }
+body.pc section .card { break-inside:avoid; }
+body.pc #k-heard:not([hidden]) { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0 20px; align-items:start; }
+body.pc #k-mon { height:calc(100vh - 330px) !important; min-height:240px; }
+body.pc #s-snd.on, body.pc #s-plan.on { max-width:760px; }
+body.pc #s-pkt.on { max-width:1160px; }
+body.pc .maps { grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); }
+body.pc .thumbs { grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); }
+body.pc .grid { grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); }
+body.pc .pats { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+body.pc .msplit { grid-template-columns:400px minmax(0, 1fr); }
+body.pc .bubbles { max-height:calc(100vh - 430px); min-height:180px; }
+body.pc .term { height:calc(100vh - 560px); min-height:240px; }
+/* The Summary: the radio, the GPS, the weather and packet as four tiles, what's new beside them */
+body.pc #s-sum.on { grid-template-columns:minmax(0, 1.1fr) minmax(0, 1fr); gap:0 24px; }
+body.pc #s-sum .rows { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; padding:0; background:none; }
+body.pc #s-sum .rows > a, body.pc #s-sum .rows > label { display:grid; grid-template-columns:auto minmax(0, 1fr) auto;
+  align-items:center; gap:10px; min-height:110px; padding:16px 18px; border:0; border-radius:12px; background:var(--card); }
+body.pc #s-sum .rows .grow { color:var(--dim); font-size:12.5px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+body.pc #s-sum .rows .val { grid-column:1 / -1; grid-row:2; text-align:left; font-size:19px; font-weight:600; color:var(--fg); }
+body.pc #s-sum .rows .val.good { color:var(--accent); } body.pc #s-sum .rows .val.warn { color:var(--warn); }
+body.pc #s-sum .rows > a:hover, body.pc #s-sum .rows > label:hover { box-shadow:none; background:#20282f; }
+/* GPS: the radio, the days and the day picked down the left, the map the window's height beside them */
+body.pc #s-gps.on { grid-template-columns:400px minmax(0, 1fr); grid-template-rows:auto auto 1fr;
+  grid-template-areas:"radio map" "copied map" "day map"; }
+body.pc #s-gps .col { display:contents; }
+body.pc #s-gps .col:first-child > .card:first-child { grid-area:radio; }
+body.pc #s-gps .col:first-child > .card:last-child { grid-area:copied; }
+body.pc #g-mapcard { grid-area:map; } body.pc #g-daycard { grid-area:day; }
+body.pc #s-gps .tmap { height:calc(100vh - 120px); min-height:420px; }
+body.pc #s-aprs.on { grid-template-columns:minmax(0, 1fr) 400px; }
+body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
 </style>
 </head>
 <body>
@@ -1012,6 +1094,12 @@ body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
     <p class="note warn" id="p-power" hidden></p>
     <p class="note">Shut down before you pull the power, unless the SD card was made read-only.</p>
   </div>
+  <div class="card">
+    <h2>This screen</h2>
+    <div class="seg three" id="p-layout"><button data-l="auto"><span>Auto</span><small>by the screen</small></button>
+      <button data-l="touch"><span>Touch</span><small>phone, iPad</small></button><button data-l="pc"><span>PC</span><small>a mouse</small></button></div>
+    <p class="note" id="p-laynote"></p>
+  </div>
 </section>
 </main>
 
@@ -1107,6 +1195,11 @@ function dur(sec) { sec = Math.round(sec); const h = Math.floor(sec / 3600), m =
 // --- Pages: five tabs (the bottom bar on a phone, a sidebar on an iPad in landscape), and pages under them with a
 // back button. On a wide screen a page under Pictures or More shows beside its tab's list.
 const WIDE = matchMedia("(min-width: 1000px)"), wide = () => WIDE.matches;
+// A PC: a mouse and a window 1200 px wide or more, or this screen set to it (The Pi > This screen, kept on this device)
+const PCQ = matchMedia("(min-width: 1200px) and (hover: hover) and (pointer: fine)");
+let layout = "auto";
+try { layout = localStorage.getItem("layout") || "auto"; } catch (e) { /* no storage here */ }
+const pc = () => wide() && (layout === "pc" || (layout === "auto" && PCQ.matches));
 const SPLIT = new Set(["s-pics", "s-more"]);
 let cur = "s-sum", msgSeg = "aprs";
 const tabOf = id => ($(id) && $(id).dataset.tab) || id;
@@ -1115,16 +1208,20 @@ const voiceOn = () => cur === "s-msg" && msgSeg === "voice";
 const mailOn = () => cur === "s-msg" && msgSeg === "mail";
 const R_PAGE = { "s-rep": "rep", "s-plan": "plan", "s-fw": "fw", "s-cp": "cp", "s-ce": "ce" };
 function go(id, quiet) {
+  if (id === "s-more" && pc()) id = "s-sum";      // on a PC the sidebar has the More page's pages
   const sec = $(id); if (!sec) return;
-  cur = id; const tab = tabOf(id), side = wide() && tab !== id && SPLIT.has(tab) && !sec.dataset.full;
+  // A page under another: More's on a PC are in the sidebar, so not under it there (no back, nothing beside)
+  cur = id; const tab = tabOf(id), under = tab !== id && !(pc() && tab === "s-more"),
+    side = wide() && under && SPLIT.has(tab) && !sec.dataset.full;
   if (id !== "s-aprs") apMsgHere(false);      // the one messenger: back in Messages unless the APRS page has it
   document.querySelectorAll("main > section").forEach(s => {
     s.classList.toggle("on", s.id === id || (side && s.id === tab)); s.classList.toggle("side", side && s.id === tab); });
   $("main").classList.toggle("split", side);
-  document.querySelectorAll("nav button[data-s]").forEach(b => b.classList.toggle("on", b.dataset.s === tab));
+  const lit = pc() && document.querySelector('#nav-more [data-s="' + id + '"]') ? id : tab;
+  document.querySelectorAll("nav button[data-s]").forEach(b => b.classList.toggle("on", b.dataset.s === lit));
   txt($("ttl"), sec.dataset.title || "");
-  const sub = tab !== id; hid($("back"), !sub); document.body.classList.toggle("sub", sub);
-  if (sub) txt($("backt"), $(tab).dataset.title);
+  hid($("back"), !under); document.body.classList.toggle("sub", under);
+  if (under) txt($("backt"), $(tab).dataset.title);
   try { history.replaceState(null, "", "#" + id.slice(2)); } catch (e) {}
   if (!quiet) window.scrollTo(0, 0);
   if (id === "s-wx" && !$("log").hidden) loadLog();
@@ -1138,13 +1235,47 @@ function go(id, quiet) {
   if (id === "s-mailset" && window.mailSetLoad) mailSetLoad();
   if (S) drawRadioJob(S.radio);         // a cable job's card: on its own pages only
 }
+// The sidebar on a PC: the More page's rows under its headings, made once from them (hidden but on a PC)
+(function navMore() {
+  const box = document.createElement("div"); box.id = "nav-more";
+  for (const el of $("s-more").children) {
+    if (el.matches("h3.grp")) { const h = document.createElement("h4"); h.textContent = el.textContent; box.appendChild(h); continue; }
+    for (const a of el.querySelectorAll("a[data-go]")) {
+      const b = document.createElement("button"); b.dataset.s = a.dataset.go;
+      b.append(a.querySelector("svg.ic").cloneNode(true), a.querySelector(".grow").textContent);
+      const badge = a.querySelector(".badge");
+      if (badge) { const c = badge.cloneNode(true); c.id = "nav-" + badge.id; b.appendChild(c); }
+      box.appendChild(b);
+    }
+  }
+  document.querySelector("nav").appendChild(box);
+})();
 document.querySelectorAll("nav button[data-s]").forEach(b => b.onclick = () => go(b.dataset.s));
 $("back").onclick = () => go(tabOf(cur));
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-go]"); if (!a) return;
   e.preventDefault(); go(a.dataset.go);
 });
-WIDE.addEventListener("change", () => go(cur, true));
+function drawLayout() {
+  document.body.classList.toggle("pc", pc());
+  for (const b of $("p-layout").children) b.classList.toggle("on", b.dataset.l === layout);
+  txt($("p-laynote"), (pc() ? "Now: for a PC, with a mouse." : wide() ? "Now: for an iPad, by touch." : "Now: for a phone.") +
+    " Auto goes by the screen: a mouse and a window 1200 px wide or more is a PC. Kept on this device only.");
+}
+for (const b of $("p-layout").children) b.onclick = () => {
+  layout = b.dataset.l; try { localStorage.setItem("layout", layout); } catch (e) { /* no storage here */ }
+  drawLayout(); go(cur, true);
+};
+for (const q of [WIDE, PCQ]) q.addEventListener("change", () => { drawLayout(); go(cur, true); });
+drawLayout();
+// Esc: a map or a page shown full screen closes; else back from a page under another
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !$("ask").hidden) return;          // a question answers Cancel itself
+  const full = document.querySelector(".tmap.tm-full .tm-btns [data-a=full]");
+  if ($("view").classList.contains("on")) $("v-close").click();
+  else if (full) full.click();
+  else if (!e.target.closest("input, textarea, select") && !$("back").hidden) $("back").click();
+});
 // Messages: APRS, mail and voice memos, one at a time
 function mSeg(m) {
   msgSeg = m;
@@ -1725,6 +1856,7 @@ function drawPkBadge(u) {
   hid($("ap-b-msg"), !u.aprs); txt($("ap-b-msg"), u.aprs || 0);
   hid($("m-b-mail"), !u.email); txt($("m-b-mail"), u.email || 0);
   hid($("mo-pktb"), !u.mailbox); txt($("mo-pktb"), u.mailbox || 0);
+  const nb = document.getElementById("nav-mo-pktb"); if (nb) { hid(nb, !u.mailbox); txt(nb, u.mailbox || 0); }
   if (pkUnreadSeen !== null && n > pkUnreadSeen && cur !== "s-msg" && cur !== "s-sum") toast("Something new: see Messages");
   pkUnreadSeen = n;
 }
@@ -2649,6 +2781,7 @@ function drawMore(j) {
   txt($("mo-snd"), j.settings.level + " %");
   txt($("mo-pi"), j.pi.cpu_c ? j.pi.cpu_c.toFixed(0) + " °C" : "");
   const m = j.mail; hid($("mo-mailrow"), !m); hid($("m-mailbtn"), !m);
+  const nm = document.querySelector('#nav-more [data-s="s-mailset"]'); if (nm) hid(nm, !m);
   if (m) txt($("mo-mail"), m.role === "home" ? "Home station" : m.role === "relay" ? "Relay" : m.role === "field" ? (m.home_call ? "In the field" : "Not set up") : "Off");
 }
 

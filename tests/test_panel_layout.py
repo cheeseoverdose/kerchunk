@@ -85,6 +85,15 @@ class TestPanelPage(unittest.TestCase):
         self.assertIn("@media (min-width: 1000px)", self.page)
         self.assertIn('matchMedia("(min-width: 1000px)")', self.js)
 
+    def test_pc_layout(self):
+        # A PC (a mouse and a window 1200 px wide or more) gets its own layout, picked by itself; The Pi > This screen
+        # picks another for that device. Its sidebar has every page: made from More's rows, so none is left out
+        self.assertIn('matchMedia("(min-width: 1200px) and (hover: hover) and (pointer: fine)")', self.js)
+        self.assertIn("body.pc #nav-more", self.page)
+        self.assertEqual(re.findall(r'data-l="(\w+)"', self.html), ["auto", "touch", "pc"])
+        self.assertIn('localStorage.getItem("layout")', self.js)
+        self.assertIn('$("s-more").children', self.js)
+
     def test_map(self):
         self.assertIn('<script src="/map.js"></script>', self.html)
         for name in tramper_pi.MAP_FILES:

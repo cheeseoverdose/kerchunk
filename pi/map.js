@@ -964,6 +964,7 @@ class TramperMap {
     };
     cv.addEventListener("pointerdown", e => {
       cv.setPointerCapture(e.pointerId);
+      if (e.pointerType === "mouse") cv.style.cursor = "grabbing";
       this.ptrs.set(e.pointerId, pos(e));
       last = pinch() || { x: pos(e)[0], y: pos(e)[1], d: 0 };
       const now = performance.now(), [px, py] = pos(e);
@@ -973,7 +974,14 @@ class TramperMap {
       } else if (this.ptrs.size === 1) tap = { t: now, x: px, y: py };
     });
     cv.addEventListener("pointermove", e => {
-      if (!this.ptrs.has(e.pointerId)) return;
+      if (!this.ptrs.has(e.pointerId)) {
+        // A mouse over the map: a hand over a station that can be picked
+        if (e.pointerType === "mouse" && this.opts.onPick) {
+          const [px, py] = pos(e);
+          cv.style.cursor = this.stationAt(px, py) ? "pointer" : "";
+        }
+        return;
+      }
       this.ptrs.set(e.pointerId, pos(e));
       if (press && Math.hypot(pos(e)[0] - press.x, pos(e)[1] - press.y) > 8) press = null;
       const now = pinch() || { x: pos(e)[0], y: pos(e)[1], d: 0 };
@@ -998,6 +1006,7 @@ class TramperMap {
       }
       press = null;
       this.ptrs.delete(e.pointerId);
+      if (e.pointerType === "mouse") cv.style.cursor = "";
       last = pinch() || (this.ptrs.size ? { x: [...this.ptrs.values()][0][0], y: [...this.ptrs.values()][0][1], d: 0 } : null);
     };
     cv.addEventListener("pointerup", up);
