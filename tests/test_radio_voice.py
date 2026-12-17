@@ -253,7 +253,7 @@ class TestSending(unittest.TestCase):
         cases = [(VoiceRadio(channel_why=10), "The channel isn't in an amateur band"),
                  (VoiceRadio(refuse=[11, 0]), "The radio has no callsign set (its name)"),
                  (VoiceRadio(features="FM,DEBUGLINK"), "The radio's firmware can't play memos: update Tramper Nav "
-                                                       "Basic (Radio tab)")]
+                                                       "Basic (More > Firmware)")]
         for radio, error in cases:
             rl = self.link(radio)
             mid = self.job(1.0)

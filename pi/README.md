@@ -647,7 +647,8 @@ grey anything: it takes 20 seconds without the radio.
 - **Tests:** `python3 -m unittest discover -s tests` from the repository's top
   folder: packet radio against a stand-in for the radio, two Pis talking, the
   firmware builds and NZART's maps against stand-ins for GitHub and
-  nzart.org.nz, the codeplug backups, the codeplug editor and the Radio tab.
+  nzart.org.nz, the codeplug backups, the codeplug editor and the panel's
+  Firmware and Codeplug pages.
   With node installed
   they also check the map reads the radio's map files as the radio does. With a Tramper Nav
   Basic checkout beside it (`RFOUNDRY_CHECKOUT=../tramper-nav-basic`, cpsSim
@@ -657,6 +658,8 @@ grey anything: it takes 20 seconds without the radio.
   with `RFOUNDRY_EDITOR` (the site's build) the Codeplug Editor in a headless
   browser through the Pi.
 - **Anyone on the Pi's Wi-Fi can use the panel,** so keep the password to yourself.
+  A web page from anywhere else, open on your phone, can't: the Pi takes
+  anything that sends, deletes or changes a setting only from its own page.
 - **A laptop instead of the Pi** for the weather and the GPS copy:
   `pip install bleak pyserial`, then `python kestrel_serial_bridge.py`
   (Windows, macOS or Linux); `--no-drop` for the GPS copy alone. The copy goes

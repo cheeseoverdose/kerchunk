@@ -769,7 +769,7 @@ class RadioLink(threading.Thread):
             if self.radio is None:
                 raise LinkError("The radio isn't answering on the programming cable")
             if "HOST_VOICE" not in self.features:
-                raise LinkError("The radio's firmware can't play memos: update Tramper Nav Basic (Radio tab)")
+                raise LinkError("The radio's firmware can't play memos: update Tramper Nav Basic (More > Firmware)")
             st = self._voice_status()
             if not radio_voice.channel_ok(st):
                 raise LinkError(radio_voice.why_text(st["channel_why"], st["channel_deny"]))

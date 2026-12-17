@@ -51,6 +51,7 @@ class TestPanelVoice(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.c = tramper_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
         cls.spool = tempfile.TemporaryDirectory()
         tramper_pi.VOICE_SPOOL = cls.spool.name
         bridge(True)
@@ -113,8 +114,23 @@ class TestPanelVoice(unittest.TestCase):
         self.assertEqual(voice_memo.read_wav(os.path.join(self.spool.name, "job.wav"))[:100],
                          voice_memo.read_wav(os.path.join(tramper_pi.MEMO_REC, rec["id"], "memo.wav"))[:100])
         self.assertIn("waiting to go on FM already", self.post("/api/memos/rec/%s/fm" % rec["id"]).get_json()["error"])
+        # Stopped before the bridge took it (the radio off the cable, the bridge stopped: it never would): taken back
+        # here, and another can go
+        fm = r.get_json()["id"]
+        self.post("/api/memos/fm/stop")
+        self.assertEqual(sorted(os.listdir(self.spool.name)), [])
+        m = db.memo_get(fm)
+        self.assertEqual((m["state"], m["error"]), ("stopped", "Stopped before it went to the radio"))
+        # One the bridge has (job.json gone from the spool): it's asked to stop. That ask is for that one only: the next
+        # memo isn't stopped by it
+        r = self.post("/api/memos/rec/%s/fm" % rec["id"])
+        self.assertEqual(r.status_code, 200, r.get_json())
+        os.remove(os.path.join(self.spool.name, "job.json"))        # the bridge took it
         self.post("/api/memos/fm/stop")
         self.assertTrue(os.path.exists(os.path.join(self.spool.name, "cancel")))
+        self.assertEqual(self.post("/api/memos/rec/%s/fm" % rec["id"]).status_code, 200)
+        self.assertEqual(sorted(os.listdir(self.spool.name)), ["job.json", "job.wav"])
+        os.remove(os.path.join(self.spool.name, "job.json"))
 
         # A memo heard: played, and so read; deleted with its file
         hid = db.memo_add("in", "packet", peer="ZL1ABC-7", to="", mode="1300", state="heard")

@@ -38,6 +38,7 @@ class TestPanelMail(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.c = tramper_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
         cls.db = tramper_pi.mail()
 
     def setUp(self):

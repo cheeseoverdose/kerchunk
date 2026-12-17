@@ -649,9 +649,20 @@ sender = Sender()
 
 # --- Pictures heard (sstv_rx.py, sstv-rx.service) ----------------------------------------------------------------
 
+_rx_unit = {"at": 0.0, "state": None}
+
+
+def rx_unit_state():
+    """sstv-rx.service: active or not (asked at most once a second: the page's poll and the live picture ask)"""
+    now = time.monotonic()
+    if _rx_unit["state"] is None or now - _rx_unit["at"] > 1.0:
+        code, out = run("systemctl", "is-active", RX_UNIT)
+        _rx_unit.update(at=now, state=out.splitlines()[0] if out else "unknown")
+    return _rx_unit["state"]
+
+
 def rx_status():
-    code, out = run("systemctl", "is-active", RX_UNIT)
-    st = {"service": out.splitlines()[0] if out else "unknown", "via": "card"}
+    st = {"service": rx_unit_state(), "via": "card"}
     try:
         with open(os.path.join(RX_RUN, "status.json")) as f:
             st.update(json.load(f))
@@ -1314,6 +1325,20 @@ def memo_bits(folder, mode):
 
 # --- The Pi ------------------------------------------------------------------------------------------------------
 
+_slow = {"at": 0.0, "v": None}
+
+
+def pi_slow():
+    """The Pi's addresses, whether its clock is set from the internet, its sound card: a command each, and they change
+    seldom, so asked every 10 s rather than on each poll of the page (a Pi 3 has little to spare while it sends)"""
+    now = time.monotonic()
+    if _slow["v"] is None or now - _slow["at"] > 10:
+        code, out = run("timedatectl", "show", "-p", "NTPSynchronized", "--value")
+        _slow.update(at=now, v={"addresses": run("hostname", "-I")[1].split(), "clock_synced": out.strip() == "yes",
+                                "card": sound_card()[1]})
+    return dict(_slow["v"])
+
+
 def pi_status():
     st = {"time": time.time()}
     try:
@@ -1331,11 +1356,8 @@ def pi_status():
         st["free_mb"] = du.free // 1048576
     except OSError:
         pass
-    st["addresses"] = run("hostname", "-I")[1].split()
+    st.update(pi_slow())
     st["name"] = os.uname().nodename + ".local"
-    code, out = run("timedatectl", "show", "-p", "NTPSynchronized", "--value")
-    st["clock_synced"] = out.strip() == "yes"
-    st["card"] = sound_card()[1]
     if _power["error"] and time.time() - _power["t"] < 300:
         st["power_error"] = ("Didn't restart: " if _power["action"] == "reboot" else "Didn't shut down: ") + _power["error"]
     return st
@@ -1420,6 +1442,18 @@ def captive_portal():
     return Response('<html><head><meta http-equiv="refresh" content="0;url=%s"></head>'
                     '<body><a href="%s">Tramper Pi</a></body></html>' % (PORTAL_URL, PORTAL_URL),
                     status=302, headers={"Location": PORTAL_URL, "Cache-Control": "no-store"})
+
+
+@app.before_request
+def from_the_panel_only():
+    """Anything that changes something (a POST or a DELETE to /api/) only from the Pi's own page: it sends X-Tramper,
+    which a page from anywhere else can send only after asking the Pi (CORS), and the Pi never agrees. So no web page
+    open on the phone can make the radio send, or delete anything. The editor's page closing (a beacon, which can't
+    carry it) only gives the cable back"""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/") and \
+            request.path != "/api/link/close" and request.headers.get("X-Tramper") != "1":
+        return jsonify(ok=False, error="Only from the Tramper Pi panel"), 403
+    return None
 
 
 @app.route("/")
@@ -1554,7 +1588,7 @@ def api_send():
     j = request.get_json(force=True) or {}
     s = load_settings()
     if not s["callsign"]:
-        raise ValueError("Set your callsign first (Settings)")
+        raise ValueError("Put your callsign in first: More > Callsign and pictures")
     mode = j.get("mode", s["mode"])
     pid = j.get("photo")
     if mode not in SEND_MODES or not (is_pattern(pid) or os.path.exists(photo_path(pid))):
@@ -1582,7 +1616,9 @@ def api_bridge(action):
     if action != "stop" and radio_panel.cable.owner:
         raise ValueError("The programming cable is in use (%s): the bridge starts again by itself when that is done"
                          % ("the Codeplug Editor" if radio_panel.cable.owner == "editor" else "a radio job"))
+    global _bridge_cache
     code, out = run("systemctl", action, BRIDGE_UNIT, timeout=30)
+    _bridge_cache = (0.0, None)
     if code != 0:
         raise ValueError(out or "systemctl failed")
     return ok()
@@ -1643,6 +1679,7 @@ def api_rx(action):
     if action not in ("start", "stop"):
         abort(404)
     code, out = run("systemctl", action, RX_UNIT, timeout=30)
+    _rx_unit["state"] = None            # asked again at the page's next poll
     if code != 0:
         raise ValueError(out or "systemctl failed")
     return ok()
@@ -2026,11 +2063,20 @@ def api_memo_fm(rid):
             raise ValueError("The sound card is sending already")
         with pkt_lock:
             mid = pkt().memo_add("out", "fm", rec=rid, ms=meta["ms"], state="queued")
-        sender.start("memo", pid=rid, memo=mid)
+        try:
+            sender.start("memo", pid=rid, memo=mid)
+        except ValueError:                  # the sound card taken meanwhile: this one never was
+            with pkt_lock:
+                pkt().memo_delete(mid)
+            raise
         return ok(id=mid, via="card", vox=s["vox"])
     os.makedirs(VOICE_SPOOL, exist_ok=True)
     if os.path.exists(os.path.join(VOICE_SPOOL, "job.json")):
-        raise ValueError("A memo is waiting to go on FM already")
+        raise ValueError("A memo is waiting to go on FM already: Stop it, or wait till it has gone")
+    try:
+        os.remove(os.path.join(VOICE_SPOOL, "cancel"))     # a Stop left from before: not for this one
+    except OSError:
+        pass
     with pkt_lock:
         mid = pkt().memo_add("out", "fm", rec=rid, ms=meta["ms"], state="queued")
     shutil.copyfile(os.path.join(folder, "memo.wav"), os.path.join(VOICE_SPOOL, "job.wav"))
@@ -2042,11 +2088,29 @@ def api_memo_fm(rid):
 
 @app.route("/api/memos/fm/stop", methods=["POST"])
 def api_memo_fm_stop():
+    """Stop the memo on FM: through the sound card, or through the radio. One the bridge hasn't taken yet is taken
+    back here (with the radio off the cable, or the bridge stopped, it never would); one the bridge has, it stops"""
     if sender.busy() and sender.st.get("kind") == "memo":
         sender.stop()
     os.makedirs(VOICE_SPOOL, exist_ok=True)
-    with open(os.path.join(VOICE_SPOOL, "cancel"), "w"):
+    path = os.path.join(VOICE_SPOOL, "job.json")
+    try:
+        with open(path) as f:
+            job = json.load(f)
+        os.remove(path)                     # before the bridge took it: the bridge finds it gone and leaves it
+    except (OSError, ValueError):
+        job = None
+    if job is None:
+        with open(os.path.join(VOICE_SPOOL, "cancel"), "w"):
+            pass
+        return ok()
+    try:
+        os.remove(os.path.join(VOICE_SPOOL, "job.wav"))
+    except OSError:
         pass
+    if job.get("id") is not None:
+        with pkt_lock:
+            pkt().memo_set(job["id"], state="stopped", error="Stopped before it went to the radio")
     return ok()
 
 

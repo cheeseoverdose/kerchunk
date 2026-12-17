@@ -21,6 +21,7 @@ class TestPanelPacket(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.c = tramper_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
 
     def post(self, path, body=None):
         return self.c.post(path, json=body or {}, base_url="http://localhost")

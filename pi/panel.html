@@ -58,6 +58,7 @@ button:disabled { opacity:.45; }
 .ce-members > div { align-items:center; padding:7px 0; } .ce-mv { flex:none; display:flex; gap:4px; }
 .ce-mv button { min-height:34px; width:38px; padding:0; font-size:16px; }
 @media (max-width:999px) { #s-ce.ce-open #ce-side, #s-ce:not(.ce-open) #ce-pane { display:none; } }
+#s-ce.ce-radio #ce-side { display:none; } #s-ce.ce-radio .msplit { display:block; }   /* the radio's form: no list beside it */
 .seg.four { grid-template-columns:repeat(2, 1fr); } @media (min-width:600px) { .seg.four { grid-template-columns:repeat(4, 1fr); } }
 .seg3 { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); gap:4px; padding:4px; border-radius:12px;
   background:var(--card); margin:0 0 14px; }
@@ -92,7 +93,10 @@ pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--di
 svg.ic { width:20px; height:20px; flex:none; stroke:var(--dim); fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 svg.chev { width:16px; height:16px; flex:none; stroke:var(--dim); fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .grow { flex:1; min-width:0; }
-.val { color:var(--dim); font-size:15px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.val { color:var(--dim); font-size:15px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+/* A row's name keeps its words on a narrow phone: the value beside it gives way (on the Summary, onto a second line) */
+.rows .grow { min-width:min-content; }
+#s-sum .rows .val { white-space:normal; }
 .news a { display:flex; align-items:center; gap:12px; padding:10px 0; color:var(--fg); text-decoration:none; border-top:1px solid var(--line); }
 .news a:first-child { border-top:0; }
 .news .ico { flex:none; width:36px; height:36px; border-radius:50%; background:#222a31; display:flex; align-items:center; justify-content:center; }
@@ -158,7 +162,7 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .chips button { min-height:36px; padding:6px 11px; font-size:14px; font-weight:500; background:#222a31; }
 .heard div.h { padding:9px 0; border-top:1px solid var(--line); } .heard div.h:first-child { border-top:0; }
-.heard b { font-variant-numeric:tabular-nums; } .heard small { color:var(--dim); display:block; font-size:13px; }
+.heard b { font-variant-numeric:tabular-nums; } .heard small { color:var(--dim); display:block; font-size:13px; overflow-wrap:anywhere; }
 #tx { position:fixed; inset:0; z-index:10; display:none; flex-direction:column; align-items:center; justify-content:center;
   gap:18px; padding:30px; background:rgba(16,20,24,.97); text-align:center; }
 #tx.on { display:flex; }
@@ -1051,6 +1055,13 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 function txt(el, t) { t = String(t); if (el.textContent !== t) el.textContent = t; }
 function cls(el, c) { if (el.className !== c) el.className = c; }
 function hid(el, h) { if (el.hidden !== !!h) el.hidden = !!h; }
+// Up or down to an element, its top clear of the header that stays at the top (scrollIntoView puts it under the
+// header); left as it is when its top shows already
+function scrollToEl(el) {
+  const head = document.querySelector("header").offsetHeight, top = el.getBoundingClientRect().top;
+  if (top >= head && top < innerHeight * 0.6) return;
+  window.scrollTo({ top: top + window.scrollY - head - 10, behavior: "smooth" });
+}
 // That pull goes with the focus: a touch anywhere but on a control lets the field go, and so does Enter in a field
 // that sends nothing (the keyboard closes and the value is saved)
 document.addEventListener("touchstart", e => {
@@ -1073,13 +1084,15 @@ async function api(path, opts = {}) {
 }
 // A question with Cancel and an answer, in the page itself: the window an iPhone opens as it joins the Pi's Wi-Fi
 // never shows the browser's own: its confirm there answers Cancel at once, unseen. Resolves true for the answer
+let askEnd = null;           // the question showing: a new one answers it Cancel first (a button tapped twice)
 function ask(text, okText, danger) {
+  if (askEnd) askEnd(false);
   return new Promise(done => {
     const s = $("ask"), ok = $("ask-ok"), no = $("ask-no"), was = document.activeElement;
     txt($("ask-t"), text); txt(ok, okText || "OK"); cls(ok, danger ? "danger" : "primary");
     const key = e => { if (e.key === "Escape") end(false); };
-    const end = v => { s.hidden = true; ok.onclick = no.onclick = s.onclick = null; document.removeEventListener("keydown", key);
-      if (was && was.focus) was.focus(); done(v); };
+    const end = askEnd = v => { askEnd = null; s.hidden = true; ok.onclick = no.onclick = s.onclick = null;
+      document.removeEventListener("keydown", key); if (was && was.focus) was.focus(); done(v); };
     ok.onclick = () => end(true); no.onclick = () => end(false);
     s.onclick = e => { if (e.target === s) end(false); };
     document.addEventListener("keydown", key);
@@ -1097,7 +1110,6 @@ const WIDE = matchMedia("(min-width: 1000px)"), wide = () => WIDE.matches;
 const SPLIT = new Set(["s-pics", "s-more"]);
 let cur = "s-sum", msgSeg = "aprs";
 const tabOf = id => ($(id) && $(id).dataset.tab) || id;
-const on = id => cur === id;
 const aprsOn = () => (cur === "s-msg" && msgSeg === "aprs") || (cur === "s-aprs" && apSeg === "msg");
 const voiceOn = () => cur === "s-msg" && msgSeg === "voice";
 const mailOn = () => cur === "s-msg" && msgSeg === "mail";
@@ -1124,6 +1136,7 @@ function go(id, quiet) {
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
   if (id === "s-sum") sumLoad();
   if (id === "s-mailset" && window.mailSetLoad) mailSetLoad();
+  if (S) drawRadioJob(S.radio);         // a cable job's card: on its own pages only
 }
 document.querySelectorAll("nav button[data-s]").forEach(b => b.onclick = () => go(b.dataset.s));
 $("back").onclick = () => go(tabOf(cur));
@@ -1139,7 +1152,7 @@ function mSeg(m) {
   for (const k of ["aprs", "mail", "voice"]) hid($("m-" + k), k !== m);
   if (m === "aprs") { pkRevs.aprs = undefined; pkPoll(); }
   if (m === "voice") vLoad(true).catch(() => {});
-  if (m === "mail" && window.mailLoad) mailLoad(true);
+  if (m === "mail" && window.mailLoad) mailLoad(true).catch(e => toast(e.message));
 }
 for (const b of $("m-seg").children) b.onclick = () => mSeg(b.dataset.m);
 
@@ -1167,7 +1180,7 @@ async function loadPatterns() {
     const a = document.createElement("a"); a.href = "#";
     a.innerHTML = '<img alt=""><span></span>';
     a.firstChild.src = "/photos/" + p.id + "/thumb.jpg"; a.lastChild.textContent = p.name;
-    a.onclick = e => { e.preventDefault(); choose(p.id); $("pick").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    a.onclick = e => { e.preventDefault(); choose(p.id); scrollToEl($("pick")); };
     g.appendChild(a);
   }
 }
@@ -1199,7 +1212,7 @@ function drawModes() {
 $("file").onchange = () => {
   const f = $("file").files[0]; if (!f) return;
   const fd = new FormData(); fd.append("photo", f);
-  const x = new XMLHttpRequest(); x.open("POST", "/api/photos");
+  const x = new XMLHttpRequest(); x.open("POST", "/api/photos"); x.setRequestHeader("X-Tramper", "1");
   $("up").classList.add("on");
   x.upload.onprogress = e => { if (e.lengthComputable) $("up").firstChild.style.width = (100 * e.loaded / e.total) + "%"; };
   x.onload = () => { $("up").classList.remove("on"); $("file").value = "";
@@ -1213,7 +1226,7 @@ $("send").onclick = async () => {
 };
 $("del").onclick = async () => {
   if (!sel || !await ask("Delete this photo from the Pi?", "Delete", true)) return;
-  await api("/api/photos/" + sel, { method: "DELETE" }); sel = null; loadPhotos();
+  try { await api("/api/photos/" + sel, { method: "DELETE" }); choose(null); await loadPhotos(); } catch (e) { toast(e.message); }
 };
 
 // --- Sending overlay ---
@@ -1258,7 +1271,7 @@ function drawTx(st) {
     $("tx-left").textContent = "seconds left. Keep holding PTT until this reaches 0"; }
   else if (ended) { $("tx-count").textContent = ""; $("tx-bar").style.width = st.state === "done" ? "100%" : "0";
     $("tx-ptt").className = st.state === "done" ? "big good" : "big warn";
-    $("tx-ptt").textContent = st.state === "done" ? (st.via === "radio" ? "Sent" : "Sent. Let go of PTT") : st.state === "stopped" ? "Stopped" : "Didn't send";
+    $("tx-ptt").textContent = st.state === "done" ? (st.via === "radio" || st.vox ? "Sent" : "Sent. Let go of PTT") : st.state === "stopped" ? "Stopped" : "Didn't send";
     $("tx-left").textContent = st.state === "error" ? st.error : ""; }
 }
 
@@ -1346,14 +1359,14 @@ function showReceived(id) {
   $("rx-vt").textContent = (p.sent ? "Sent: " : "Heard: ") + p.mode + ", " + new Date(p.time * 1000).toLocaleString() +
     (p.complete ? "" : p.sent ? " (stopped partway)" : " (part: the signal went)");
   $("rx-vimg").src = "/received/" + p.id + ".png"; $("rx-full").href = "/received/" + p.id + ".png";
-  $("rx-view").scrollIntoView({ behavior: "smooth", block: "start" });
+  scrollToEl($("rx-view"));
 }
 $("rx-use").onclick = async () => {
   try { const j = await api("/api/received/" + rxSel + "/use", { body: {} });
     go("s-send"); await loadPhotos(j.id); toast("Added to your photos: pick a mode and send"); }
   catch (e) { toast(e.message); } };
 $("rx-del").onclick = async () => { if (!await ask("Delete this picture from the Pi?", "Delete", true)) return;
-  await api("/api/received/" + rxSel, { method: "DELETE" }); rxSel = null; loadReceived(); };
+  try { await api("/api/received/" + rxSel, { method: "DELETE" }); showReceived(null); await loadReceived(); } catch (e) { toast(e.message); } };
 $("rx-on").onchange = async () => {
   try { await api("/api/rx/" + ($("rx-on").checked ? "start" : "stop"), { body: {} }); poll(); }
   catch (e) { toast(e.message); $("rx-on").checked = !$("rx-on").checked; } };
@@ -1381,7 +1394,7 @@ function drawRx(r) {
   hid($("rx-note"), !$("rx-note").textContent);
   if (document.activeElement !== $("rx-on")) $("rx-on").checked = r.service === "active";
   if (r.last !== rxLast) { const first = rxLast === undefined; rxLast = r.last; loadReceived().then(() => {
-    if (!first && r.last) toast("Picture received: " + (rxList[0] ? rxList[0].mode : "")); }); }
+    if (!first && r.last) toast("Picture received: " + (rxList[0] ? rxList[0].mode : "")); }).catch(() => {}); }
 }
 
 // --- GPS ---
@@ -1431,18 +1444,19 @@ async function loadGps(force) {
       b.innerHTML = "<span><b></b><br><small></small></span><span>›</span>";
       b.querySelector("b").textContent = dayName(d.day);
       b.querySelector("small").textContent = km(d.dist_m) + ", " + hhmm(d.first_t) + "–" + hhmm(d.last_t) + ", up " + Math.round(d.up_m) + " m";
-      b.onclick = () => showDay(d.day);
+      b.onclick = () => showDay(d.day).catch(e => toast(e.message));
       b.classList.toggle("on", d.day === gpsDay);
       box.appendChild(b);
     }
-    if (gpsDay && gpsDays.some(d => d.day === gpsDay)) showDay(gpsDay, true);
-    else if (!gpsDay && gpsDays.length) showDay(gpsDays[0].day, true);
+    if (gpsDay && gpsDays.some(d => d.day === gpsDay)) showDay(gpsDay, true).catch(() => {});
+    else if (!gpsDay && gpsDays.length) showDay(gpsDays[0].day, true).catch(() => {});
   }
 }
 async function showDay(day, quiet) {
   gpsDay = day;
   [...$("g-days").children].forEach((b, i) => b.classList.toggle("on", gpsDays[i] && gpsDays[i].day === day));
   const j = await api("/api/gps/day/" + day);
+  if (gpsDay !== day) return;
   $("g-daycard").hidden = false;
   $("g-dayt").textContent = dayName(day);
   $("g-daygpx").href = "/gps/" + day + ".gpx";
@@ -1456,7 +1470,7 @@ async function showDay(day, quiet) {
     const a = document.createElement("div"), b = document.createElement("div"); a.textContent = k; b.textContent = v;
     $("g-daykv").append(a, b);
   }
-  if (!quiet) $("g-mapcard").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!quiet) scrollToEl($("g-mapcard"));
 }
 // The map (map.js): made when the GPS page first shows, its files loaded then and not before
 let gmap = null, gmapDay = null, gfix = null;
@@ -1502,9 +1516,12 @@ const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", 
 const hm = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 function when(t) { const d = new Date(t * 1000);
   return d.toDateString() === new Date().toDateString() ? clock(t) : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + clock(t); }
+let pkBusy = false, pkAgain = false;       // one at a time, as the status's poll()
 async function pkPoll() {
   clearTimeout(pkT);
   if (!pkOn()) return;
+  if (pkBusy) { pkAgain = true; return; }
+  pkBusy = true;
   try {
     const tab = cur === "s-pkt" ? pkTab : null;
     const j = await api("/api/packet?term=" + pkTerm + (tab === "heard" ? "&mon=" + (pkMon || 0) : ""));
@@ -1516,8 +1533,9 @@ async function pkPoll() {
     if (tab === "heard" && r.heard !== pkRevs.heard) { pkRevs.heard = r.heard; await loadHeard(); }
     if (cur === "s-aprs") { drawAprsHead(j); drawBeacon(j);
       if (r.stations !== pkRevs.stations || Date.now() - apLoaded > 30000) await loadStations(); }
-  } catch (e) {}
-  pkT = setTimeout(pkPoll, cur === "s-pkt" && (pkTab === "term" || pkTab === "heard") ? 800 : 1500);
+  } catch (e) {} finally { pkBusy = false; }
+  pkT = setTimeout(pkPoll, pkAgain ? 0 : cur === "s-pkt" && (pkTab === "term" || pkTab === "heard") ? 800 : 1500);
+  pkAgain = false;
 }
 function drawPk(j) {
   const st = j.status, s = j.settings;
@@ -1610,11 +1628,12 @@ async function loadConvs() {
 }
 async function openConv(station) {
   pkConv = station; pkNew = false; $("k-convs").hidden = true; $("k-thread").hidden = false; $("k-tofield").hidden = true; hid($("k-pick"), true);
-  $("k-tt").textContent = station; $("k-delconv").hidden = false; await loadThread();
+  $("k-tt").textContent = station; $("k-delconv").hidden = false; countPk(); await loadThread();
 }
 async function loadThread() {
-  if (!pkConv) return;
-  const j = await api("/api/packet/aprs/" + encodeURIComponent(pkConv)), box = $("k-bubs");
+  const conv = pkConv; if (!conv) return;
+  const j = await api("/api/packet/aprs/" + encodeURIComponent(conv)), box = $("k-bubs");
+  if (conv !== pkConv) return;        // another conversation opened meanwhile: its own load draws it
   box.textContent = ""; let unread = false;
   for (const m of j.messages) {
     const d = document.createElement("div"), sm = document.createElement("small"); d.className = "bub " + m.dir; d.textContent = m.text;
@@ -1625,7 +1644,7 @@ async function loadThread() {
     if (m.dir === "in" && !m.read) unread = true;
   }
   box.scrollTop = box.scrollHeight;
-  if (unread) api("/api/packet/aprs/" + encodeURIComponent(pkConv) + "/read", { body: {} }).catch(() => {});
+  if (unread) api("/api/packet/aprs/" + encodeURIComponent(conv) + "/read", { body: {} }).catch(() => {});
 }
 async function again(id) { try { await api("/api/packet/aprs/msg/" + id + "/again", { body: {} }); await loadThread(); } catch (e) { toast(e.message); } }
 function countPk() { const max = $("k-pos").checked ? 47 : 67; $("k-text").maxLength = max;
@@ -1668,7 +1687,7 @@ async function loadMail() {
 async function showMail(id) {
   try { const m = await api("/api/packet/mail/" + id); pkMailSel = m; $("k-mview").hidden = false; $("k-mvt").textContent = m.subject;
     $("k-mbody").textContent = "From " + m.from + " to " + m.to + ", " + new Date(m.t * 1000).toLocaleString() + "\n\n" + m.body;
-    $("k-mview").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { toast(e.message); } }
+    scrollToEl($("k-mview")); } catch (e) { toast(e.message); } }
 $("k-mreply").onclick = () => { const m = pkMailSel; if (!m) return; $("k-mto").value = m.from;
   $("k-msub").value = /^re:/i.test(m.subject) ? m.subject : "Re: " + m.subject; $("k-mtext").focus(); };
 $("k-mdel").onclick = async () => { if (!pkMailSel || !await ask("Delete this message from the mailbox?", "Delete", true)) return;
@@ -1748,6 +1767,7 @@ async function loadStations() {
   apLoaded = Date.now();
   const j = await api("/api/aprs?hours=" + apHours);
   AP = j; pkRevs.stations = j.rev; drawStations();
+  if (PK && cur === "s-aprs") drawAprsHead(PK);       // its count of stations: these
 }
 const apNow = () => Date.now() / 1000;
 const apMe = () => (AP && AP.me) || gfix;
@@ -1811,11 +1831,7 @@ function apPick(id, fromList) {
 }
 function apCentre(s) {
   if (amap) { const g = TramperMap.lib.grid(s.lat, s.lon); amap.center(g[0], g[1], Math.min(amap.view.r, 40)); }
-  if (!wide()) apScroll($("ap-mapbox"));
-}
-// Up or down to an element on a phone, clear of the header that stays at the top
-function apScroll(el) {
-  window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - document.querySelector("header").offsetHeight - 10, behavior: "smooth" });
+  if (!wide()) scrollToEl($("ap-mapbox"));
 }
 const ll = (v, p, n) => Math.abs(v).toFixed(5) + "° " + (v < 0 ? n : p);
 function wxText(w) {
@@ -1858,13 +1874,13 @@ function drawSel() {
 $("ap-sx").onclick = () => apPick(null);
 $("ap-scentre").onclick = () => { const s = apStation(apSel); if (s) apCentre(s); };
 $("ap-smsg").onclick = () => { const to = $("ap-smsg").dataset.to; if (!to) return; apSegSet("msg"); openConv(to).catch(e => toast(e.message));
-  if (!wide()) apScroll($("ap-seg")); };
+  if (!wide()) scrollToEl($("ap-seg")); };
 for (const b of $("ap-hours").children) b.onclick = () => {
   apHours = Number(b.dataset.h); try { localStorage.setItem("aprs.hours", apHours); } catch (e) { /* no storage here */ }
   for (const c of $("ap-hours").children) c.classList.toggle("on", c === b);
   loadStations().catch(e => toast(e.message)); };
 $("ap-fit").onclick = () => { if (!amap || !AP || !AP.stations.some(s => s.lat !== null) || !amap.fit()) toast("No stations with a position yet");
-  else if (!wide()) apScroll($("ap-mapbox")); };
+  else if (!wide()) scrollToEl($("ap-mapbox")); };
 $("ap-clear").onclick = async () => {
   if (!await ask("Clear the stations heard? Your APRS messages stay.", "Clear", true)) return;
   try { await api("/api/aprs", { method: "DELETE" }); apPick(null); await loadStations(); } catch (e) { toast(e.message); } };
@@ -1878,7 +1894,7 @@ const SSID_HINT = ["no suffix: home station", "another station", "another statio
   "tracker", "weather station", "truck", "another station"];
 const LAST_WHY = { interval: "on its interval", smart: "SmartBeaconing", turn: "a turn", distance: "its distance",
   ptt: "after PTT", manual: "by hand", boot: "at start-up", first: "its first" };
-let apB = { ssid: null, wx: null, edited: false, asked: 0 }, apR = null;
+let apB = { ssid: null, wx: null, edited: false, asked: 0, want: null }, apR = null;
 for (let i = 0; i < 16; i++) { const o = document.createElement("option"); o.value = i;
   o.textContent = (i ? "-" + i : "0") + ": " + SSID_HINT[i]; $("ap-bssid").appendChild(o); }
 function drawBeacon(j) {
@@ -1898,6 +1914,12 @@ function drawBeacon(j) {
   const warn = wrongHz ? "The radio's APRS frequency is " + mhz(r.freq_hz) + ", not New Zealand's 144.575 MHz: the Pi won't send a beacon on it." :
     r && r.built ? r.block_text || "" : "";
   txt($("ap-bwarn"), warn); hid($("ap-bwarn"), !warn); hid($("ap-bfixbox"), !wrongHz);
+  // What was sent from here stays shown until the radio has it (the bridge sets it within a few seconds), or a minute
+  const w = apB.want;
+  if (r && r.built && w && ((r.ssid === w.ssid && (w.wx === null || r.wx === w.wx)) || Date.now() - w.t > 60000)) {
+    if (apB.ssid === w.ssid && (w.wx === null || apB.wx === w.wx)) apB.edited = false;    // not changed again since
+    apB.want = null;
+  }
   if (r && r.built && !apB.edited) { apB.ssid = r.ssid; apB.wx = r.wx; }
   if (document.activeElement !== $("ap-bssid") && apB.ssid !== null && $("ap-bssid").value !== String(apB.ssid)) $("ap-bssid").value = apB.ssid;
   for (const b of $("ap-bwx").children) b.classList.toggle("on", b.dataset.w === apB.wx);
@@ -1922,8 +1944,10 @@ function drawBeacon(j) {
 $("ap-bssid").onchange = () => { apB.ssid = Number($("ap-bssid").value); apB.edited = true; };
 for (const b of $("ap-bwx").children) b.onclick = () => { apB.wx = b.dataset.w; apB.edited = true; if (PK) drawBeacon(PK); };
 $("ap-bsend").onclick = async () => {
-  try { await api("/api/aprs/beacon", { body: { ssid: Number($("ap-bssid").value), wx: apR && apR.wx_settable ? apB.wx : null } });
-    apB.edited = false; apB.asked = Date.now(); txt($("ap-bres"), "Asking the radio…"); hid($("ap-bres"), false); setTimeout(pkPoll, 300); }
+  const want = { ssid: Number($("ap-bssid").value), wx: apR && apR.wx_settable ? apB.wx : null };
+  try { await api("/api/aprs/beacon", { body: want });
+    apB.want = Object.assign(want, { t: Date.now() }); apB.asked = Date.now();
+    txt($("ap-bres"), "Asking the radio…"); hid($("ap-bres"), false); setTimeout(pkPoll, 300); }
   catch (e) { toast(e.message); } };
 $("ap-bfix").onclick = async () => {
   if (!await ask("Set the radio's APRS frequency to New Zealand's, 144.575 MHz? It's the radio's Tools > APRS > Frequency.", "Set it")) return;
@@ -2030,7 +2054,7 @@ function vList() {
       st + prog + (m.error ? ": " + m.error : "");
     const row = document.createElement("div"); row.className = "inline";
     if (m.dir === "in" && m.file) { const p = document.createElement("button"); p.textContent = "Play";
-      p.onclick = () => { const a = $("v-hplay"); hid(a, false); a.src = "/memos/heard/" + m.id + ".wav"; a.play().catch(() => {}); setTimeout(() => vLoad(true), 800); };
+      p.onclick = () => { const a = $("v-hplay"); hid(a, false); a.src = "/memos/heard/" + m.id + ".wav"; a.play().catch(() => {}); setTimeout(() => vLoad(true).catch(() => {}), 800); };
       row.appendChild(p); }
     const x = document.createElement("button"); x.textContent = "Delete"; x.className = "danger";
     x.onclick = () => api("/api/memos/" + m.id, { method: "DELETE" }).then(() => vLoad(true)).catch(e => toast(e.message));
@@ -2059,7 +2083,7 @@ $("v-go").onclick = async () => {
   try {
     if (V.how === "fm") { const r = await api("/api/memos/rec/" + V.sel + "/fm", { body: {} });
       toast(r.via === "card" ? (r.vox ? "Sending: the radio keys itself (VOX)" : "Hold the radio's PTT when the countdown says") : "On its way to the radio"); }
-    else { const j = await api("/api/memos/rec/" + V.sel + "/packet", { body: { to: $("v-to").value, mode: V.mode } });
+    else { await api("/api/memos/rec/" + V.sel + "/packet", { body: { to: $("v-to").value, mode: V.mode } });
       toast("Sending"); }
     vLoad(true);
   } catch (e) { toast(e.message); }
@@ -2105,7 +2129,7 @@ function drawNz() {
   hid($("r-mpdf"), !n.maps_pdf); if (n.maps_pdf) $("r-mpdf").href = nzUrl(n.maps_pdf.file);
   $("r-mcheck").disabled = n.checking; txt($("r-mcheck"), n.checking ? "Checking…" : "Check for new maps");
   txt($("r-pnote"), p2 ? (p2.updated ? "From the " + p2.updated + " review. " : "") + ((p2.pages || []).length ? "Tap a page to zoom in." : "Open the PDF below.")
-    : "Not on the Pi yet: it comes with the maps (Repeaters, Check for new maps).");
+    : "Not on the Pi yet: it comes with the maps (Repeater maps, Check for new maps).");
   hid($("r-p2pdf"), !p2); if (p2) $("r-p2pdf").href = nzUrl(p2.file);
   hid($("r-pall"), !pall); if (pall) { $("r-pall").href = nzUrl(pall.file); txt($("r-pall"), "All bands" + (pall.updated ? ", " + pall.updated : "") + " (PDF)"); }
 }
@@ -2186,11 +2210,11 @@ $("f-check").onclick = async () => {
   } catch (e) { toast(e.message); }
 };
 $("f-stockfile").onchange = () => {
-  const f = $("f-stockfile").files[0]; if (!f) return;
+  const f = $("f-stockfile").files[0]; $("f-stockfile").value = ""; if (!f) return;    // the same file again: a change too
   const fd = new FormData(); fd.append("stock", f);
   toast("Checking " + f.name + "…");
-  fetch("/api/firmware/stock", { method: "POST", body: fd, headers: { "X-Tramper": "1" } }).then(r => r.json()).then(j => {
-    $("f-stockfile").value = "";
+  fetch("/api/firmware/stock", { method: "POST", body: fd, headers: { "X-Tramper": "1" } })
+    .then(r => r.json().catch(() => ({ error: "The Pi didn't take it (HTTP " + r.status + ")" }))).then(j => {
     if (!j.ok) throw new Error(j.error || "Not taken");
     toast("Stock file kept: " + (j.stock.name || j.stock.file)); rLoad();
   }).catch(e => toast(e.message));
@@ -2264,9 +2288,6 @@ function ceSub(c) {
   if (c.skip) bits.push("skipped in scans");
   return bits.join(" · ");
 }
-async function ceLoad() {
-  try { CE.j = await api("/api/cpedit"); ceDraw(); } catch (e) { toast(e.message); }
-}
 function ceDraw() {
   if (!ceHead()) return;
   for (const b of $("ce-seg").children) b.classList.toggle("on", b.dataset.k === CE.kind);
@@ -2331,7 +2352,8 @@ function ceForm() {
   const f = CE.form, box = $("ce-form"), sec = $("s-ce");
   if (CE.kind === "radio") CE.form = { kind: "radio", key: 0 };
   const g = CE.form;
-  sec.classList.toggle("ce-open", !!g && g.kind !== "radio");
+  sec.classList.toggle("ce-open", !!g);         // on a phone the form in the list's place: the radio's has no list
+  sec.classList.toggle("ce-radio", CE.kind === "radio");
   if (!g || g.kind !== CE.kind) { box.innerHTML = '<p class="note" style="margin:0">Choose one, or Add a new one.</p>'; return; }
   if (f && box.dataset.k === JSON.stringify([g.kind, g.key, CE.j.edited])) return;     // drawn already: keep what's typed
   box.dataset.k = JSON.stringify([g.kind, g.key, CE.j.edited]);
@@ -2464,7 +2486,7 @@ function ceContactForm(box, key) {
   const show = () => { for (const b of cf("cf-type").children) b.classList.toggle("on", b.dataset.v === type); hid(cf("cf-idbox"), type === "all"); };
   for (const b of cf("cf-type").children) b.onclick = () => { type = b.dataset.v; show(); };
   show();
-  ceWire(isNew, "contact", c.n, "The contact", () => ({ n: c.n, name: cf("cf-name").value, type, id: type === "all" ? 0 : +cf("cf-id").value, ts: +cf("cf-ts").value }));
+  ceWire(isNew, "contact", c.n, "The contact", () => ({ n: c.n, name: cf("cf-name").value, type, id: type === "all" ? 0 : cf("cf-id").value.trim(), ts: +cf("cf-ts").value }));
 }
 function ceListForm(box, key) {
   const m = CE.j.model, g = m.lists.find(x => x.n === key) || { n: null, name: "", contacts: [] };
@@ -2488,13 +2510,14 @@ function ceRadioForm(box) {
     ceField("Radio name: your callsign, 8 letters at most", '<input id="cf-name" type="text" maxlength="8" autocapitalize="characters" autocomplete="off" value="' + esc(g.name) + '">') +
     ceField("Your DMR ID", '<input id="cf-id" type="text" inputmode="numeric" autocomplete="off" value="' + esc(g.dmr_id || "") + '">') +
     '<div class="btns"><button class="primary" id="cf-save">Save</button></div>';
-  cf("cf-save").onclick = () => ceSave("general", { name: cf("cf-name").value, dmr_id: +cf("cf-id").value || 0 }, "The radio's name and ID");
+  // The ID as typed: the Pi says what's wrong with one mistyped (a number turned to 0 here would clear it)
+  cf("cf-save").onclick = () => ceSave("general", { name: cf("cf-name").value, dmr_id: cf("cf-id").value.trim() || 0 }, "The radio's name and ID");
 }
 for (const b of $("ce-seg").children) b.onclick = () => { CE.kind = b.dataset.k; CE.form = null; CE.q = ""; $("ce-q").value = ""; $("ce-form").dataset.k = ""; ceDraw(); };
 $("ce-q").oninput = () => { CE.q = $("ce-q").value; ceList(); };
 $("ce-add").onclick = () => { CE.form = { kind: CE.kind, key: null }; $("ce-form").dataset.k = ""; ceDraw(); ceShowForm(); };
 // On a phone the form takes the list's place: brought into view, under the head
-function ceShowForm() { if (!wide()) $("ce-pane").scrollIntoView({ block: "start" }); }
+function ceShowForm() { if (!wide()) scrollToEl($("ce-pane")); }
 $("ce-write").onclick = async () => {
   const n = CE.j.changes ? CE.j.changes.total : 0;
   if (!await ask("Write your " + n + (n === 1 ? " change" : " changes") + " to the radio? The Pi backs up what's on the radio first, so you can go back. Keep the radio on and the cable in.", "Write")) return;
@@ -2509,14 +2532,16 @@ $("ce-discard").onclick = async () => {
   try { CE.j = await api("/api/cpedit/discard", { body: {} }); CE.form = null; $("ce-form").dataset.k = ""; ceDraw(); } catch (e) { toast(e.message); }
 };
 
-// A job on the cable (an install, a backup, a restore): its card on every Radio page while it runs, and once after
+// A job on the cable (an install, a backup, a restore): its card on the pages it's for while it runs, and once after
+// till OK (an hour at most); elsewhere the line on the top of every page says the cable's busy while it runs
+const JOB_PAGES = new Set(["s-fw", "s-ce", "s-cp"]);
 function drawRadioJob(rs) {
   const j = rs && rs.job, owner = rs && rs.cable;
   // Every tab says when the programming cable is busy: weather, the GPS copy, packet and SSTV through it wait
   txt($("cablenote"), owner === "editor" ? "The Codeplug Editor has the programming cable: weather, the GPS copy and packet carry on when it's done (More > Codeplug backups gives it back at once)."
     : owner === "job" && j ? j.title + ": keep the radio on and the cable in. Weather, the GPS copy and packet carry on when it's done." : "");
-  hid($("cablenote"), !owner);
-  const show = !!j && (j.running || (j.finished && rJobSeen !== j.id && Date.now() / 1000 - j.finished < 3600));
+  const show = JOB_PAGES.has(cur) && !!j && (j.running || (j.finished && rJobSeen !== j.id && Date.now() / 1000 - j.finished < 3600));
+  hid($("cablenote"), !owner || show);
   hid($("r-job"), !show);
   if (j && j.finished && rJobDone !== j.id) { rJobDone = j.id; if (rOn()) rLoad(); }
   if (!show) return;
@@ -2576,7 +2601,7 @@ function drawSum(j) {
   txt($("u-gps"), f ? ((info.flags || []).includes("fix") ? "Fix" : "Last fix") + (L.copied ? " · copied " + clock(L.copied) : "") :
     L.copied ? "Copied " + clock(L.copied) : "–");
   const r = j.bridge.reading;
-  txt($("u-wx"), r ? [fmt(r.temp_c, 1, " °C"), fmt(r.rh, 0, " %"), fmt(r.press_hpa, 0, " hPa")].join(" · ") : "No reading");
+  txt($("u-wx"), r ? [fmt(r.temp_c, 1, "\u00a0°C"), fmt(r.rh, 0, "\u00a0%"), fmt(r.press_hpa, 0, "\u00a0hPa")].join(" · ") : "No reading");   // a number and its unit on one line
   txt($("u-pkt"), j.packet_on ? "On" : "Off");
   if (document.activeElement !== $("u-pkton") && $("u-pkton").checked !== !!j.packet_on) $("u-pkton").checked = !!j.packet_on;
   const m = j.mail, field = !!(m && m.role === "field" && m.ready);
@@ -2821,7 +2846,7 @@ async function mailOpen(id) {
   let m;
   try { m = (await api("/api/mail/" + id)).msg; } catch (e) { toast("It's gone"); return; }
   ML.open = m; mlPane("read");
-  const field = m.box === "in" || m.box === "out" || m.box === "sent", to = m.rcpt.join(", ");
+  const to = m.rcpt.join(", ");
   txt($("ml-rsubj"), m.subject || "(no subject)");
   txt($("ml-rfrom"), m.box === "in" || m.box === "wait" || m.box === "held" ? (m.name || m.frm) : "To " + to);
   txt($("ml-raddr"), m.box === "in" || m.box === "wait" || m.box === "held" ? (m.name && m.name !== m.frm ? m.frm : "") : "");
@@ -3086,14 +3111,18 @@ $("ms-addappb").onclick = async () => {
   catch (e) { toast(e.message); } };
 
 // --- Status ---
-let pollT = null;
+// One status request at a time: one asked for meanwhile (a button's poll()) goes as soon as it's back, and the
+// polling carries on as one loop, not two side by side
+let pollT = null, polling = false, pollAgain = false;
 async function poll() {
   clearTimeout(pollT);
+  if (polling) { pollAgain = true; return; }
+  polling = true;
   try {
     const j = await api("/api/status");
     const first = !S; S = j; lastOk = Date.now();
     for (const c of ["conn", "conn2"]) { txt($(c), "connected"); cls($(c), "good"); }
-    if (first) { mode = j.settings.mode; drawModes(); fillSettings(j.settings); loadPatterns().then(() => loadPhotos()); }
+    if (first) { mode = j.settings.mode; drawModes(); fillSettings(j.settings); loadPatterns().then(() => loadPhotos()).catch(() => {}); }
     else fillSettings(j.settings);
     const u = j.unread || { aprs: 0, email: 0, memos: j.memos_unread || 0, mailbox: 0 };
     drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(u); drawRadioJob(j.radio); drawDm32(j);
@@ -3103,13 +3132,14 @@ async function poll() {
     if (rOn() && rSub !== "rep" && rSub !== "plan" && rSub !== "ce" && Date.now() - rLoadedAt > 5000) rLoad();
     else if (rSub === "ce" && cur === "s-ce" && CE.j) ceHead();       // the write's job: its buttons
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
-    if (cur === "s-gps") loadGps();
+    if (cur === "s-gps") loadGps().catch(() => {});
     if (cur === "s-sum" && Date.now() - sumT > 4000) sumLoad();
   } catch (e) {
     if (Date.now() - lastOk > 4000) for (const c of ["conn", "conn2"]) { txt($(c), "not connected"); cls($(c), "bad"); }
-  }
+  } finally { polling = false; }
   const tx = S && ["preparing", "countdown", "sending"].includes(S.sender.state), rx = S && S.rx.state === "receiving";
-  pollT = setTimeout(poll, tx ? 400 : rx ? 1000 : 1500);
+  pollT = setTimeout(poll, pollAgain ? 0 : tx ? 400 : rx ? 1000 : 1500);
+  pollAgain = false;
 }
 api("/api/clock", { body: { time: Date.now() / 1000 } }).catch(() => {});
 // Back where it was after a reload (the page's address keeps its place: #msg, #gps, #pkt, ...)

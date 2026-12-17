@@ -67,6 +67,20 @@ class TestPanelPage(unittest.TestCase):
         self.assertIn("function ask(", self.js)
         self.assertIn('id="ask"', self.html)
 
+    def test_scrolling_clear_of_the_header(self):
+        # The header stays at the top: scrollIntoView puts what it brings into view under it (a map's + button, an
+        # email's subject), so the page scrolls with its own scrollToEl, which leaves room for it
+        self.assertNotIn("scrollIntoView(", self.js)
+        self.assertIn("function scrollToEl(", self.js)
+
+    def test_writes_from_the_panel(self):
+        # Every request of the page's that changes something carries X-Tramper, which the Pi asks for (api() sends it;
+        # the uploads that go by XMLHttpRequest or fetch set it themselves)
+        self.assertIn('headers: { "X-Tramper": "1" }', re.search(r"async function api\(.*?\n}", self.js, re.S).group(0))
+        for line in self.js.splitlines():
+            if re.search(r'\.open\("POST"', line) or re.search(r'fetch\("/api/[^"]*", \{ method: "(POST|DELETE)"', line):
+                self.assertIn('"X-Tramper"', line, line.strip())
+
     def test_wide_layout(self):
         self.assertIn("@media (min-width: 1000px)", self.page)
         self.assertIn('matchMedia("(min-width: 1000px)")', self.js)
@@ -86,7 +100,27 @@ class TestPanelStatus(unittest.TestCase):
         return self.c.get(path, base_url="http://localhost")
 
     def post(self, path, body=None):
-        return self.c.post(path, json=body or {}, base_url="http://localhost")
+        return self.c.post(path, json=body or {}, headers={"X-Tramper": "1"}, base_url="http://localhost")
+
+    def test_only_from_the_panel(self):
+        # Anything that changes something only from the panel's page (it sends X-Tramper): a web page from anywhere
+        # else, open on the phone, can't make the radio send or delete a thing. Reading stays open, and the editor's
+        # page closing (a beacon, with no headers) still gives the cable back
+        refused = {"ok": False, "error": "Only from the Tramper Pi panel"}
+        with mock.patch.object(tramper_pi.sender, "start") as start, \
+                mock.patch.object(tramper_pi, "run", return_value=(0, "")) as run:
+            for method, path in (("post", "/api/tone"), ("post", "/api/send"), ("post", "/api/packet/line"),
+                                 ("post", "/api/packet/aprs"), ("post", "/api/packet/connect"),
+                                 ("post", "/api/mail/checkin"), ("post", "/api/memos/fm/stop"),
+                                 ("post", "/api/bridge/stop"), ("post", "/api/settings"), ("post", "/api/clock"),
+                                 ("delete", "/api/photos/0123456789ab"), ("delete", "/api/aprs")):
+                r = getattr(self.c, method)(path, json={}, base_url="http://localhost")
+                self.assertEqual((r.status_code, r.get_json()), (403, refused), path)
+            start.assert_not_called()
+            run.assert_not_called()
+        self.assertEqual(self.get("/api/patterns").status_code, 200)
+        self.assertEqual(self.c.post("/api/link/close?s=gone", base_url="http://localhost").get_json(), {"ok": True})
+        self.assertEqual(self.post("/api/settings", {"vox": False}).status_code, 200)
 
     def test_restart_and_shut_down(self):
         # The Pi page's two buttons: systemctl reboot or poweroff a second after the answer (run here at once, and
@@ -113,6 +147,21 @@ class TestPanelStatus(unittest.TestCase):
             self.assertEqual(self.c.post("/api/system/halt", headers={"X-Tramper": "1"}, base_url="http://localhost").status_code, 404)
             self.c.post("/api/system/reboot", json={}, headers={"X-Tramper": "1"}, base_url="http://localhost")
             self.assertNotIn("power_error", tramper_pi.pi_status())          # that one went
+
+    def test_status_commands_not_every_poll(self):
+        # The status comes every second or so (every 0.4 s while a picture goes out): what changes seldom and costs a
+        # command (the addresses, the clock's sync, the sound card) is asked every 10 s, the receiver's service every 1 s
+        tramper_pi._slow["v"] = None
+        tramper_pi._rx_unit["state"] = None
+        with mock.patch.object(tramper_pi, "run", return_value=(0, "active")) as run:
+            for _ in range(5):
+                self.assertEqual(self.get("/api/status").status_code, 200)
+        cmds = [c.args for c in run.call_args_list]
+        for cmd in (("hostname", "-I"), ("aplay", "-l"), ("systemctl", "is-active", tramper_pi.RX_UNIT)):
+            self.assertEqual(sum(1 for c in cmds if c[:len(cmd)] == cmd), 1, cmd)
+        self.assertEqual(sum(1 for c in cmds if c[0] == "timedatectl"), 1)
+        tramper_pi._slow["v"] = None
+        tramper_pi._rx_unit["state"] = None
 
     def test_status(self):
         j = self.get("/api/status").get_json()

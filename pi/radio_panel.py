@@ -860,7 +860,7 @@ def api_link_close():
 NO_EDITOR = """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codeplug Editor</title></head><body style="font:17px -apple-system,sans-serif;background:#101418;color:#e6eee9;
 padding:24px"><h2>No Codeplug Editor on the Pi yet</h2><p>It comes with the firmware builds. Connect the Pi to the
-internet (Ethernet), then in the panel's Radio tab tap <b>Check now</b>.</p><p><a style="color:#66bb6a" href="/">Back to
+internet (Ethernet), then in the panel's More &gt; Firmware tap <b>Check now</b>.</p><p><a style="color:#66bb6a" href="/">Back to
 the panel</a></p></body></html>"""
 
 

@@ -169,6 +169,7 @@ class TestRoute(unittest.TestCase):
             json.dump({"gps": {"info": {"fix": {"lat": -38.686, "lon": 176.07}, "flags": ["fix"]}},
                        "packet": {"call": "ZL1ABC-7"}}, f)
         self.c = tramper_pi.app.test_client()
+        self.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
 
     def tearDown(self):
         if self.tp._pkt["db"] is not None:
