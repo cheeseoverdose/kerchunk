@@ -14,6 +14,22 @@
 "use strict";
 (function (root) {
 
+// The map's credits, as its sources ask for them (maps/README.md): always in its corner, the whole of them a tap away
+const CREDIT = "Sourced from LINZ, DOC. CC BY 4.0 ⓘ";
+const CREDITS =
+  "<p><b>Map data</b></p>" +
+  "<p>Sourced from the LINZ Data Service and licensed by Toitū Te Whenua Land Information New Zealand for re-use " +
+  "under the Creative Commons Attribution 4.0 International licence: the heights and contour lines (NZ " +
+  "Contour-Interpolated 8m DEM), the coast, lakes, rivers and streams, peak and town names (NZ Gazetteer).</p>" +
+  "<p>Crown Copyright: Department of Conservation Te Papa Atawhai 2026, licensed under the Creative Commons " +
+  "Attribution 4.0 International licence: huts and tracks (DOC Huts, DOC Walking Experiences), as DOC listed them " +
+  "in December 2026. They may now be out of date: check with DOC before you count on a hut or a track.</p>" +
+  "<p>Natural Earth (public domain): rivers away from the tracks, roads, the larger towns.</p>" +
+  "<p>Changed from the originals: simplified, cut to the North Island, put on the NZTM2000 grid and packed in the " +
+  "radio's map formats; contour lines and spot heights worked out from the heights. Not endorsed by LINZ or DOC.</p>" +
+  "<p>Licence: creativecommons.org/licenses/by/4.0</p>" +
+  "<p>An overview, not a map to navigate by: carry the 1:50,000 map and a compass, and don't rely on a GPS alone.</p>";
+
 // --- NZTM2000: the transverse Mercator projection as LINZ publishes it (LINZG25700), as the radio's nav_nz.c ---
 const OX = 1800000, OY = 5800000;      // the map's own origin on the grid: coordinates near it keep their precision
 const GA = 6378137, GF = 1 / 298.257222101, E2 = 2 * GF - GF * GF, K0 = 0.9996, FE = 1600000, FN = 10000000, LON0 = 173;
@@ -413,8 +429,12 @@ class TramperMap {
     el.innerHTML = '<canvas></canvas><div class="tm-btns"><button data-a="in" aria-label="Zoom in">+</button>' +
       '<button data-a="out" aria-label="Zoom out">−</button><button data-a="me" aria-label="The radio">◎</button>' +
       '<button data-a="full" aria-label="Full screen">⤢</button></div><div class="tm-note"></div>' +
-      '<div class="tm-credit">LINZ, DOC (CC BY 4.0) · Natural Earth</div>';
+      '<button class="tm-credit" aria-label="Where the map comes from">' + CREDIT + '</button>' +
+      '<div class="tm-about" hidden><button class="tm-x" aria-label="Close">✕</button>' + CREDITS + '</div>';
     this.cv = el.querySelector("canvas"); this.ctx = this.cv.getContext("2d");
+    this.credit = el.querySelector(".tm-credit"); this.about = el.querySelector(".tm-about");
+    this.credit.addEventListener("click", () => { this.about.hidden = !this.about.hidden; });
+    el.querySelector(".tm-x").addEventListener("click", () => { this.about.hidden = true; });
     this.note = el.querySelector(".tm-note");
     this.base = null; this.topo = null;
     this.tiles = new Map(); this.queue = []; this.cont = new Map();
@@ -699,7 +719,8 @@ class TramperMap {
   marks() {
     const ctx = this.ctx, v = this.view, B = this.base, lc = lineClass(v.r), mc = markClass(v.r), W = this.w, H = this.h;
     const x0 = this.mx(-40), x1 = this.mx(W + 40), y0 = this.my(H + 20), y1 = this.my(-20);
-    const placed = [[W - 64, 0, W, 250], [0, H - 36, 230, H], [W - 190, H - 18, W, H]];
+    const cw = this.credit.offsetWidth + 12, ch = this.credit.offsetHeight + 8;
+    const placed = [[W - 64, 0, W, 250], [0, H - 36, 230, H], [W - cw, H - ch, W, H]];
     const free = (a, b, c, d) => {
       if (a < 2 || b < 2 || c > W - 2 || d > H - 2) return false;
       for (const p of placed) if (a < p[2] && c > p[0] && b < p[3] && d > p[1]) return false;

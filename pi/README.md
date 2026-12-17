@@ -225,8 +225,9 @@ white triangles with their heights. Your walk is pink, the radio's waypoints
 yellow and its position blue. Choosing a day in the list shows that day's walk.
 
 The map is an overview, not a topographic map to navigate by: carry the
-1:50,000 map and a compass. Where it comes from, and how to update it with a
-newer firmware's map, is in [maps/README.md](maps/README.md).
+1:50,000 map and a compass. Tap the credit in its corner for where it comes
+from; how to update it with a newer firmware's map is in
+[maps/README.md](maps/README.md).
 
 ## Packet radio
 

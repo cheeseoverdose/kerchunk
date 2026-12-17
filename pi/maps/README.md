@@ -13,21 +13,34 @@ radio's readers do.
 
 ## Sources and licenses
 
+All of it is open data, free to copy, share and change with the credit below. The map shows a short credit in its
+corner; tapping it shows the whole of this.
+
 | Layer | Source | License |
 |---|---|---|
 | Heights, contour lines, the coast, peak and spot heights | Toitū Te Whenua Land Information New Zealand: the New Zealand Contour-Interpolated 8m DEM | CC BY 4.0 |
 | Peak and town names | Toitū Te Whenua LINZ: the New Zealand Gazetteer | CC BY 4.0 |
 | Lakes, streams near the tracks, wide rivers | Toitū Te Whenua LINZ: NZ Lake Polygons (Topo, 1:50k), NZ River Name Lines and Polygons (Pilot) | CC BY 4.0 |
-| Huts and tracks | Crown Copyright: Department of Conservation Te Papa Atawhai 2026 (DOC Huts, DOC Walking Experiences) | CC BY 4.0 |
+| Huts and tracks | Department of Conservation Te Papa Atawhai: DOC Huts, DOC Walking Experiences | CC BY 4.0 |
 | Rivers away from the tracks, roads, the larger towns | Natural Earth | public domain |
 
-Contains data sourced from Toitū Te Whenua Land Information New Zealand and the Department of Conservation, licensed
-for reuse under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The map shows this credit in its corner.
+The credits, in the words the sources ask for:
+
+- Sourced from the LINZ Data Service and licensed by Toitū Te Whenua Land Information New Zealand for re-use under
+  the Creative Commons Attribution 4.0 International licence.
+- Crown Copyright: Department of Conservation Te Papa Atawhai 2026. Huts and tracks as DOC listed them in December
+  2026: they may now be out of date.
+- Made with Natural Earth.
+
+Changed from the originals: simplified, cut to the North Island, put on the NZTM2000 grid and packed in the radio's
+map formats; the contour lines and spot heights are worked out from the heights. Neither LINZ nor DOC endorses this
+map. The license: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). LINZ's own page on credits:
+[Attributing LINZ data](https://www.linz.govt.nz/products-services/data/licensing-and-using-data/attributing-linz-data).
 
 The map is an overview, not a topographic map. The coast and the larger rivers away from the tracks can be a few
 hundred meters out, and the contour lines are no better than the 1:50,000 map they were made from. Huts and tracks
-are DOC's lists when the firmware was built, open or not: check with DOC before you count on one. Carry a map and
-compass in the hills.
+are DOC's lists when the firmware was built, open or not: check with DOC before you count on one. Don't rely on a GPS
+alone: carry a map and compass in the hills.
 
 ## Updating them
 
