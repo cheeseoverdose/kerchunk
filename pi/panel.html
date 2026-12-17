@@ -12,26 +12,33 @@
 <title>Tramper Pi</title>
 <!-- SPDX-License-Identifier: MIT -->
 <style>
-:root { --bg:#101418; --card:#1a2026; --line:#2a323a; --fg:#e6eee9; --dim:#8a969e; --accent:#66bb6a;
-  --warn:#ffb74d; --bad:#ef5350; --radius:14px; }
+:root { --bg:#101418; --card:#1a2026; --line:#2a323a; --fg:#e6eee9; --dim:#8a969e; --dim2:#b4bec5; --accent:#66bb6a;
+  --warn:#ffb74d; --bad:#ef5350; --radius:14px; --side:232px; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 [hidden] { display:none !important; }
 html, body { margin:0; background:var(--bg); color:var(--fg);
   font:16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 header { position:sticky; top:0; z-index:5; background:var(--bg); padding:calc(env(safe-area-inset-top) + 10px) 16px 8px;
-  display:flex; align-items:baseline; justify-content:space-between; border-bottom:1px solid var(--line); }
-header h1 { font-size:20px; margin:0; }
-#conn { font-size:13px; color:var(--dim); }
+  display:flex; align-items:center; justify-content:space-between; gap:10px; border-bottom:1px solid var(--line); min-height:52px; }
+header .hl { display:flex; align-items:center; min-width:0; }
+header h1 { font-size:22px; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+body.sub header h1 { font-size:17px; }
+#back { background:none; min-height:40px; padding:0 8px 0 0; color:var(--accent); font-weight:400; font-size:17px; gap:2px; }
+#back svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+#conn { font-size:13px; color:var(--dim); white-space:nowrap; }
 main { padding:14px 14px calc(env(safe-area-inset-bottom) + 90px); max-width:560px; margin:0 auto; }
 section { display:none; } section.on { display:block; }
 .card { background:var(--card); border-radius:var(--radius); padding:14px; margin-bottom:14px; }
-.card h2 { font-size:15px; margin:0 0 10px; color:var(--dim); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+.card h2 { font-size:13px; margin:0 0 10px; color:var(--dim); font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+h3.grp { margin:4px 4px 8px; font-size:13px; font-weight:600; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
 button, .btn { appearance:none; border:0; border-radius:12px; background:#26303a; color:var(--fg); font:inherit; font-weight:600;
   padding:13px 16px; min-height:48px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 button.primary, .btn.primary { background:var(--accent); color:#0b1a0c; }
 a.btn { text-decoration:none; }
 button.danger { background:#3a2222; color:#ffb4b0; }
 button:disabled { opacity:.45; }
+.wide { width:100%; display:flex; }
+.center { text-align:center; }
 .row { display:flex; gap:10px; } .row > * { flex:1; }
 .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:12px; }
 .grid img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:10px; border:3px solid transparent; display:block; }
@@ -46,6 +53,11 @@ button:disabled { opacity:.45; }
 .seg button { background:#222a31; font-weight:500; flex-direction:column; gap:0; padding:9px 6px; }
 .seg button small { color:var(--dim); font-weight:400; font-size:13px; }
 .seg button.on { background:#2f4a31; outline:2px solid var(--accent); }
+.seg.three { grid-template-columns:repeat(3, 1fr); }
+.seg3 { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); gap:4px; padding:4px; border-radius:12px;
+  background:var(--card); margin:0 0 14px; }
+.seg3 button { background:none; min-height:44px; padding:6px; border-radius:9px; color:var(--dim2); font-weight:500; font-size:15px; }
+.seg3 button.on { background:#2f4a31; color:var(--fg); font-weight:600; }
 .big { font-size:34px; font-weight:700; letter-spacing:-.01em; }
 .kv { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; }
 .kv div:nth-child(odd) { color:var(--dim); }
@@ -55,30 +67,45 @@ button:disabled { opacity:.45; }
 .wx div b { font-size:26px; }
 label.field { display:block; margin-bottom:12px; }
 label.field span { display:block; color:var(--dim); font-size:14px; margin-bottom:5px; }
-input[type=text] { width:100%; font:inherit; font-size:18px; padding:12px; border-radius:10px; border:1px solid var(--line);
-  background:#0d1115; color:var(--fg); }
+input[type=text], input[type=email], input[type=password] { width:100%; font:inherit; font-size:18px; padding:12px;
+  border-radius:10px; border:1px solid var(--line); background:#0d1115; color:var(--fg); }
 input[type=range] { width:100%; accent-color:var(--accent); }
-.check { display:flex; align-items:center; justify-content:space-between; padding:10px 0; border-top:1px solid var(--line); }
-.check input { width:26px; height:26px; accent-color:var(--accent); }
+.check { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--line); }
+.check input { width:26px; height:26px; flex:none; accent-color:var(--accent); }
 .note { color:var(--dim); font-size:14px; margin:8px 0 0; }
 .portal { background:#1f2b23; border:1px solid var(--accent); border-radius:var(--radius); padding:10px 12px;
   margin:0 0 14px; font-size:14px; }
 .warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
 pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--dim); max-height:260px; overflow:auto; margin:10px 0 0; }
-nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(8, minmax(0, 1fr));
+/* Rows: Summary's status, More's list, a setting with a switch */
+.rows { padding:0 14px; }
+.rows > a, .rows > label, .rows > div.r { display:flex; align-items:center; gap:12px; min-height:52px; color:var(--fg);
+  text-decoration:none; border-top:1px solid var(--line); }
+.rows > :first-child { border-top:0; }
+.rows input[type=checkbox] { width:24px; height:24px; margin:0; flex:none; accent-color:var(--accent); }
+svg.ic { width:20px; height:20px; flex:none; stroke:var(--dim); fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+svg.chev { width:16px; height:16px; flex:none; stroke:var(--dim); fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.grow { flex:1; min-width:0; }
+.val { color:var(--dim); font-size:15px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.news a { display:flex; align-items:center; gap:12px; padding:10px 0; color:var(--fg); text-decoration:none; border-top:1px solid var(--line); }
+.news a:first-child { border-top:0; }
+.news .ico { flex:none; width:36px; height:36px; border-radius:50%; background:#222a31; display:flex; align-items:center; justify-content:center; }
+.news .ico svg { width:18px; height:18px; stroke:var(--accent); fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.news small, .sub2 { display:block; color:var(--dim); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.news .t { color:var(--dim); font-size:13px; font-weight:400; }
+.hd { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(5, minmax(0, 1fr));
   background:#0c1013; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+nav .brand { display:none; }
 nav button { background:none; border-radius:0; min-height:58px; flex-direction:column; gap:2px; font-size:11px; font-weight:500; color:var(--dim); letter-spacing:-.01em; }
-nav button svg { width:24px; height:24px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
-nav button.on { color:var(--accent); }
+nav button svg { width:24px; height:24px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+nav button.on { color:var(--accent); font-weight:600; }
 nav button { position:relative; padding:8px 0; min-width:0; }
-.badge { display:inline-block; min-width:18px; padding:0 5px; border-radius:9px; background:var(--bad); color:#fff;
+.badge { display:inline-block; min-width:18px; padding:0 5px; border-radius:9px; background:var(--accent); color:#0b1a0c;
   font-size:11px; font-weight:700; line-height:18px; text-align:center; }
 nav .badge { position:absolute; top:5px; left:calc(50% + 5px); }
-.tabs5 { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:5px; margin:0 0 14px; }
-.tabs5 button { background:#222a31; font-weight:500; padding:8px 2px; min-height:42px; font-size:13px; gap:3px; }
-.tabs5 button.on { background:#2f4a31; outline:2px solid var(--accent); }
 .tabs4 { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px; margin:0 0 14px; }
-.tabs4 button { background:#222a31; font-weight:500; padding:8px 2px; min-height:42px; font-size:13px; }
+.tabs4 button { background:#222a31; font-weight:500; padding:8px 2px; min-height:42px; font-size:13px; gap:3px; }
 .tabs4 button.on { background:#2f4a31; outline:2px solid var(--accent); }
 .maps { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px 10px; margin-top:10px; }
 .maps a { display:block; color:var(--fg); text-decoration:none; font-size:13px; line-height:1.25; }
@@ -87,8 +114,8 @@ nav .badge { position:absolute; top:5px; left:calc(50% + 5px); }
 .pages img { width:100%; display:block; border-radius:6px; margin-top:10px; background:#fff; }
 .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } .btns > * { flex:1 1 140px; }
 .list button.sel { outline:2px solid var(--accent); }
-details.card summary { cursor:pointer; color:var(--dim); font-weight:600; font-size:15px; text-transform:uppercase;
-  letter-spacing:.04em; list-style:none; } details.card summary::-webkit-details-marker { display:none; }
+details.card summary { cursor:pointer; color:var(--dim); font-weight:600; font-size:13px; text-transform:uppercase;
+  letter-spacing:.05em; list-style:none; } details.card summary::-webkit-details-marker { display:none; }
 details.card summary::after { content:" ›"; } details.card[open] summary::after { content:" ⌄"; }
 details.card[open] summary { margin-bottom:10px; }
 #view { position:fixed; inset:0; z-index:11; display:none; flex-direction:column; background:#000; }
@@ -149,7 +176,6 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .thumbs b.tx { background:var(--warn); color:#111; } .thumbs b.rx { background:var(--accent); color:#111; }
 .dir { display:inline-block; font-size:13px; font-weight:800; padding:2px 7px; border-radius:6px; margin-right:8px; vertical-align:3px; }
 .dir.tx { background:var(--bad); color:#fff; } .dir.rx { border:2px solid var(--accent); color:var(--accent); padding:0 5px; }
-.seg.three { grid-template-columns:repeat(3, 1fr); }
 #rx-img, #rx-vimg { width:100%; border-radius:10px; display:block; background:#000; }
 .days button { width:100%; justify-content:space-between; background:#222a31; margin-top:8px; font-weight:500; text-align:left; }
 .days button b { font-weight:600; } .days button small { color:var(--dim); font-weight:400; }
@@ -161,67 +187,211 @@ svg.map .wpt { fill:#ffd54f; stroke:#000; stroke-width:1; } svg.map text { fill:
 svg.map .start { fill:var(--accent); } svg.map .end { fill:var(--bad); }
 svg.prof { width:100%; display:block; margin-top:8px; } svg.prof path { fill:rgba(102,187,106,.25); stroke:var(--accent); stroke-width:1.5; }
 svg.prof text { fill:var(--dim); font-size:11px; }
+.mlist > div, .mlist > a { display:flex; gap:10px; padding:11px 0; border-top:1px solid var(--line); color:var(--fg); text-decoration:none; }
+.mlist > :first-child { border-top:0; }
+.mlist .dot { flex:none; width:8px; padding-top:7px; } .mlist .dot i { display:block; width:8px; height:8px; border-radius:50%; background:var(--accent); }
+.mlist .sel { background:#22302a; border-radius:10px; margin:0 -8px; padding:11px 8px; }
+.meter { height:10px; border-radius:5px; background:#0d1115; overflow:hidden; } .meter i { display:block; height:10px; background:var(--accent); }
+.meter.over i { background:var(--warn); }
+.att { display:flex; gap:12px; align-items:center; padding:6px 0; border-top:1px solid var(--line); }
+.att:first-of-type { border-top:0; }
+.att img, .att .fi { flex:none; width:64px; height:48px; border-radius:6px; object-fit:cover; background:#222a31; display:flex; align-items:center; justify-content:center; }
+.att button.x { flex:none; width:44px; min-height:44px; padding:0; background:none; color:var(--dim); font-size:22px; font-weight:400; }
+.msgbody { white-space:pre-wrap; word-break:break-word; font-size:16px; margin:10px 0; }
+
+/* iPad in landscape, a laptop: a sidebar for the tabs, a list beside what it opens. The width alone decides it, so the
+   page needs no setting and turning the iPad switches it. */
+@media (min-width: 1000px) {
+  body { padding-left:var(--side); }
+  nav { top:0; right:auto; width:var(--side); display:flex; flex-direction:column; gap:4px; padding:calc(env(safe-area-inset-top) + 22px) 14px 22px;
+    border-top:0; border-right:1px solid var(--line); }
+  nav .brand { display:block; padding:0 12px 18px; } nav .brand b { display:block; font-size:20px; } nav .brand span { font-size:13px; color:var(--dim); }
+  nav button { flex-direction:row; justify-content:flex-start; gap:12px; min-height:48px; padding:0 12px; border-radius:10px;
+    font-size:16px; font-weight:500; color:var(--dim2); }
+  nav button.on { background:#1f2b23; color:var(--accent); font-weight:600; }
+  nav button svg { width:22px; height:22px; }
+  nav .badge { position:static; margin-left:auto; }
+  header { padding:calc(env(safe-area-inset-top) + 18px) 28px 12px; } header h1 { font-size:26px; } body.sub header h1 { font-size:22px; }
+  #conn { display:none; }
+  main { max-width:1180px; padding:24px 28px 40px; }
+  main.split { display:flex; flex-wrap:wrap; align-items:flex-start; gap:0 24px; }
+  main.split > :not(section) { flex:1 1 100%; }
+  main.split > section.side { display:block; flex:0 0 360px; order:1; }
+  main.split > section.on:not(.side) { flex:1 1 0; min-width:0; order:2; }
+  #toast { left:calc(var(--side) + 28px); right:auto; width:420px; bottom:28px; }
+  #s-more.on:not(.side) { max-width:560px; }
+  #s-sum.on, #s-gps.on { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0 20px; align-items:start; }
+  #s-sum .col, #s-gps .col { min-width:0; }
+  .thumbs { grid-template-columns:repeat(4, 1fr); }
+  .msplit { display:grid; grid-template-columns:360px minmax(0, 1fr); gap:24px; align-items:start; }
+  #k-convs[hidden], #ml-list[hidden] { display:block !important; }
+  .pickone { display:block; }
+}
+@media (max-width: 999px) { .pickone { display:none !important; } }
 </style>
 </head>
 <body>
-<header><h1>Tramper Pi</h1><span id="conn">connecting…</span></header>
-<main>
+<header><div class="hl"><button id="back" hidden><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span id="backt">More</span></button>
+  <h1 id="ttl">Summary</h1></div><span id="conn">connecting…</span></header>
+<main id="main">
 <div id="cablenote" class="portal" hidden></div>
 <div id="portal" class="portal" hidden>
   Opened because you joined the Pi's Wi-Fi. When you're done: <b>Cancel</b>, then <b>Use Without Internet</b>
   (keeps your mobile data; at home it's <b>Done</b>). In Safari it's <b class="pname">tramper.local</b>, for any photo
   or download that won't work in this window.
 </div>
+<div class="card" id="r-job" hidden>
+  <h2 id="r-jt"></h2>
+  <div class="big" id="r-jstep" style="font-size:21px"></div>
+  <div class="bar" id="r-jbar" hidden style="margin:10px 0"><i></i></div>
+  <p class="note" id="r-jnote"></p>
+  <pre id="r-jlog" hidden></pre>
+  <div class="row" style="margin-top:10px"><button id="r-jlogb">Show the log</button><button id="r-jdone" hidden>OK</button></div>
+</div>
 
-<section id="s-pics" class="on">
-  <div class="card">
-    <label class="btn primary" style="width:100%">Add a photo<input id="file" type="file" accept="image/*" hidden></label>
-    <div id="up" class="bar"><i></i></div>
-    <div class="grid" id="grid"></div>
-    <p class="note" id="nophotos">Take a photo or pick one from your library. It stays on the Pi.</p>
-    <h2 style="margin-top:16px">Test patterns</h2>
-    <div class="pats" id="pgrid"></div>
-  </div>
-  <div class="card" id="pick" hidden>
-    <h2>As it will be sent</h2>
-    <img id="preview" alt="">
-    <div class="seg" id="modes"></div>
-    <button class="primary" id="send" style="width:100%">Send picture</button>
-    <p class="note" id="sendnote"></p>
-    <div class="row" style="margin-top:10px"><button class="danger" id="del">Delete photo</button></div>
-  </div>
-  <div class="card">
-    <h2>On every picture you send</h2>
-    <label class="field"><span>Your callsign</span><input id="callsign" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC"></label>
-    <label class="field"><span>A line under it (optional)</span><input id="caption" type="text" maxlength="40" placeholder="From the summit"></label>
-    <div class="check"><span>Add the DROP's weather</span><input id="add_weather" type="checkbox"></div>
-    <div class="check"><span>Callsign as FSK ID after the picture</span><input id="fsk_id" type="checkbox"></div>
-  </div>
-  <div class="card">
-    <h2>Send through</h2>
-    <div class="seg three" id="via">
-      <button data-v="auto"><span>Auto</span><small>what's plugged in</small></button>
-      <button data-v="radio"><span>The radio</span><small>programming cable</small></button>
-      <button data-v="card"><span>Sound card</span><small>APRS-K1 cable</small></button>
+<!-- Summary: is everything working, and what's new -->
+<section id="s-sum" class="on" data-title="Summary">
+  <div class="col">
+    <div class="card rows" aria-label="Status">
+      <a href="#" data-go="s-gps"><svg class="ic" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="14" rx="2"/><path d="M14 7V3M10 12h4M10 15h4"/></svg><span class="grow">Radio</span><span class="val" id="u-radio">–</span></a>
+      <a href="#" data-go="s-gps"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg><span class="grow">GPS</span><span class="val" id="u-gps">–</span></a>
+      <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather</span><span class="val" id="u-wx">–</span></a>
+      <label><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet</span><span class="val" id="u-pkt">–</span><input type="checkbox" id="u-pkton"></label>
     </div>
-    <p class="note" id="vianote"></p>
   </div>
-  <div class="card">
-    <h2>Sound card sending</h2>
-    <label class="field"><span>Audio level into the radio: <b id="levelv"></b></span><input id="level" type="range" min="5" max="100" step="5"></label>
-    <label class="field"><span>Seconds to hold PTT before it starts: <b id="countv"></b></span><input id="countdown" type="range" min="0" max="10" step="1"></label>
-    <button id="tone" style="width:100%">Send a test tone (5 s)</button>
-    <p class="note">Start at 40%. With a friend listening, raise it until the picture comes through clean, but not so far that it sounds harsh.</p>
+  <div class="col">
+    <div class="card" id="u-newcard" hidden><h2>New</h2><div class="news" id="u-new"></div></div>
+    <p class="note center" id="u-nonew" hidden style="margin:0 0 14px">Nothing new.</p>
+    <div id="u-mail" hidden>
+      <button class="primary wide" id="u-checkin">Check in now</button>
+      <p class="note center" id="u-mailnote" style="margin:6px 0 14px"></p>
+    </div>
   </div>
 </section>
 
-<section id="s-rx">
+<!-- Messages: APRS, mail and voice memos -->
+<section id="s-msg" data-title="Messages">
+  <div class="seg3" id="m-seg">
+    <button data-m="aprs" class="on">APRS<span class="badge" id="m-b-aprs" hidden></span></button>
+    <button data-m="mail" id="m-mailbtn">Mail<span class="badge" id="m-b-mail" hidden></span></button>
+    <button data-m="voice">Voice<span class="badge" id="m-b-voice" hidden></span></button>
+  </div>
+
+  <div id="m-aprs" class="msplit">
+    <div class="card" id="k-convs">
+      <button class="primary wide" id="k-new">New message</button>
+      <div class="list" id="k-clist"></div>
+      <p class="note" id="k-cnone">Text messages with other APRS stations, through the radio's APRS (its frequency and callsign in Tools &gt; APRS). They work with packet off too, and stay here: the radio keeps the last 8.</p>
+    </div>
+    <div class="card pickone" id="k-pick"><p class="note" style="margin:0">Pick a conversation, or start a new one.</p></div>
+    <div class="card" id="k-thread" hidden>
+      <div class="row" style="align-items:center;margin-bottom:10px"><button id="k-back" style="flex:none">‹ All</button>
+        <h2 id="k-tt" style="margin:0;text-align:right;text-transform:none;letter-spacing:0;font-size:18px;color:var(--fg)"></h2></div>
+      <label class="field" id="k-tofield" hidden><span>To: a callsign with its SSID, like ZL1ABC-7</span><input id="k-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-7"></label>
+      <div class="bubbles" id="k-bubs"></div>
+      <div class="inline"><input id="k-text" type="text" maxlength="67" placeholder="Message" autocomplete="off"><button class="primary" id="k-send">Send</button></div>
+      <p class="note" id="k-count" style="text-align:right;margin-top:4px"></p>
+      <div class="check"><span>Ask for delivery</span><input id="k-ack" type="checkbox" checked></div>
+      <div class="check"><span>Add my GPS position</span><input id="k-pos" type="checkbox"></div>
+      <button class="danger wide" id="k-delconv" style="margin-top:8px">Delete this conversation</button>
+    </div>
+  </div>
+
+  <div id="m-mail" hidden>
+    <div id="ml-off" class="card" hidden>
+      <p style="margin:0 0 10px">Mail isn't set up on this Pi yet.</p>
+      <button class="primary wide" data-go="s-mailset">Set up mail</button>
+    </div>
+    <div id="ml-on" class="msplit">
+      <div id="ml-list">
+        <div class="row"><button class="primary" id="ml-checkin">Check in now</button><button id="ml-write">Write</button></div>
+        <p class="note center" id="ml-last" style="margin:6px 0 14px"></p>
+        <div class="card" id="ml-progress" hidden>
+          <h2 id="ml-pt">Check-in</h2>
+          <div class="big" id="ml-pstep" style="font-size:20px"></div>
+          <div class="meter" style="margin:10px 0 4px"><i id="ml-pbar" style="width:0"></i></div>
+          <p class="note" id="ml-pnote"></p>
+          <button class="danger wide" id="ml-cancel" style="margin-top:10px">Stop the check-in</button>
+        </div>
+        <div class="card" style="padding:14px 14px 4px"><h2 style="margin-bottom:4px">Inbox</h2><div class="mlist" id="ml-inbox"></div>
+          <p class="note" id="ml-innone" style="margin:0 0 12px">Nothing yet. Mail comes at a check-in.</p></div>
+        <div class="card" id="ml-outcard" style="padding:14px 14px 4px" hidden><h2 style="margin-bottom:4px">Outbox</h2><div class="mlist" id="ml-outbox"></div></div>
+      </div>
+      <div class="card pickone" id="ml-pick"><p class="note" style="margin:0">Pick an email to read it here.</p></div>
+      <div class="card" id="ml-read" hidden>
+        <div class="row" style="align-items:center;margin-bottom:8px"><button id="ml-rback" style="flex:none">‹ Mail</button><span class="note" id="ml-rcame" style="margin:0;text-align:right"></span></div>
+        <h2 id="ml-rsubj" style="text-transform:none;letter-spacing:0;font-size:21px;color:var(--fg);margin:0 0 6px"></h2>
+        <p style="margin:0;font-size:15px"><b id="ml-rfrom"></b> <span class="note" id="ml-raddr" style="margin:0"></span></p>
+        <div class="msgbody" id="ml-rbody"></div>
+        <div id="ml-ratts"></div>
+        <p class="note" id="ml-rmore" hidden></p>
+        <div class="row" style="margin-top:12px"><button class="primary" id="ml-reply">Reply</button><button class="danger" id="ml-rdel">Delete</button></div>
+      </div>
+      <div class="card" id="ml-compose" hidden>
+        <div class="row" style="align-items:center;margin-bottom:10px"><button id="ml-cback" style="flex:none">‹ Mail</button><b style="text-align:right">New email</b></div>
+        <label class="field"><span>To: anyone</span><input id="ml-to" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="name@example.com" list="ml-book"></label>
+        <datalist id="ml-book"></datalist>
+        <div class="check" style="border-top:0;padding-top:0"><span>Add new addresses to approved</span><input id="ml-approve" type="checkbox" checked></div>
+        <label class="field"><span>Subject</span><input id="ml-subj" type="text" maxlength="120"></label>
+        <label class="field"><span>Message</span><textarea id="ml-text" rows="6"></textarea></label>
+        <p class="note" id="ml-count" style="text-align:right;margin-top:-6px"></p>
+        <h2 style="margin-top:6px">Attached</h2>
+        <div id="ml-atts"></div>
+        <div class="row" style="margin-top:8px"><label class="btn">Add photo<input id="ml-addphoto" type="file" accept="image/*" hidden></label><label class="btn">Add file<input id="ml-addfile" type="file" hidden></label></div>
+        <div style="margin-top:14px"><div class="hd"><b style="font-size:15px">On the air</b><span id="ml-air" style="font-size:15px"></span></div>
+          <div class="meter" id="ml-meter" style="margin-top:8px"><i id="ml-airbar" style="width:0"></i></div>
+          <p class="note" id="ml-airnote"></p></div>
+        <div class="row" style="margin-top:12px"><button class="primary" id="ml-queue" style="flex:2">Send at next check-in</button><button class="danger" id="ml-discard">Discard</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="m-voice" hidden>
+    <div class="card">
+      <label class="btn primary wide">Add a recording<input id="v-file" type="file" accept="audio/*,video/*,.m4a,.caf,.wav,.mp3,.aac" hidden></label>
+      <div id="v-up" class="bar"><i></i></div>
+      <p class="note">Record in Voice Memos, then on the recording: <b>⋯</b> &gt; <b>Save to Files</b>, and pick it here. Or pick <b>Take Video</b> here: the Pi keeps only the sound. Up to <span id="v-max">60</span> s. Say your callsign in it.</p>
+      <div class="list" id="v-recs"></div>
+    </div>
+    <div class="card" id="v-rec" hidden>
+      <div class="row" style="align-items:center;margin-bottom:6px"><h2 id="v-name" style="margin:0;text-transform:none;letter-spacing:0;font-size:18px;color:var(--fg)"></h2>
+        <span class="note" id="v-len" style="margin:0;text-align:right"></span></div>
+      <audio id="v-play" controls preload="none" style="width:100%"></audio>
+      <div class="seg" id="v-how"><button data-v="packet" class="on">As data<small>for a Tramper Pi</small></button><button data-v="fm">On FM<small>anyone hears it</small></button></div>
+      <div id="v-data">
+        <label class="field"><span>To: a callsign, or empty for anyone</span><input id="v-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="anyone"></label>
+        <div class="seg" id="v-mode"><button data-m="1300" class="on">Clear<small>Codec2 1300</small></button><button data-m="700C">Short<small>Codec2 700C</small></button></div>
+        <p class="note" id="v-air"></p>
+      </div>
+      <div id="v-fm" hidden>
+        <p class="note">The radio plays it on the channel it's on, at that channel's power, then sends your callsign in Morse. No PTT to hold. Pick an FM channel you may talk on first; PTT on the radio stops it.</p>
+        <p class="note warn" id="v-fmnote" hidden></p>
+        <p class="note" id="v-fmok" hidden></p>
+      </div>
+      <button class="primary wide" id="v-go" style="margin-top:12px">Send</button>
+      <button class="danger wide" id="v-del" style="margin-top:8px">Delete this recording</button>
+    </div>
+    <div class="card">
+      <h2>Sent and heard</h2>
+      <button class="danger wide" id="v-stop" hidden>Stop the memo on FM</button>
+      <audio id="v-hplay" controls preload="none" style="width:100%" hidden></audio>
+      <div class="heard" id="v-list"></div>
+      <p class="note" id="v-none">Memos sent as data are heard here, and on any Tramper Pi, while Packet is on.</p>
+      <p class="note" id="v-tools" hidden></p>
+    </div>
+  </div>
+</section>
+
+<!-- Pictures: SSTV sent and heard -->
+<section id="s-pics" data-title="Pictures">
+  <button class="primary wide" data-go="s-send" style="margin-bottom:14px">Send a picture</button>
   <div class="card">
-    <h2 id="rx-h">Listening</h2>
-    <img id="rx-img" alt="" hidden>
-    <div class="bar" id="rx-bar" hidden><i></i></div>
+    <div class="rows" style="padding:0">
+      <label><span class="grow"><span id="rx-h" style="display:block">Listen for pictures</span><span class="sub2" id="rx-sub"></span></span><input type="checkbox" id="rx-on"></label>
+    </div>
+    <img id="rx-img" alt="" hidden style="margin-top:10px">
+    <div class="bar" id="rx-bar" hidden style="margin-top:8px"><i></i></div>
     <p class="note" id="rx-note"></p>
-    <div class="row" style="margin-top:10px"><button id="rx-start">Listen</button><button id="rx-stop">Stop listening</button></div>
   </div>
   <div class="card" id="rx-view" hidden>
     <h2 id="rx-vt"></h2>
@@ -236,109 +406,135 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   </div>
 </section>
 
-<section id="s-gps">
+<section id="s-send" data-tab="s-pics" data-title="Send a picture">
   <div class="card">
-    <h2>The radio</h2>
-    <div class="big" id="g-state" style="font-size:24px">–</div>
-    <div class="bar" id="g-bar" hidden style="margin:8px 0"><i></i></div>
-    <div class="kv" style="margin-top:8px">
-      <div>Radio</div><div id="g-radio">–</div>
-      <div>Position</div><div id="g-pos">–</div>
-      <div>Height</div><div id="g-alt">–</div>
-      <div>GPS time</div><div id="g-time">–</div>
-      <div>Trip computer</div><div id="g-trip">–</div>
-      <div>Copied</div><div id="g-copied">–</div>
+    <label class="btn primary wide">Add a photo<input id="file" type="file" accept="image/*" hidden></label>
+    <div id="up" class="bar"><i></i></div>
+    <div class="grid" id="grid"></div>
+    <p class="note" id="nophotos">Take a photo or pick one from your library. It stays on the Pi.</p>
+    <h2 style="margin-top:16px">Test patterns</h2>
+    <div class="pats" id="pgrid"></div>
+  </div>
+  <div class="card" id="pick" hidden>
+    <h2>As it will go</h2>
+    <img id="preview" alt="">
+    <div class="seg three" id="modes"></div>
+    <button class="primary wide" id="send">Send picture</button>
+    <p class="note" id="sendnote"></p>
+    <div class="row" style="margin-top:10px"><button class="danger" id="del">Delete photo</button></div>
+  </div>
+  <p class="note center" style="margin-bottom:14px">Your callsign, caption, the weather and the FSK ID go on every picture. <a href="#" data-go="s-call" style="color:var(--accent)">Change them</a></p>
+</section>
+
+<!-- GPS: the radio's track, copied to the Pi -->
+<section id="s-gps" data-title="GPS">
+  <div class="col">
+    <div class="card">
+      <h2>The radio</h2>
+      <div class="big" id="g-state" style="font-size:24px">–</div>
+      <div class="bar" id="g-bar" hidden style="margin:8px 0"><i></i></div>
+      <div class="kv" style="margin-top:8px">
+        <div>Radio</div><div id="g-radio">–</div>
+        <div>Position</div><div id="g-pos">–</div>
+        <div>Height</div><div id="g-alt">–</div>
+        <div>GPS time</div><div id="g-time">–</div>
+        <div>Trip computer</div><div id="g-trip">–</div>
+        <div>Copied</div><div id="g-copied">–</div>
+      </div>
+      <p class="note">With the programming cable in the radio, the Pi copies its track, waypoints and courses by itself: the first time all of it, then only what's new.</p>
     </div>
-    <p class="note">With the programming cable in the radio, the Pi copies its track, waypoints and courses by itself: the first time all of it, then only what's new. The radio's GPS also sets the Pi's clock.</p>
+    <div class="card">
+      <h2>Copied to the Pi</h2>
+      <div class="kv"><div>Days</div><div id="g-ndays">–</div><div>Track points</div><div id="g-pts">–</div>
+        <div>Waypoints</div><div id="g-wpts">–</div><div>Courses</div><div id="g-crs">–</div></div>
+      <div class="days" id="g-days"></div>
+      <a class="btn wide" href="/gps/all.gpx" style="margin-top:12px">Save every day as GPX</a>
+      <p class="note">GPX opens in maps apps (Gaia GPS, OsmAnd, Topo GPS), or keep it in Files. The Pi keeps what the radio deletes or writes over.</p>
+    </div>
   </div>
-  <div class="card" id="g-daycard" hidden>
-    <h2 id="g-dayt"></h2>
-    <div id="g-map"></div>
-    <div id="g-prof"></div>
-    <div class="kv" style="margin-top:10px" id="g-daykv"></div>
-    <a class="btn primary" id="g-daygpx" style="width:100%;margin-top:12px">Download this day (GPX)</a>
-  </div>
-  <div class="card">
-    <h2>Copied to the Pi</h2>
-    <div class="kv"><div>Days</div><div id="g-ndays">–</div><div>Track points</div><div id="g-pts">–</div>
-      <div>Waypoints</div><div id="g-wpts">–</div><div>Courses</div><div id="g-crs">–</div></div>
-    <div class="days" id="g-days"></div>
-    <a class="btn" href="/gps/all.gpx" style="width:100%;margin-top:12px">Download everything (GPX)</a>
-    <p class="note">GPX opens in maps apps (Gaia GPS, OsmAnd, Topo GPS), or keep it in Files. The Pi keeps what the radio deletes or writes over.</p>
+  <div class="col">
+    <div class="card" id="g-daycard" hidden>
+      <h2 id="g-dayt"></h2>
+      <div id="g-map"></div>
+      <div id="g-prof"></div>
+      <div class="kv" style="margin-top:10px" id="g-daykv"></div>
+      <a class="btn primary wide" id="g-daygpx" style="margin-top:12px">Save this day as GPX</a>
+    </div>
   </div>
 </section>
 
-<section id="s-wx">
-  <div class="card">
-    <h2>Kestrel DROP</h2>
-    <div class="wx"><div><small>Temperature</small><b id="w-t">–</b></div><div><small>Humidity</small><b id="w-h">–</b></div>
-      <div><small>Pressure</small><b id="w-p">–</b></div></div>
-    <div class="kv">
-      <div>Bridge</div><div id="w-svc">–</div>
-      <div>DROP</div><div id="w-drop">–</div>
-      <div>Dew point</div><div id="w-dew">–</div>
-      <div>Reading</div><div id="w-age">–</div>
-      <div>Cable</div><div id="w-cable">–</div>
-    </div>
-    <p class="note">Pressure is station pressure, as the DROP measures it. The radio works out the sea level figure.</p>
+<!-- More: the rest, each a page of its own -->
+<section id="s-more" data-title="More">
+  <h3 class="grp">Reference</h3>
+  <div class="card rows">
+    <a href="#" data-go="s-rep"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span class="grow">Repeater maps</span><span class="val">NZART</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-plan"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span class="grow">Band plans</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
-  <div class="card">
-    <h2>Weather to the radio</h2>
-    <div class="row"><button id="b-start">Start</button><button id="b-stop">Stop</button><button id="b-restart">Restart</button></div>
-    <p class="note">Stop it to use Kestrel LiNK on your phone: the DROP talks to one thing at a time.</p>
-    <button id="b-log" style="width:100%;margin-top:10px">Show the bridge's log</button>
-    <pre id="log" hidden></pre>
+  <h3 class="grp">Tools</h3>
+  <div class="card rows">
+    <a href="#" data-go="s-pkt"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet radio</span><span class="val" id="mo-pkt"></span><span class="badge" id="mo-pktb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+  </div>
+  <h3 class="grp">Radio</h3>
+  <div class="card rows">
+    <a href="#" data-go="s-fw"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="grow">Firmware</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-cp"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><span class="grow">Codeplug backups</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+  </div>
+  <h3 class="grp">Settings</h3>
+  <div class="card rows">
+    <a href="#" data-go="s-call"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.8-1.5 2-2.2 3-2.2s2.2.7 3 2.2M14 10h4M14 13h3"/></svg><span class="grow">Callsign and pictures</span><span class="val" id="mo-call"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-snd"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg><span class="grow">Sound card</span><span class="val" id="mo-snd"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-mailset" id="mo-mailrow"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></svg><span class="grow">Mail</span><span class="val" id="mo-mail"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+  </div>
+  <h3 class="grp">System</h3>
+  <div class="card rows">
+    <a href="#" data-go="s-pi"><svg class="ic" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg><span class="grow">The Pi</span><span class="val" id="mo-pi"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
 </section>
 
-
-
-<section id="s-pkt">
+<section id="s-rep" data-tab="s-more" data-title="Repeater maps">
   <div class="card">
-    <h2>Packet radio</h2>
+    <p class="note" id="r-mnote" style="margin-top:0"></p>
+    <div class="maps" id="r-maps"></div>
+    <div class="btns"><a class="btn" id="r-mpdf" target="_blank" rel="noopener" hidden>All maps (PDF)</a><button id="r-mcheck">Check for new maps</button></div>
+    <p class="note">The maps are NZART's (nzart.org.nz), kept on the Pi so they're here without the internet. Corrections go to maps@nzart.org.nz.</p>
+  </div>
+</section>
+
+<section id="s-plan" data-tab="s-more" data-title="Band plans">
+  <div class="card">
+    <h2 id="r-p2t">2 m and 70 cm band plan</h2>
+    <p class="note" id="r-pnote" style="margin-top:0"></p>
+    <div class="pages" id="r-pages"></div>
+    <div class="btns"><a class="btn" id="r-p2pdf" target="_blank" rel="noopener" hidden>This plan (PDF)</a><a class="btn" id="r-pall" target="_blank" rel="noopener" hidden>All bands (PDF)</a></div>
+    <p class="note">NZART's band plans (nzart.org.nz), kept on the Pi with the maps and checked for newer ones once a day while the Pi has the internet.</p>
+  </div>
+</section>
+
+<section id="s-pkt" data-tab="s-more" data-title="Packet radio">
+  <div class="card">
     <div class="row" style="align-items:center">
       <div style="flex:3"><div class="big" id="k-state" style="font-size:22px">–</div></div>
       <button id="k-onoff" style="flex:none;min-width:104px">Turn on</button>
     </div>
     <p class="note" id="k-note"></p>
   </div>
-  <div class="tabs5" id="k-tabs">
-    <button data-k="msgs" class="on">Messages<span class="badge" id="k-bm" hidden></span></button>
-    <button data-k="term">Terminal</button>
+  <div class="tabs4" id="k-tabs">
+    <button data-k="term" class="on">Terminal</button>
     <button data-k="mail">Mailbox<span class="badge" id="k-bx" hidden></span></button>
     <button data-k="heard">Heard</button>
     <button data-k="set">Setup</button>
   </div>
 
-  <div id="k-msgs">
-    <div class="card" id="k-convs">
-      <h2>APRS messages</h2>
-      <button class="primary" id="k-new" style="width:100%">New message</button>
-      <div class="list" id="k-clist"></div>
-      <p class="note" id="k-cnone">Text messages with other APRS stations, through the radio's APRS (its frequency and callsign in Tools &gt; APRS). They work with packet off too, and stay here: the radio keeps the last 8.</p>
-    </div>
-    <div class="card" id="k-thread" hidden>
-      <div class="row" style="align-items:center;margin-bottom:10px"><button id="k-back" style="flex:none">‹ All</button>
-        <h2 id="k-tt" style="margin:0;text-align:right;text-transform:none;font-size:18px;color:var(--fg)"></h2></div>
-      <label class="field" id="k-tofield" hidden><span>To: a callsign with its SSID, like ZL1ABC-7</span><input id="k-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-7"></label>
-      <div class="bubbles" id="k-bubs"></div>
-      <div class="inline"><input id="k-text" type="text" maxlength="67" placeholder="Message" autocomplete="off"><button class="primary" id="k-send">Send</button></div>
-      <p class="note" id="k-count" style="text-align:right;margin-top:4px"></p>
-      <div class="check"><span>Ask for delivery</span><input id="k-ack" type="checkbox" checked></div>
-      <div class="check"><span>Add my GPS position</span><input id="k-pos" type="checkbox"></div>
-      <button class="danger" id="k-delconv" style="width:100%;margin-top:8px">Delete this conversation</button>
-    </div>
-  </div>
-
-  <div id="k-term" hidden>
+  <div id="k-term">
     <div class="card">
       <h2 id="k-th">Connect</h2>
       <div id="k-conn">
         <div class="inline"><input id="k-call" type="text" placeholder="ZL2BBS-1" autocapitalize="characters" autocomplete="off" spellcheck="false" style="flex:3"><input id="k-via" type="text" placeholder="via (optional)" autocapitalize="characters" autocomplete="off" spellcheck="false" style="flex:2"></div>
-        <button class="primary" id="k-connect" style="width:100%;margin-top:8px">Connect</button>
+        <button class="primary wide" id="k-connect" style="margin-top:8px">Connect</button>
         <div class="chips" id="k-recent"></div>
       </div>
-      <button class="danger" id="k-disc" style="width:100%" hidden>Disconnect</button>
+      <button class="danger wide" id="k-disc" hidden>Disconnect</button>
     </div>
     <div class="term" id="k-log"></div>
     <div class="inline" style="margin-top:8px"><input id="k-line" type="text" class="mono" placeholder="Type here" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" id="k-lsend">Send</button></div>
@@ -353,7 +549,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
       <div class="list" id="k-mlist"></div>
     </div>
     <div class="card" id="k-mview" hidden>
-      <h2 id="k-mvt" style="text-transform:none"></h2>
+      <h2 id="k-mvt" style="text-transform:none;letter-spacing:0"></h2>
       <div id="k-mbody" style="white-space:pre-wrap;word-break:break-word"></div>
       <div class="row" style="margin-top:12px"><button id="k-mreply">Reply</button><button class="danger" id="k-mdel">Delete</button></div>
     </div>
@@ -362,7 +558,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
       <label class="field"><span>For (a callsign)</span><input id="k-mto" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL2XYZ"></label>
       <label class="field"><span>Subject</span><input id="k-msub" type="text" maxlength="60"></label>
       <label class="field"><span>Message</span><textarea id="k-mtext" rows="5" maxlength="4000"></textarea></label>
-      <button class="primary" id="k-mleave" style="width:100%">Leave it in the mailbox</button>
+      <button class="primary wide" id="k-mleave">Leave it in the mailbox</button>
       <p class="note">It waits on the Pi until they connect to your mailbox and read it.</p>
     </div>
   </div>
@@ -370,7 +566,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   <div id="k-heard" hidden>
     <div class="card"><h2>Stations heard</h2><div class="heard" id="k-hlist"></div><p class="note" id="k-hnone">No one yet. With packet on, every station the radio hears on its channel is listed here.</p></div>
     <div class="card"><h2>Monitor</h2><div class="term" id="k-mon" style="height:40vh"></div>
-      <button id="k-hclear" style="width:100%;margin-top:10px">Clear the list and the monitor</button></div>
+      <button class="wide" id="k-hclear" style="margin-top:10px">Clear the list and the monitor</button></div>
   </div>
 
   <div id="k-set" hidden>
@@ -395,139 +591,127 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   </div>
 </section>
 
-<section id="s-voice">
+<section id="s-wx" data-tab="s-more" data-title="Weather station">
   <div class="card">
-    <h2>Voice memos</h2>
-    <label class="btn primary" style="width:100%">Add a recording<input id="v-file" type="file" accept="audio/*,video/*,.m4a,.caf,.wav,.mp3,.aac" hidden></label>
-    <div id="v-up" class="bar"><i></i></div>
-    <p class="note">Record in Voice Memos, then on the recording: <b>⋯</b> &gt; <b>Save to Files</b>, and pick it here. Or pick <b>Take Video</b> here: the Pi keeps only the sound. Up to <span id="v-max">60</span> s. Say your callsign in it.</p>
-    <div class="list" id="v-recs"></div>
-  </div>
-  <div class="card" id="v-rec" hidden>
-    <div class="row" style="align-items:center;margin-bottom:6px"><h2 id="v-name" style="margin:0;text-transform:none;font-size:18px;color:var(--fg)"></h2>
-      <span class="note" id="v-len" style="margin:0;text-align:right"></span></div>
-    <audio id="v-play" controls preload="none" style="width:100%"></audio>
-    <div class="seg" id="v-how"><button data-v="packet" class="on">As data<small>for a Tramper Pi</small></button><button data-v="fm">On FM<small>anyone hears it</small></button></div>
-    <div id="v-data">
-      <label class="field"><span>To: a callsign, or empty for anyone</span><input id="v-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="anyone"></label>
-      <div class="seg" id="v-mode"><button data-m="1300" class="on">Clear<small>Codec2 1300</small></button><button data-m="700C">Short<small>Codec2 700C</small></button></div>
-      <p class="note" id="v-air"></p>
+    <h2>Kestrel DROP</h2>
+    <div class="wx"><div><small>Temperature</small><b id="w-t">–</b></div><div><small>Humidity</small><b id="w-h">–</b></div>
+      <div><small>Pressure</small><b id="w-p">–</b></div></div>
+    <div class="kv">
+      <div>Bridge</div><div id="w-svc">–</div>
+      <div>DROP</div><div id="w-drop">–</div>
+      <div>Dew point</div><div id="w-dew">–</div>
+      <div>Reading</div><div id="w-age">–</div>
+      <div>Cable</div><div id="w-cable">–</div>
     </div>
-    <div id="v-fm" hidden>
-      <p class="note">The radio plays it on the channel it's on, at that channel's power, then sends your callsign in Morse. No PTT to hold. Pick an FM channel you may talk on first; PTT on the radio stops it.</p>
-      <p class="note warn" id="v-fmnote" hidden></p>
-      <p class="note" id="v-fmok" hidden></p>
-    </div>
-    <button class="primary" id="v-go" style="width:100%;margin-top:12px">Send</button>
-    <button class="danger" id="v-del" style="width:100%;margin-top:8px">Delete this recording</button>
+    <p class="note">Pressure is station pressure, as the DROP measures it. The radio works out the sea level figure.</p>
   </div>
   <div class="card">
-    <h2>Sent and heard</h2>
-    <button class="danger" id="v-stop" style="width:100%" hidden>Stop the memo on FM</button>
-    <audio id="v-hplay" controls preload="none" style="width:100%" hidden></audio>
-    <div class="heard" id="v-list"></div>
-    <p class="note" id="v-none">Memos sent as data are heard here, and on any Tramper Pi, while Packet is on.</p>
-    <p class="note" id="v-tools" hidden></p>
+    <h2>Weather to the radio</h2>
+    <div class="row"><button id="b-start">Start</button><button id="b-stop">Stop</button><button id="b-restart">Restart</button></div>
+    <p class="note">The bridge also runs the programming cable: GPS copy, packet, mail and SSTV through the radio. Stop it to use Kestrel LiNK on your phone: the DROP talks to one thing at a time.</p>
+    <button class="wide" id="b-log" style="margin-top:10px">Show the bridge's log</button>
+    <pre id="log" hidden></pre>
   </div>
 </section>
 
-<section id="s-radio">
-  <div class="tabs4" id="r-tabs">
-    <button data-r="rep" class="on">Repeaters</button>
-    <button data-r="plan">Band plans</button>
-    <button data-r="fw">Firmware</button>
-    <button data-r="cp">Codeplug</button>
+<section id="s-fw" data-tab="s-more" data-title="Firmware">
+  <div class="card">
+    <h2>The radio's firmware</h2>
+    <div class="big" id="f-state" style="font-size:22px">–</div>
+    <div class="kv" style="margin-top:8px">
+      <div>On the radio</div><div id="f-radio">–</div>
+      <div>Newest on the Pi</div><div id="f-newest">–</div>
+    </div>
+    <p class="note" id="f-subject"></p>
+    <div class="btns"><button class="primary" id="f-install" hidden>Install the newest</button></div>
+    <p class="note">Over the programming cable, with the radio on and running Tramper Nav Basic: no keys to hold. Its codeplug, settings and codec stay, and the Pi backs up the codeplug first. The radio restarts at the end.</p>
   </div>
-
-  <div class="card" id="r-job" hidden>
-    <h2 id="r-jt"></h2>
-    <div class="big" id="r-jstep" style="font-size:21px"></div>
-    <div class="bar" id="r-jbar" hidden style="margin:10px 0"><i></i></div>
-    <p class="note" id="r-jnote"></p>
-    <pre id="r-jlog" hidden></pre>
-    <div class="row" style="margin-top:10px"><button id="r-jlogb">Show the log</button><button id="r-jdone" hidden>OK</button></div>
+  <div class="card">
+    <h2>Builds on the Pi</h2>
+    <div class="list" id="f-list"></div>
+    <div class="card" id="f-sel" hidden style="background:#151b20;margin:10px 0 0">
+      <b id="f-seltag"></b><p class="note" id="f-selnote" style="margin-top:4px"></p>
+      <div class="btns"><button id="f-selinstall">Install this one</button><a class="btn" id="f-seldl">Download</a></div>
+    </div>
+    <p class="note" id="f-checked"></p>
+    <div class="btns"><button id="f-check">Check now</button></div>
+    <p class="note">While the Pi has the internet (Ethernet at home) it looks for a new build every hour, and keeps the newest five and the one on the radio.</p>
   </div>
+  <details class="card">
+    <summary>The radio won't start?</summary>
+    <p class="note" style="margin-top:0">Then it can only be installed through the radio's update mode, as on Baofeng's firmware. That erases the codec slot, so it needs the codec from your stock firmware file (DM32.01.01.049 or DM32.00.01.046). The file stays on the Pi and never goes anywhere else.</p>
+    <p id="f-stock" class="note"></p>
+    <div class="btns"><label class="btn" id="f-stockadd">Add your stock file<input id="f-stockfile" type="file" hidden></label><button class="danger" id="f-stockdel" hidden>Remove it</button></div>
+    <div class="btns"><button id="f-boot" disabled>Install the newest through update mode</button></div>
+    <p class="note">The Pi waits two minutes for the radio: switch it off, hold PTT and SK1, switch it on, then let go. The screen stays dark while it writes.</p>
+  </details>
+</section>
 
-  <div id="r-rep">
-    <div class="card">
-      <h2>NZART repeater maps</h2>
-      <p class="note" id="r-mnote" style="margin-top:0"></p>
-      <div class="maps" id="r-maps"></div>
-      <div class="btns"><a class="btn" id="r-mpdf" target="_blank" rel="noopener" hidden>All maps (PDF)</a><button id="r-mcheck">Check for new maps</button></div>
-      <p class="note">The maps are NZART's (nzart.org.nz), kept on the Pi so they're here without the internet. Corrections go to maps@nzart.org.nz.</p>
+<section id="s-cp" data-tab="s-more" data-title="Codeplug backups">
+  <div class="card">
+    <h2>The radio's codeplug</h2>
+    <div class="kv">
+      <div>Radio</div><div id="c-radio">–</div>
+      <div>Last checked</div><div id="c-checked">–</div>
+      <div>Backups</div><div id="c-count">–</div>
     </div>
+    <div class="btns"><button id="c-backup">Back up now</button><a class="btn primary" id="c-editor" href="/editor/codeplug/" target="_blank" rel="noopener">Codeplug Editor</a></div>
+    <div class="btns" id="c-cablebox" hidden><button class="danger" id="c-cable">Give the cable back</button></div>
+    <p class="note" id="c-note">The Pi backs the codeplug up by itself whenever the radio comes onto the cable, and checks it every 10 minutes. A backup the same as the last one isn't kept twice; the newest 30 are kept.</p>
+    <p class="note">The editor has the programming cable while it reads or writes: weather, the GPS copy and packet pause, and carry on a minute and a half after its last read or write.</p>
   </div>
-
-  <div id="r-plan" hidden>
-    <div class="card">
-      <h2 id="r-p2t">2 m and 70 cm band plan</h2>
-      <p class="note" id="r-pnote" style="margin-top:0"></p>
-      <div class="pages" id="r-pages"></div>
-      <div class="btns"><a class="btn" id="r-p2pdf" target="_blank" rel="noopener" hidden>This plan (PDF)</a><a class="btn" id="r-pall" target="_blank" rel="noopener" hidden>All bands (PDF)</a></div>
-      <p class="note">NZART's band plans (nzart.org.nz), kept on the Pi with the maps and checked for newer ones once a day while the Pi has the internet.</p>
+  <div class="card">
+    <h2>Backups</h2>
+    <div class="list" id="c-list"></div>
+    <div class="card" id="c-sel" hidden style="background:#151b20;margin:10px 0 0">
+      <b id="c-seltitle"></b><p class="note" id="c-selnote" style="margin-top:4px"></p>
+      <div class="btns"><a class="btn" id="c-seldl">Download</a><button id="c-selrestore">Write it to the radio</button><button class="danger" id="c-seldel">Delete</button></div>
     </div>
-  </div>
-
-  <div id="r-fw" hidden>
-    <div class="card">
-      <h2>The radio's firmware</h2>
-      <div class="big" id="f-state" style="font-size:22px">–</div>
-      <div class="kv" style="margin-top:8px">
-        <div>On the radio</div><div id="f-radio">–</div>
-        <div>Newest on the Pi</div><div id="f-newest">–</div>
-      </div>
-      <p class="note" id="f-subject"></p>
-      <div class="btns"><button class="primary" id="f-install" hidden>Install the newest</button></div>
-      <p class="note">Over the programming cable, with the radio on and running Tramper Nav Basic: no keys to hold. Its codeplug, settings and codec stay, and the Pi backs up the codeplug first. The radio restarts at the end.</p>
-    </div>
-    <div class="card">
-      <h2>Builds on the Pi</h2>
-      <div class="list" id="f-list"></div>
-      <div class="card" id="f-sel" hidden style="background:#151b20;margin:10px 0 0">
-        <b id="f-seltag"></b><p class="note" id="f-selnote" style="margin-top:4px"></p>
-        <div class="btns"><button id="f-selinstall">Install this one</button><a class="btn" id="f-seldl">Download</a></div>
-      </div>
-      <p class="note" id="f-checked"></p>
-      <div class="btns"><button id="f-check">Check now</button></div>
-      <p class="note">While the Pi has the internet (Ethernet at home) it looks for a new build every hour, and keeps the newest five and the one on the radio.</p>
-    </div>
-    <details class="card">
-      <summary>The radio won't start?</summary>
-      <p class="note" style="margin-top:0">Then it can only be installed through the radio's update mode, as on Baofeng's firmware. That erases the codec slot, so it needs the codec from your stock firmware file (DM32.01.01.049 or DM32.00.01.046). The file stays on the Pi and never goes anywhere else.</p>
-      <p id="f-stock" class="note"></p>
-      <div class="btns"><label class="btn" id="f-stockadd">Add your stock file<input id="f-stockfile" type="file" hidden></label><button class="danger" id="f-stockdel" hidden>Remove it</button></div>
-      <div class="btns"><button id="f-boot" disabled>Install the newest through update mode</button></div>
-      <p class="note">The Pi waits two minutes for the radio: switch it off, hold PTT and SK1, switch it on, then let go. The screen stays dark while it writes.</p>
-    </details>
-  </div>
-
-  <div id="r-cp" hidden>
-    <div class="card">
-      <h2>The radio's codeplug</h2>
-      <div class="kv">
-        <div>Radio</div><div id="c-radio">–</div>
-        <div>Last checked</div><div id="c-checked">–</div>
-        <div>Backups</div><div id="c-count">–</div>
-      </div>
-      <div class="btns"><button id="c-backup">Back up now</button><a class="btn primary" id="c-editor" href="/editor/codeplug/" target="_blank" rel="noopener">Codeplug Editor</a></div>
-      <div class="btns" id="c-cablebox" hidden><button class="danger" id="c-cable">Give the cable back</button></div>
-      <p class="note" id="c-note">The Pi backs the codeplug up by itself whenever the radio comes onto the cable, and checks it every 10 minutes. A backup the same as the last one isn't kept twice; the newest 30 are kept.</p>
-      <p class="note">The editor has the programming cable while it reads or writes: weather, the GPS copy and packet pause, and carry on a minute and a half after its last read or write.</p>
-    </div>
-    <div class="card">
-      <h2>Backups</h2>
-      <div class="list" id="c-list"></div>
-      <div class="card" id="c-sel" hidden style="background:#151b20;margin:10px 0 0">
-        <b id="c-seltitle"></b><p class="note" id="c-selnote" style="margin-top:4px"></p>
-        <div class="btns"><a class="btn" id="c-seldl">Download</a><button id="c-selrestore">Write it to the radio</button><button class="danger" id="c-seldel">Delete</button></div>
-      </div>
-      <p class="note" id="c-none" hidden>No backups yet: plug in the radio with the programming cable.</p>
-      <p class="note">A downloaded backup opens in the Codeplug Editor (Open file) and in RadioFoundry's tools.</p>
-    </div>
+    <p class="note" id="c-none" hidden>No backups yet: plug in the radio with the programming cable.</p>
+    <p class="note">A downloaded backup opens in the Codeplug Editor (Open file) and in RadioFoundry's tools.</p>
   </div>
 </section>
 
-<section id="s-pi">
+<section id="s-call" data-tab="s-more" data-title="Callsign and pictures">
+  <div class="card">
+    <h2>On every picture you send</h2>
+    <label class="field"><span>Your callsign</span><input id="callsign" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC"></label>
+    <label class="field"><span>A line under it (optional)</span><input id="caption" type="text" maxlength="40" placeholder="From the summit"></label>
+    <div class="check"><span>Add the DROP's weather</span><input id="add_weather" type="checkbox"></div>
+    <div class="check"><span>Callsign as FSK ID after the picture</span><input id="fsk_id" type="checkbox"></div>
+  </div>
+  <div class="card">
+    <h2>Send pictures through</h2>
+    <div class="seg three" id="via">
+      <button data-v="auto"><span>Auto</span><small>what's plugged in</small></button>
+      <button data-v="radio"><span>The radio</span><small>programming cable</small></button>
+      <button data-v="card"><span>Sound card</span><small>APRS-K1 cable</small></button>
+    </div>
+    <p class="note" id="vianote"></p>
+  </div>
+</section>
+
+<section id="s-snd" data-tab="s-more" data-title="Sound card">
+  <div class="card">
+    <h2>Sending pictures through the sound card</h2>
+    <label class="field"><span>Audio level into the radio: <b id="levelv"></b></span><input id="level" type="range" min="5" max="100" step="5"></label>
+    <label class="field"><span>Seconds to hold PTT before it starts: <b id="countv"></b></span><input id="countdown" type="range" min="0" max="10" step="1"></label>
+    <button class="wide" id="tone">Send a test tone (5 s)</button>
+    <p class="note">Start at 40%. With a friend listening, raise it until the picture comes through clean, but not so far that it sounds harsh.</p>
+  </div>
+</section>
+
+<section id="s-mailset" data-tab="s-more" data-title="Mail">
+  <div class="card" id="ms-card">
+    <p class="note" style="margin-top:0">Mail goes over the radio to your home station, which sends and fetches it from your Gmail. Set the home station up on its own page, at home.</p>
+    <label class="field"><span>Your home station: your callsign with its SSID</span><input id="ms-home" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-10"></label>
+    <label class="field"><span>This station's SSID, sending mail</span><select id="ms-ssid"></select></label>
+    <label class="field"><span>Mail channel (MHz): the radio has to be on it for a check-in</span><input id="ms-mhz" type="text" inputmode="decimal" placeholder="144.650"></label>
+    <p class="note" id="ms-note"></p>
+  </div>
+</section>
+
+<section id="s-pi" data-tab="s-more" data-title="The Pi">
   <div class="card">
     <h2>The Pi</h2>
     <div class="kv">
@@ -549,14 +733,12 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 </main>
 
 <nav>
-  <button data-s="s-pics" class="on"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Send</button>
-  <button data-s="s-rx"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>Pictures</button>
-  <button data-s="s-gps"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>GPS</button>
-  <button data-s="s-wx"><svg viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0z"/></svg>Weather</button>
-  <button data-s="s-pkt"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>Packet<span class="badge" id="k-nav" hidden></span></button>
-  <button data-s="s-voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>Voice<span class="badge" id="v-nav" hidden></span></button>
-  <button data-s="s-radio"><svg viewBox="0 0 24 24"><rect x="6" y="8" width="12" height="14" rx="2"/><path d="M9 8V2M9 12h6M9 16h6"/></svg>Radio</button>
-  <button data-s="s-pi"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg>Pi</button>
+  <div class="brand"><b>Tramper Pi</b><span id="conn2">connecting…</span></div>
+  <button data-s="s-sum" class="on"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>Summary</button>
+  <button data-s="s-msg"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/></svg>Messages<span class="badge" id="n-msg" hidden></span></button>
+  <button data-s="s-pics"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/></svg>Pictures</button>
+  <button data-s="s-gps"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>GPS</button>
+  <button data-s="s-more"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></svg>More</button>
 </nav>
 
 <div id="tx">
@@ -612,16 +794,55 @@ function ago(sec) { sec = Math.max(0, Math.round(sec));
 function dur(sec) { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
   return h ? h + " h " + m + " min" : m + " min"; }
 
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
-  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
-  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.s));
-  if (b.dataset.s === "s-wx" && !$("log").hidden) loadLog();
-  if (b.dataset.s === "s-gps") loadGps(true).catch(e => toast(e.message));
-  if (b.dataset.s === "s-rx") loadReceived().catch(e => toast(e.message));
-  if (b.dataset.s === "s-pkt") pkPoll();
-  if (b.dataset.s === "s-radio") rLoad();
-  if (b.dataset.s === "s-voice") vLoad(true);
+// --- Pages: five tabs (the bottom bar on a phone, a sidebar on an iPad in landscape), and pages under them with a
+// back button. On a wide screen a page under Pictures or More shows beside its tab's list.
+const WIDE = matchMedia("(min-width: 1000px)"), wide = () => WIDE.matches;
+const SPLIT = new Set(["s-pics", "s-more"]);
+let cur = "s-sum", msgSeg = "aprs";
+const tabOf = id => ($(id) && $(id).dataset.tab) || id;
+const on = id => cur === id;
+const aprsOn = () => cur === "s-msg" && msgSeg === "aprs";
+const voiceOn = () => cur === "s-msg" && msgSeg === "voice";
+const mailOn = () => cur === "s-msg" && msgSeg === "mail";
+const R_PAGE = { "s-rep": "rep", "s-plan": "plan", "s-fw": "fw", "s-cp": "cp" };
+function go(id, quiet) {
+  const sec = $(id); if (!sec) return;
+  cur = id; const tab = tabOf(id), side = wide() && tab !== id && SPLIT.has(tab);
+  document.querySelectorAll("main > section").forEach(s => {
+    s.classList.toggle("on", s.id === id || (side && s.id === tab)); s.classList.toggle("side", side && s.id === tab); });
+  $("main").classList.toggle("split", side);
+  document.querySelectorAll("nav button[data-s]").forEach(b => b.classList.toggle("on", b.dataset.s === tab));
+  txt($("ttl"), sec.dataset.title || "");
+  const sub = tab !== id; hid($("back"), !sub); document.body.classList.toggle("sub", sub);
+  if (sub) txt($("backt"), $(tab).dataset.title);
+  try { history.replaceState(null, "", "#" + id.slice(2)); } catch (e) {}
+  if (!quiet) window.scrollTo(0, 0);
+  if (id === "s-wx" && !$("log").hidden) loadLog();
+  if (id === "s-gps") loadGps(true).catch(e => toast(e.message));
+  if (id === "s-pics" || (side && tab === "s-pics")) loadReceived().catch(e => toast(e.message));
+  if (id === "s-pkt") pkPoll();
+  if (id === "s-msg") mSeg(msgSeg);
+  if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
+  if (id === "s-sum") sumLoad();
+  if (id === "s-mailset" && window.mailSetLoad) mailSetLoad();
+}
+document.querySelectorAll("nav button[data-s]").forEach(b => b.onclick = () => go(b.dataset.s));
+$("back").onclick = () => go(tabOf(cur));
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-go]"); if (!a) return;
+  e.preventDefault(); go(a.dataset.go);
 });
+WIDE.addEventListener("change", () => go(cur, true));
+// Messages: APRS, mail and voice memos, one at a time
+function mSeg(m) {
+  msgSeg = m;
+  for (const b of $("m-seg").children) b.classList.toggle("on", b.dataset.m === m);
+  for (const k of ["aprs", "mail", "voice"]) hid($("m-" + k), k !== m);
+  if (m === "aprs") { pkRevs.aprs = undefined; pkPoll(); }
+  if (m === "voice") vLoad(true).catch(() => {});
+  if (m === "mail" && window.mailLoad) mailLoad(true);
+}
+for (const b of $("m-seg").children) b.onclick = () => mSeg(b.dataset.m);
 
 // --- Pictures ---
 async function loadPhotos(select) {
@@ -742,7 +963,7 @@ function fillSettings(s) {
     if (el.type === "checkbox") { if (el.checked !== s[k]) el.checked = s[k]; } else if (el.value !== String(s[k])) el.value = s[k]; }
   txt($("levelv"), s.level + "%"); txt($("countv"), s.countdown + " s");
   const radio = S && S.path === "radio", r = (S && S.bridge.sstv) || {};
-  txt($("sendnote"), !s.callsign ? "Put your callsign in below first." : radio ?
+  txt($("sendnote"), !s.callsign ? "Put your callsign in first: More > Callsign and pictures." : radio ?
     "The radio sends it itself, on the channel it's on. Keep Tools > SSTV open on it." : "Then hold the radio's PTT when the countdown says.");
   if ($("send").disabled !== !s.callsign) $("send").disabled = !s.callsign;
   for (const b of $("via").children) if (b.classList.contains("on") !== (b.dataset.v === s.send_via)) b.classList.toggle("on");
@@ -812,6 +1033,7 @@ async function loadReceived() {
 function showReceived(id) {
   rxSel = id; const p = rxList.find(x => x.id === id);
   $("rx-view").hidden = !p; if (!p) return;
+  if (cur !== "s-pics") go("s-pics", true);
   $("rx-vt").textContent = (p.sent ? "Sent: " : "Heard: ") + p.mode + ", " + new Date(p.time * 1000).toLocaleString() +
     (p.complete ? "" : p.sent ? " (stopped partway)" : " (part: the signal went)");
   $("rx-vimg").src = "/received/" + p.id + ".png"; $("rx-full").href = "/received/" + p.id + ".png";
@@ -819,19 +1041,21 @@ function showReceived(id) {
 }
 $("rx-use").onclick = async () => {
   try { const j = await api("/api/received/" + rxSel + "/use", { body: {} });
-    document.querySelector('nav button[data-s="s-pics"]').click(); await loadPhotos(j.id); toast("Added to your photos: pick a mode and send"); }
+    go("s-send"); await loadPhotos(j.id); toast("Added to your photos: pick a mode and send"); }
   catch (e) { toast(e.message); } };
 $("rx-del").onclick = async () => { if (!confirm("Delete this picture from the Pi?")) return;
   await api("/api/received/" + rxSel, { method: "DELETE" }); rxSel = null; loadReceived(); };
-for (const a of ["start", "stop"]) $("rx-" + a).onclick = async () => {
-  try { await api("/api/rx/" + a, { body: {} }); poll(); } catch (e) { toast(e.message); } };
+$("rx-on").onchange = async () => {
+  try { await api("/api/rx/" + ($("rx-on").checked ? "start" : "stop"), { body: {} }); poll(); }
+  catch (e) { toast(e.message); $("rx-on").checked = !$("rx-on").checked; } };
 function drawRx(r) {
   const live = r.state === "receiving", radio = r.via === "radio";
   // What the picture is: going out (the radio's own, forwarded as it sends) or coming in
   const tx = radio && live && r.radio_tx === "sending";
-  const head = live ? (tx ? "Sending " : "Receiving ") + r.mode :
-    r.state === "listening" ? (radio ? "Listening through the radio" : "Listening") :
-    r.state === "no sound card" ? "No sound card" : r.state === "off" ? "Not listening" : (r.state || "–");
+  const head = live ? (tx ? "Sending " : "Receiving ") + r.mode : "Listen for pictures";
+  txt($("rx-sub"), r.state === "listening" ? (radio ? "On: the radio's SSTV screen, through the cable" :
+      "On: the radio's speaker, on the APRS-K1 cable (volume about halfway)") :
+    r.state === "no sound card" ? "No sound card" : r.state === "off" ? "Off" : live ? "" : (r.state || ""));
   const key = (live ? (tx ? "TX|" : "RX|") : "|") + head;
   if ($("rx-h").dataset.k !== key) {
     $("rx-h").dataset.k = key; $("rx-h").innerHTML = "";
@@ -843,11 +1067,10 @@ function drawRx(r) {
   if (live) { $("rx-img").src = "/live.jpg?v=" + (++liveV); $("rx-bar").firstChild.style.width = (100 * r.lines / r.total) + "%"; }
   $("rx-note").textContent = live ? r.lines + " of " + r.total + " lines, about " +
       Math.max(0, Math.round(r.seconds - (Date.now() / 1000 - r.started))) + " s to go" + (radio ? " (through the programming cable)" : "") :
-    r.state === "listening" ? (radio ? "The radio's SSTV screen is open: what it hears (and sends) comes here in colour through the programming cable." :
-      "The radio's speaker through the APRS-K1 cable: Robot, Martin, Scottie and PD pictures come out here in colour. Set the radio's volume about halfway.") :
     r.state === "no sound card" ? "Plug in the USB sound card, or the programming cable with Tools > SSTV open on the radio." :
-    r.state === "off" ? "Tap Listen to hear pictures again." : "";
-  $("rx-start").disabled = r.service === "active"; $("rx-stop").disabled = r.service !== "active";
+    "";
+  hid($("rx-note"), !$("rx-note").textContent);
+  if (document.activeElement !== $("rx-on")) $("rx-on").checked = r.service === "active";
   if (r.last !== rxLast) { const first = rxLast === undefined; rxLast = r.last; loadReceived().then(() => {
     if (!first && r.last) toast("Picture received: " + (rxList[0] ? rxList[0].mode : "")); }); }
 }
@@ -971,9 +1194,9 @@ function drawProfile(P) {
 }
 
 // --- Packet ---
-let PK = null, pkTab = "msgs", pkTerm = 0, pkMon = null, pkRevs = {}, pkConv = null, pkNew = false, pkT = null;
+let PK = null, pkTab = "term", pkTerm = 0, pkMon = null, pkRevs = {}, pkConv = null, pkNew = false, pkT = null;
 let pkMailSel = null, pkUnreadSeen = null;
-const pkOn = () => $("s-pkt").classList.contains("on");
+const pkOn = () => cur === "s-pkt" || aprsOn();
 const mhz = hz => (hz / 1e6).toFixed(hz % 1000 ? 4 : 3) + " MHz";
 const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const hm = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -983,20 +1206,21 @@ async function pkPoll() {
   clearTimeout(pkT);
   if (!pkOn()) return;
   try {
-    const j = await api("/api/packet?term=" + pkTerm + (pkTab === "heard" ? "&mon=" + (pkMon || 0) : ""));
+    const tab = cur === "s-pkt" ? pkTab : null;
+    const j = await api("/api/packet?term=" + pkTerm + (tab === "heard" ? "&mon=" + (pkMon || 0) : ""));
     PK = j; drawPk(j); addTerm(j.term); if (j.mon) addMon(j.mon);
     const r = j.revs || {};
     if (r.term !== pkRevs.term) { if (pkRevs.term !== undefined) { $("k-log").textContent = ""; pkTerm = 0; } pkRevs.term = r.term; }
-    if (pkTab === "msgs" && r.aprs !== pkRevs.aprs) { pkRevs.aprs = r.aprs; await loadConvs(); }
-    if (pkTab === "mail" && r.mail !== pkRevs.mail) { pkRevs.mail = r.mail; await loadMail(); }
-    if (pkTab === "heard" && r.heard !== pkRevs.heard) { pkRevs.heard = r.heard; await loadHeard(); }
+    if (aprsOn() && r.aprs !== pkRevs.aprs) { pkRevs.aprs = r.aprs; await loadConvs(); }
+    if (tab === "mail" && r.mail !== pkRevs.mail) { pkRevs.mail = r.mail; await loadMail(); }
+    if (tab === "heard" && r.heard !== pkRevs.heard) { pkRevs.heard = r.heard; await loadHeard(); }
   } catch (e) {}
-  pkT = setTimeout(pkPoll, pkTab === "term" || pkTab === "heard" ? 800 : 1500);
+  pkT = setTimeout(pkPoll, cur === "s-pkt" && (pkTab === "term" || pkTab === "heard") ? 800 : 1500);
 }
 function drawPk(j) {
   const st = j.status, s = j.settings;
   let state, note = "", warn = false;
-  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it on the Weather tab: it runs the programming cable."; warn = true; }
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
   else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tramper Nav Basic on it)."; }
   else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no packet radio: update Tramper Nav Basic."; warn = true; }
   else if (!s.on && !st.on) { state = "Off"; note = "APRS messages work with packet off. Turn it on for the terminal, the mailbox, the chat and the stations heard."; }
@@ -1013,7 +1237,7 @@ function drawPk(j) {
   txt($("k-state"), state); cls($("k-state"), "big " + (st && st.on ? "good" : warn ? "warn" : ""));
   txt($("k-note"), note);
   txt($("k-onoff"), s.on ? "Turn off" : "Turn on"); cls($("k-onoff"), s.on ? "" : "primary");
-  hid($("k-bm"), !j.unread.aprs); txt($("k-bm"), j.unread.aprs);
+  hid($("m-b-aprs"), !j.unread.aprs); txt($("m-b-aprs"), j.unread.aprs);
   hid($("k-bx"), !j.unread.mail); txt($("k-bx"), j.unread.mail);
   const t = (st && st.term) || { state: "disconnected" }, linked = t.state === "connected";
   txt($("k-th"), linked ? "Connected to " + t.peer + (t.via ? " via " + t.via : "") :
@@ -1063,7 +1287,7 @@ function addMon(rows) {
 for (const b of $("k-tabs").children) b.onclick = () => {
   pkTab = b.dataset.k;
   for (const x of $("k-tabs").children) x.classList.toggle("on", x === b);
-  for (const k of ["msgs", "term", "mail", "heard", "set"]) $("k-" + k).hidden = k !== pkTab;
+  for (const k of ["term", "mail", "heard", "set"]) $("k-" + k).hidden = k !== pkTab;
   pkRevs = { term: pkRevs.term };
   if (pkTab === "term") { const box = $("k-log"); box.scrollTop = box.scrollHeight; }
   pkPoll();
@@ -1083,7 +1307,7 @@ async function loadConvs() {
   if (pkConv) await loadThread();
 }
 async function openConv(station) {
-  pkConv = station; pkNew = false; $("k-convs").hidden = true; $("k-thread").hidden = false; $("k-tofield").hidden = true;
+  pkConv = station; pkNew = false; $("k-convs").hidden = true; $("k-thread").hidden = false; $("k-tofield").hidden = true; hid($("k-pick"), true);
   $("k-tt").textContent = station; $("k-delconv").hidden = false; await loadThread();
 }
 async function loadThread() {
@@ -1112,8 +1336,10 @@ $("k-send").onclick = async () => {
   catch (e) { toast(e.message); } };
 $("k-text").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("k-send").click(); } };
 $("k-new").onclick = () => { pkConv = null; pkNew = true; $("k-convs").hidden = true; $("k-thread").hidden = false; $("k-tofield").hidden = false;
+  hid($("k-pick"), true);
   $("k-tt").textContent = "New message"; $("k-bubs").textContent = ""; $("k-delconv").hidden = true; $("k-to").value = ""; countPk(); $("k-to").focus(); };
-$("k-back").onclick = () => { pkConv = null; pkNew = false; $("k-thread").hidden = true; $("k-convs").hidden = false; loadConvs().catch(() => {}); };
+$("k-back").onclick = () => { pkConv = null; pkNew = false; $("k-thread").hidden = true; $("k-convs").hidden = false; hid($("k-pick"), false);
+  loadConvs().catch(() => {}); };
 $("k-delconv").onclick = async () => { if (!pkConv || !confirm("Delete the conversation with " + pkConv + "? It goes from the radio's list too.")) return;
   try { await api("/api/packet/aprs/" + encodeURIComponent(pkConv), { method: "DELETE" }); $("k-back").click(); } catch (e) { toast(e.message); } };
 // Terminal
@@ -1170,23 +1396,22 @@ for (const k of pkFields) $("k-s-" + k).addEventListener("change", async () => {
   try { const j = await api("/api/packet/settings", { body: { [k]: el.type === "checkbox" ? el.checked : el.value } });
     if (PK) PK.settings = j.settings; el.blur(); fillPkSettings(j.settings); }
   catch (e) { toast(e.message); el.blur(); if (PK) fillPkSettings(PK.settings); } });
-function drawPkBadge(n) {
-  const b = $("k-nav"); hid(b, !n); txt(b, n);
-  if (pkUnreadSeen !== null && n > pkUnreadSeen && !pkOn()) toast("A new message: see the Packet tab");
+// The Messages tab's badge: APRS messages, emails and voice memos not read yet; the packet mailbox's on its own row
+function drawPkBadge(u) {
+  const n = (u.aprs || 0) + (u.email || 0) + (u.memos || 0);
+  const b = $("n-msg"); hid(b, !n); txt(b, n);
+  hid($("m-b-aprs"), !u.aprs); txt($("m-b-aprs"), u.aprs || 0);
+  hid($("m-b-mail"), !u.email); txt($("m-b-mail"), u.email || 0);
+  hid($("mo-pktb"), !u.mailbox); txt($("mo-pktb"), u.mailbox || 0);
+  if (pkUnreadSeen !== null && n > pkUnreadSeen && cur !== "s-msg" && cur !== "s-sum") toast("Something new: see Messages");
   pkUnreadSeen = n;
 }
 
 // --- Radio: NZART's repeater maps and band plan, the firmware, the codeplug ---
 let rSub = "rep", NZ = null, NZkey = "", RF = null, RC = null, rBuild = null, rBackup = null, rJobSeen = null, rJobDone = null,
   rLoadedAt = 0;
-const rOn = () => $("s-radio").classList.contains("on");
+const rOn = () => !!R_PAGE[cur];
 const nzUrl = name => "/nzart/" + encodeURIComponent(name);
-document.querySelectorAll("#r-tabs button").forEach(b => b.onclick = () => {
-  rSub = b.dataset.r;
-  document.querySelectorAll("#r-tabs button").forEach(x => x.classList.toggle("on", x === b));
-  for (const k of ["rep", "plan", "fw", "cp"]) hid($("r-" + k), k !== rSub);
-  rLoad();
-});
 // --- Voice memos ---
 const V = { rev: -1, sel: null, how: "packet", mode: "1300", recs: [], memos: [], last: 0, playing: null };
 const V_STATE = { queued: "waiting", sending: "sending", "sending again": "sending again", "waiting for an answer":
@@ -1208,7 +1433,7 @@ async function vLoad(force) {
     !j.codec ? "The Pi needs codec2 for memos as data: run the install again." : "";
   txt($("v-tools"), tools); hid($("v-tools"), !tools);
   const rv = j.radio_voice;
-  const fmNote = !rv ? "" : rv.supported === false ? "The radio's firmware can't play memos yet: update Tramper Nav Basic (Radio tab)." :
+  const fmNote = !rv ? "" : rv.supported === false ? "The radio's firmware can't play memos yet: update Tramper Nav Basic (More > Firmware)." :
     rv.note ? rv.note + "." : "";
   txt($("v-fmnote"), fmNote); hid($("v-fmnote"), !fmNote);
   const fmOk = rv && rv.supported && !rv.note ? "Ready on " + rv.channel_mhz.toFixed(4) + " MHz" +
@@ -1285,7 +1510,7 @@ $("v-go").onclick = async () => {
 $("v-del").onclick = () => V.sel && confirm("Delete this recording from the Pi?") &&
   api("/api/memos/rec/" + V.sel, { method: "DELETE" }).then(() => { V.sel = null; vLoad(true); }).catch(e => toast(e.message));
 $("v-stop").onclick = () => api("/api/memos/fm/stop", { body: {} }).then(() => toast("Stopping")).catch(e => toast(e.message));
-function drawVoiceBadge(n) { const b = $("v-nav"); hid(b, !n); txt(b, n); }
+function drawVoiceBadge(n) { const b = $("m-b-voice"); hid(b, !n); txt(b, n); }
 
 async function rLoad() {
   rLoadedAt = Date.now();
@@ -1497,6 +1722,67 @@ function drawPi(p) {
 $("reboot").onclick = () => confirm("Restart the Pi? This page comes back in about a minute.") && api("/api/system/reboot", { body: {} }).then(() => toast("Restarting…"));
 $("poweroff").onclick = () => confirm("Shut the Pi down? Wait for its green light to stop before pulling the power.") && api("/api/system/poweroff", { body: {} }).then(() => toast("Shutting down…"));
 
+// --- Summary: the radio, the GPS, the weather and packet at a glance, and what's new ---
+let sumT = 0;
+function drawSum(j) {
+  const L = j.bridge.gps || {}, st = L.state || "off", up = ["connected", "copying", "up to date"].includes(st);
+  txt($("u-radio"), up ? "On the cable" : ({ "no cable": "No cable", looking: "Cable in: asking…", "no answer": "Not answering",
+    off: "Bridge stopped" })[st] || st);
+  cls($("u-radio"), "val" + (up ? " good" : st === "no answer" || st === "off" ? " warn" : ""));
+  const info = L.info, f = info && info.fix;
+  txt($("u-gps"), f ? ((info.flags || []).includes("fix") ? "Fix" : "Last fix") + (L.copied ? " · copied " + clock(L.copied) : "") :
+    L.copied ? "Copied " + clock(L.copied) : "–");
+  const r = j.bridge.reading;
+  txt($("u-wx"), r ? [fmt(r.temp_c, 1, " °C"), fmt(r.rh, 0, " %"), fmt(r.press_hpa, 0, " hPa")].join(" · ") : "No reading");
+  txt($("u-pkt"), j.packet_on ? "On" : "Off");
+  if (document.activeElement !== $("u-pkton") && $("u-pkton").checked !== !!j.packet_on) $("u-pkton").checked = !!j.packet_on;
+  const m = j.mail, field = !!(m && m.role === "field" && m.ready);
+  hid($("u-mail"), !field);
+  if (field && window.mailLast) txt($("u-mailnote"), mailLast(m));
+}
+$("u-pkton").onchange = async () => {
+  try { await api("/api/packet/settings", { body: { on: $("u-pkton").checked } }); poll(); }
+  catch (e) { toast(e.message); $("u-pkton").checked = !$("u-pkton").checked; } };
+async function sumLoad() {
+  sumT = Date.now();
+  try { drawNews((await api("/api/summary")).items); } catch (e) {}
+}
+const NEWS_ICON = { email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/>',
+  aprs: '<path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/>',
+  memo: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/>',
+  mailbox: '<path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/>' };
+function drawNews(items) {
+  const key = JSON.stringify(items); if (key === drawNews.k) return; drawNews.k = key;
+  const box = $("u-new"); box.textContent = "";
+  for (const it of items) {
+    const a = document.createElement("a"); a.href = "#";
+    a.innerHTML = '<span class="ico"><svg viewBox="0 0 24 24"></svg></span><span class="grow"><span class="hd"><b></b>' +
+      '<span class="t"></span></span><small></small></span>';
+    a.querySelector("svg").innerHTML = NEWS_ICON[it.kind] || NEWS_ICON.aprs;
+    a.querySelector("b").textContent = it.who; a.querySelector(".t").textContent = when(it.t);
+    a.querySelector("small").textContent = it.text;
+    a.onclick = e => { e.preventDefault(); openNews(it); };
+    box.appendChild(a);
+  }
+  hid($("u-newcard"), !items.length); hid($("u-nonew"), items.length > 0);
+}
+function openNews(it) {
+  if (it.kind === "aprs") { go("s-msg"); mSeg("aprs"); openConv(it.ref).catch(() => {}); }
+  else if (it.kind === "memo") { go("s-msg"); mSeg("voice"); }
+  else if (it.kind === "email") { go("s-msg"); mSeg("mail"); if (window.mailOpen) mailOpen(it.ref); }
+  else if (it.kind === "mailbox") { go("s-pkt"); $("k-tabs").querySelector('[data-k="mail"]').click(); }
+}
+// More: a word on each row about how it stands
+function drawMore(j) {
+  txt($("mo-pkt"), j.packet_on ? "On" : "Off");
+  txt($("mo-wx"), j.bridge.service !== "active" ? "Stopped" : j.bridge.state === "connected" ? "Running" : "Running, no DROP");
+  txt($("mo-call"), j.settings.callsign || "not set");
+  txt($("mo-snd"), j.settings.level + " %");
+  txt($("mo-pi"), j.pi.cpu_c ? j.pi.cpu_c.toFixed(0) + " °C" : "");
+  const m = j.mail; hid($("mo-mailrow"), !m); hid($("m-mailbtn"), !m);
+  if (m) txt($("mo-mail"), m.role === "home" ? "Home station" : m.home_call || "not set up");
+}
+
 // --- Status ---
 let pollT = null;
 async function poll() {
@@ -1504,22 +1790,27 @@ async function poll() {
   try {
     const j = await api("/api/status");
     const first = !S; S = j; lastOk = Date.now();
-    txt($("conn"), "connected"); cls($("conn"), "good");
+    for (const c of ["conn", "conn2"]) { txt($(c), "connected"); cls($(c), "good"); }
     if (first) { mode = j.settings.mode; drawModes(); fillSettings(j.settings); loadPatterns().then(() => loadPhotos()); }
     else fillSettings(j.settings);
-    drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(j.packet_unread || 0); drawRadioJob(j.radio);
-    drawVoiceBadge(j.memos_unread || 0);
-    if ($("s-voice").classList.contains("on") && Date.now() - V.last > 2000) vLoad().catch(() => {});
+    const u = j.unread || { aprs: 0, email: 0, memos: j.memos_unread || 0, mailbox: 0 };
+    drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(u); drawRadioJob(j.radio);
+    drawVoiceBadge(u.memos || 0); drawSum(j); drawMore(j);
+    if (window.mailStatus) mailStatus(j.mail);
+    if (voiceOn() && Date.now() - V.last > 2000) vLoad().catch(() => {});
     if (rOn() && rSub !== "rep" && rSub !== "plan" && Date.now() - rLoadedAt > 5000) rLoad();
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
-    if ($("s-gps").classList.contains("on")) loadGps();
+    if (cur === "s-gps") loadGps();
+    if (cur === "s-sum" && Date.now() - sumT > 4000) sumLoad();
   } catch (e) {
-    if (Date.now() - lastOk > 4000) { txt($("conn"), "not connected"); cls($("conn"), "bad"); }
+    if (Date.now() - lastOk > 4000) for (const c of ["conn", "conn2"]) { txt($(c), "not connected"); cls($(c), "bad"); }
   }
   const tx = S && ["preparing", "countdown", "sending"].includes(S.sender.state), rx = S && S.rx.state === "receiving";
   pollT = setTimeout(poll, tx ? 400 : rx ? 1000 : 1500);
 }
 api("/api/clock", { body: { time: Date.now() / 1000 } }).catch(() => {});
+// Back where it was after a reload (the page's address keeps its place: #msg, #gps, #pkt, ...)
+{ const h = location.hash.slice(1); go(h && /^[a-z]+$/.test(h) && $("s-" + h) ? "s-" + h : "s-sum", true); }
 poll();
 // Opened by the captive portal (the phone joined the hotspot): say how to finish and where it lives in Safari
 if (new URLSearchParams(location.search).get("portal")) $("portal").hidden = false;

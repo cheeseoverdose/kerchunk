@@ -45,7 +45,7 @@ The radio needs Tramper Nav Basic: the `tramper-nav` branch's build has the
 weather, the GPS copy, SSTV, packet radio and voice memos on FM through the
 programming cable.
 Each build is a release on GitHub, and the Pi fetches the newest by itself
-(the Radio tab installs it).
+(More > Firmware on the Pi's page installs it).
 
 ---
 

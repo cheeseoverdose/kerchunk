@@ -3,22 +3,19 @@
 #
 # Join the Pi's Wi-Fi and the panel pops up by itself (a captive portal: install.sh points the phone's "is there
 # internet?" check at the Pi). In Safari it is at http://tramper.local (or http://10.42.0.1); Share > Add to Home
-# Screen gives it an icon.
-#   Send      take or pick a photo or a test pattern, see it as an SSTV picture with your callsign, send it into
-#             the radio; the callsign, caption, audio level, FSK ID and a test tone
+# Screen gives it an icon. Five tabs (a sidebar on an iPad in landscape or a laptop: the screen's width decides):
+#   Summary   the radio, the GPS, the weather and packet at a glance, and what's new
+#   Messages  APRS text messages (the bridge's packet radio: radio_packet.py, packet.py, packet_store.py), voice memos
+#             as packet data or on FM (voice_memo.py, radio_voice.py), and mail through the home station
 #   Pictures  every SSTV picture sent (SENT) and heard on the radio (HEARD, sstv_rx.py), in colour, live while one
-#             comes in
+#             comes in; Send a picture: a photo or a test pattern as an SSTV picture with your callsign
 #   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
 #             (radio_link.py, gps_store.py): each day's walk, GPX files to download
-#   Weather   the Kestrel bridge: what the DROP reads, what goes to the radio, start and stop it
-#   Packet    packet radio through the radio on the programming cable (the bridge runs it: radio_packet.py, packet.py,
-#             packet_store.py): APRS text messages, a terminal for BBSs, nodes and other stations, your own mailbox
-#             others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS TNC
-#   Radio     NZART's repeater maps and its 2 m / 70 cm band plan, kept on the Pi for the field; the radio's firmware
-#             (Tramper Nav Basic's builds, fetched from GitHub by themselves, installed over the programming cable) and
-#             its codeplug (backed up by itself, restored, edited in RadioFoundry's Codeplug Editor on the phone):
-#             radio_panel.py
-#   Pi        clock (set from the phone or the radio's GPS), temperature, storage, restart, shut down
+#   More      NZART's repeater maps and band plan; packet radio (a terminal for BBSs, nodes and other stations, your
+#             own mailbox others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS
+#             TNC); the Kestrel bridge (what the DROP reads, start and stop it); the radio's firmware and codeplug
+#             (radio_panel.py); the callsign and picture settings, the sound card, mail; the Pi's clock, temperature,
+#             storage, restart and shut down
 #
 # SSTV goes two ways. With the programming cable in and Tools > SSTV open on the radio (Tramper Nav Basic), the
 # radio sends the picture itself (the cable's owner, kestrel_serial_bridge.py, hands it over: radio_link.py) and
@@ -96,6 +93,9 @@ MODES = {
     "scottie1": (Scottie1, "Scottie 1"),
     "pd120": (PD120, "PD 120"),
 }
+# The modes a picture is sent in: each under 2 minutes on the air with its FSK ID (PD 120 takes 2 min 7 s, so it is
+# only heard, never sent). Shortest first.
+SEND_MODES = ("robot36", "scottie1", "martin1")
 DEFAULTS = {
     "callsign": "",
     "caption": "",
@@ -123,6 +123,8 @@ def load_settings():
             s.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
     except (OSError, ValueError):
         pass
+    if s["mode"] not in SEND_MODES:
+        s["mode"] = DEFAULTS["mode"]
     return s
 
 
@@ -140,7 +142,7 @@ def save_settings(new):
     if "fsk_id" in new:
         s["fsk_id"] = bool(new["fsk_id"])
     if "mode" in new:
-        if new["mode"] not in MODES:
+        if new["mode"] not in SEND_MODES:
             raise ValueError("Unknown mode")
         s["mode"] = new["mode"]
     if "level" in new:
@@ -639,6 +641,50 @@ def pkt_unread():
         return db.aprs_unread() + db.mail_unread(db.get("mycall"))
 
 
+def unread():
+    """What hasn't been read yet, for the badges: the Messages tab's (APRS, emails, voice memos) and the packet
+    mailbox's (More > Packet radio)"""
+    with pkt_lock:
+        db = pkt()
+        out = {"aprs": db.aprs_unread(), "mailbox": db.mail_unread(db.get("mycall")), "memos": db.memo_unread(),
+               "packet_on": bool(db.settings().get("on"))}
+    out["email"] = mail_unread()
+    return out
+
+
+def mail_unread():
+    return 0
+
+
+def summary_items(limit=5):
+    """The newest things not read yet, for the Summary: APRS conversations, voice memos heard, the packet mailbox's
+    messages for us"""
+    items = []
+    with pkt_lock:
+        db = pkt()
+        for c in db.aprs_conversations():
+            if c["unread"]:
+                items.append({"kind": "aprs", "who": c["station"], "t": c["last_t"], "ref": c["station"],
+                              "text": "APRS · " + c["last_text"]})
+        for m in db.memo_list(50):
+            if m["dir"] == "in" and not m["read"] and m["file"]:
+                items.append({"kind": "memo", "who": m["peer"] or "?", "t": m["t"], "ref": m["id"],
+                              "text": "Voice memo · %.0f s" % ((m["ms"] or 0) / 1000)})
+        me = (db.get("mycall") or "").split("-")[0]
+        if me:
+            for m in db.list_mail():
+                if not m.get("read") and m["to"].split("-")[0] == me:
+                    items.append({"kind": "mailbox", "who": m["from"], "t": m["t"], "ref": m["id"],
+                                  "text": "Packet mailbox · " + m["subject"]})
+    items += mail_summary_items()
+    items.sort(key=lambda x: x["t"] or 0, reverse=True)
+    return items[:limit]
+
+
+def mail_summary_items():
+    return []
+
+
 # --- Voice memos (voice_memo.py): recordings from the phone, sent as packet data (the bridge's packet radio) or on FM
 # (the radio plays it: radio_link.py takes it from VOICE_SPOOL); the memos heard (the bridge keeps them) ----------
 
@@ -834,9 +880,21 @@ def icon():
 @app.route("/api/status")
 def api_status():
     s = load_settings()
+    u = unread()
+    packet_on = u.pop("packet_on")
     return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
-                   path=send_path(s), modes=[{"id": k, "name": v[1]} for k, v in MODES.items()],
-                   packet_unread=pkt_unread(), memos_unread=memo_unread(), radio=radio_panel.status())
+                   path=send_path(s), modes=[{"id": k, "name": MODES[k][1]} for k in SEND_MODES],
+                   packet_unread=u["aprs"] + u["mailbox"], memos_unread=u["memos"], unread=u, packet_on=packet_on,
+                   radio=radio_panel.status(), **mail_status_kw())
+
+
+def mail_status_kw():
+    return {}
+
+
+@app.route("/api/summary")
+def api_summary():
+    return jsonify(items=summary_items())
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -906,7 +964,7 @@ def api_send():
         raise ValueError("Set your callsign first (Settings)")
     mode = j.get("mode", s["mode"])
     pid = j.get("photo")
-    if mode not in MODES or not (is_pattern(pid) or os.path.exists(photo_path(pid))):
+    if mode not in SEND_MODES or not (is_pattern(pid) or os.path.exists(photo_path(pid))):
         raise ValueError("Pick a picture and a mode")
     sender.start("picture", pid, mode)
     return ok()

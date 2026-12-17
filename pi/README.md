@@ -28,6 +28,18 @@ it directly (no router) and runs everything from Safari:
   edited on your phone in RadioFoundry's Codeplug Editor.
 - **Pi:** clock, temperature, storage, restart and shut down.
 
+The page has five tabs: **Summary** (the radio, the GPS, the weather and packet
+at a glance, and what's new), **Messages** (APRS, voice memos, and mail once it
+is set up), **Pictures** (sent and heard, and **Send a picture**), **GPS** and
+**More** (repeater maps, band plans, packet radio, the weather station,
+firmware, codeplug backups, your settings and the Pi). A page under More or
+Pictures has a back button at the top.
+
+On an iPad in landscape, or a laptop, the same page turns into a sidebar with
+the tabs, and a list beside what it opens: conversations beside the one you
+read, More's list beside its page. The screen's width decides (1,000 points
+and wider), so there is nothing to set and turning the iPad switches it.
+
 ```
 DROP ))) USB Bluetooth adapter --+
 iPhone ))) USB Wi-Fi adapter ----+-- Pi 2 --- USB programming cable ---> radio's K1 jack: weather, GPS copy
@@ -110,7 +122,7 @@ then `sudo sh pi/install.sh`), or run the two GitHub lines again.
    Share > **Add to Home Screen** there gives it an icon that opens full screen.
    The pop-up window can't download files and may not let you pick photos:
    use Safari for those.
-4. Send tab: your callsign, under "On every picture you send".
+4. More > **Callsign and pictures**: your callsign.
 
 At home with Ethernet plugged in, the phone gets the internet through the Pi
 too, and the panel is also at tramper.local on your home Wi-Fi.
@@ -122,11 +134,11 @@ the two GitHub lines, with the Ethernet cable in), then on the phone tap the
 ## Sending a picture
 
 **Through the programming cable (the easy way):** on the radio, pick the FM
-channel to send on and open **Tools > SSTV**. On the Send tab, pick a photo or
+channel to send on and open **Tools > SSTV**. In Pictures > **Send a picture**, pick a photo or
 a test pattern and a mode, then **Send picture**. The radio keys and sends it
 by itself (no PTT to hold), and its screen shows **TX** and the picture going
 out. If someone is talking on the channel it waits for it to clear. **Send
-through** (on the Send tab) is **Auto** by default: the radio when its SSTV
+through** (More > Callsign and pictures) is **Auto** by default: the radio when its SSTV
 screen is open with the programming cable in, the sound card otherwise. The
 level is the radio's APRS level. The radio's own test patterns (press **#** on
 its SSTV screen) work without the Pi at all.
@@ -134,21 +146,23 @@ its SSTV screen) work without the Pi at all.
 **Through the sound card and the APRS-K1 cable:**
 
 1. Radio: the FM channel to send on, the APRS-K1 cable in the K1 jack.
-2. Send tab: **Add a photo**, pick the mode (Robot 36 is quickest), check
+2. Pictures > **Send a picture**: **Add a photo**, pick the mode (Robot 36 is quickest), check
    the preview.
 3. **Send picture**. When the countdown says **HOLD PTT**, press and hold the
    radio's PTT until it reaches 0. The DM-32UV's VOX can't be relied on, so PTT
    is by hand.
-4. First time: set the audio level with a friend listening (Send a test tone,
-   holding PTT). Start at 40%.
+4. First time: set the audio level with a friend listening (More > Sound card,
+   Send a test tone, holding PTT). Start at 40%.
 
-**Test patterns** (under your photos on the Send tab): colour bars, gray
+**Test patterns** (under your photos in Send a picture): colour bars, gray
 steps, a grid and a test card, each with your callsign, drawn at the size of
 whichever mode you pick. The grid shows a slanted or squashed picture at a
 glance; the bars and steps show the colours and the audio level.
 
 Every picture you send is kept on the Pictures tab, marked **SENT**, beside
-the ones heard.
+the ones heard. Pictures go out in Robot 36 (36 s), Scottie 1 (1 min 50 s) or
+Martin 1 (1 min 54 s): all under 2 minutes on the air. PD 120 (2 min 7 s) is
+heard, not sent.
 
 Keep the radio's transmit timeout longer than the picture: Robot 36 takes 39 s
 with its lead-in, Martin 1 nearly 2 minutes.
@@ -162,8 +176,9 @@ radio shows it in gray. Pictures the radio sends from its own menu come too,
 marked **SENT**. The Pictures tab marks a picture going out **TX** and one
 coming in **RX**.
 
-**Through the APRS-K1 cable:** the Pi listens all the time: set the
-radio's volume about halfway and leave it on the channel. A picture shows up
+**Through the APRS-K1 cable:** the Pi listens while **Listen for pictures** is
+on (Pictures tab): set the radio's volume about halfway and leave it on the
+channel. A picture shows up
 on the Pictures tab as it comes in, line by line, marked **HEARD**, and stays
 on the Pi (the newest 200). Tap one to see it full size, then touch and hold it to save it
 to Photos. **Send it on** puts it with your photos, your callsign at the
@@ -184,37 +199,38 @@ on it changes, and it carries on recording.
 
 The Pi keeps everything it has copied, also after the radio deletes its track
 or writes over its oldest points, so copy before you clear the radio. The
-waypoints the radio no longer has stay on the Pi too. **Download this day** or
-**Download everything** gives a GPX file: Safari puts it in Files, and Gaia GPS,
+waypoints the radio no longer has stay on the Pi too. **Save this day as GPX** or
+**Save every day as GPX** gives a GPX file: Safari puts it in Files, and Gaia GPS,
 OsmAnd or Topo GPS open it.
 
 ## Packet radio
 
-The **Packet** tab, with the programming cable in. The radio is the Pi's
+More > **Packet radio**, with the programming cable in (APRS messages are
+under Messages). The radio is the Pi's
 1200 baud modem on the FM channel it is on, and the Pi does the rest. Leave
 Tools > APRS > **KISS on USB off** on the radio.
 
-**Messages** are APRS text messages, through the radio's own APRS: its
+**Messages > APRS** are APRS text messages, through the radio's own APRS: its
 callsign and APRS frequency (Tools > APRS), so they work with packet off too.
 Tap **New message**, give the callsign with its SSID (ZL2XYZ-9), and send.
 Each of yours says how it went: *sending* while the radio tries, *delivered*
 when the other station's radio says so, *not delivered* when no answer came
 (**Send again** queues it again), or *sent* with **Ask for delivery** off.
 **Add my GPS position** puts where you are at the end (then 47 characters, not
-67). Messages heard show up here with a dot on the tab until you read them,
+67). Messages heard show up here with a badge on Messages until you read them,
 and reading them here marks them read on the radio too. The radio keeps its
 last 8; the Pi keeps them all. Deleting a conversation here deletes it from
 the radio's list too.
 
-**Packet on** (the button at the top) makes the radio hand every frame it
+**Packet on** (the button at the top, or the switch on the Summary) makes the radio hand every frame it
 hears on its channel to the Pi and send the Pi's: on the APRS frequency and on
 any other FM channel. The status strip shows **PKT** while it is on, and
 **TX PKT** while it sends. Sending needs an FM simplex channel in the amateur
-band that the radio may transmit on; the tab says when the channel can't.
+band that the radio may transmit on; the page says when the channel can't.
 Packet goes off by itself 30 seconds after the Pi stops asking (the cable
 out, the Pi off).
 
-| Tab | What it does |
+| Page | What it does |
 |---|---|
 | Terminal | **Connect** to a BBS, a node or another station (ZL2BBS-1, through digipeaters with **via** if it's out of reach). Type and **Send**; Enter alone sends an empty line (*more*, on most BBSs). Not connected, what you type goes to everyone listening (to CQ: unproto), and what others send that way shows up here too. **Save as text** keeps the session |
 | Mailbox | Your own little BBS: stations connect to your callsign with SSID 1 (ZL1ABC-1), list what's for them (L), read it (R 3), leave you or someone else a message (S ZL3KEA) and say bye (B). You see every message here, and can leave one for someone to collect |
@@ -233,7 +249,7 @@ and nodes, and with other Tramper Pis.
 
 ## Voice memos
 
-The **Voice** tab, with the programming cable in. Record in **Voice Memos** on
+Messages > **Voice**, with the programming cable in. Record in **Voice Memos** on
 the phone, then on the recording tap **⋯ > Save to Files** and pick it in
 **Add a recording** (or pick **Take Video** there: the Pi keeps only the
 sound). The Pi trims the silence, evens out the level and keeps up to 60 s.
@@ -244,16 +260,16 @@ two ways:
   bit/s, or **Short**, 700 bit/s), sent in packet frames through the radio's
   modem, to a callsign or (left empty) to anyone. Packet goes on for it. A 10 s
   memo takes about 30 s on the air in Clear, 20 s in Short. Another Tramper Pi
-  with packet on puts it back together and plays it in its Voice tab, with a
-  dot until you've heard it. When the memo was for that station, it asks once
+  with packet on puts it back together and plays it under Messages > Voice,
+  with a badge until you've heard it. When the memo was for that station, it asks once
   or twice for any pieces it missed; anyone else plays silence in their place.
 - **On FM** (for anyone): the radio plays it on the FM channel it is on, at
   that channel's power, then sends your callsign in Morse. No PTT to hold:
-  pick the channel first. The tab says whether the radio's channel will take
+  pick the channel first. The page says whether the radio's channel will take
   it (FM, in an amateur band, one it may transmit on, its time-out long
   enough). It waits up to 30 s for a busy channel to clear. **PTT on the
   radio** or **Stop the memo on FM** stops it. Needs Tramper Nav Basic with
-  voice memos (the Radio tab updates it).
+  voice memos (More > Firmware updates it).
 
 Nothing goes on the air for more than 2 minutes: a 60 s memo is about 90 s as
 Clear data, 50 s as Short and 65 s on FM, and pieces asked for again stop at
@@ -292,9 +308,9 @@ chunks (16 bits). Then:
 The Codec2 frames are the codec's own (`c2enc` from codec2 1.2 makes them),
 with nothing around them. A missing chunk plays as silence.
 
-## The Radio tab
+## Maps, band plans, firmware and codeplug (More)
 
-**Repeaters** shows NZART's ten repeater maps (VHF and UHF for each island,
+**Repeater maps** shows NZART's ten repeater maps (VHF and UHF for each island,
 data and digipeaters, Wellington and Wairarapa, the National System, the
 AREC ZL TRBO DMR network and the beacons). Tap one to open it: **+** and **−**
 zoom, **Open** gives it to Safari to zoom further or save to Photos. **Band
@@ -322,7 +338,7 @@ update mode**, switch the radio off, hold PTT and SK1, switch it on and let
 go: the screen stays dark while it writes. This way hasn't been tried through
 the Pi on a radio yet; the RadioFoundry web installer is the tried way back.
 
-**Codeplug** lists the backups. The bridge backs the codeplug up whenever the
+**Codeplug backups** lists them. The bridge backs the codeplug up whenever the
 radio comes onto the cable and checks it every 10 minutes (only the parts
 that changed are read, so a check takes a moment); one the same as the last
 isn't kept twice, and the newest 30 are kept. **Back up now**, **Download** (a
@@ -344,7 +360,7 @@ trusts the install from GitHub.
 ## Weather
 
 As before: the radio needs Tools > APRS > **KISS on USB off**, and Kestrel LiNK
-closed (or the bridge stopped from the Weather tab, to use LiNK). The Pi's green
+closed (or the bridge stopped in More > Weather station, to use LiNK). The Pi's green
 LED blinks once per reading and flashes quickly while it looks for the DROP.
 The weather sentences and the GPS copy share the cable: the Pi takes turns.
 
