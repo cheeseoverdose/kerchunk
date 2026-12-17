@@ -49,7 +49,7 @@ RESEND_WAIT_S = 20.0        # the sender listens this long after its end for the
 ASK_WAIT_S = 30.0           # the station that asked waits this long for the chunks it asked for
 ASK_ROUNDS = 2              # times the station a memo is for asks again
 ASK_MAX = 100               # chunks in one ask (fits a frame easily)
-AIR_MAX_S = 120.0           # one memo's frames on the air in all, the chunks sent again included: 2 minutes
+AIR_MAX_S = 150.0           # one memo's frames on the air in all, the chunks sent again included: 2.5 minutes
 DONE_KEEP_S = 600.0         # a memo put together: more of its frames (sent again for us or another) left alone
 
 
@@ -455,7 +455,7 @@ class Service:
         o.rounds += 1
         missing = sorted(set(k for k in m["missing"] if k < len(o.chunks)))
         self.log("Voice memo %d: %s asks again for %d chunks" % (o.memo, ax25.call_text(*f.src), len(missing)))
-        # As many as fit the memo's 2 minutes on the air, its end frame included
+        # As many as fit the memo's 2.5 minutes on the air, its end frame included
         used = o.air + frame_air_s(o.again([])[0])
         keep = []
         for k in missing:
@@ -465,8 +465,8 @@ class Service:
             keep.append(k)
             used += t
         if missing and not keep:
-            self.log("Voice memo %d: its 2 minutes on the air are used, nothing sent again" % o.memo)
-            self.store.memo_set(o.row, state="sent", error="Not all of it arrived; its 2 minutes on the air are used")
+            self.log("Voice memo %d: its 2.5 minutes on the air are used, nothing sent again" % o.memo)
+            self.store.memo_set(o.row, state="sent", error="Not all of it arrived; its 2.5 minutes on the air are used")
             return
         o.ended_t = None
         self.store.memo_set(o.row, state="sending again", error=None)

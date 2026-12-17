@@ -93,9 +93,10 @@ MODES = {
     "scottie1": (Scottie1, "Scottie 1"),
     "pd120": (PD120, "PD 120"),
 }
-# The modes a picture is sent in: each under 2 minutes on the air with its FSK ID (PD 120 takes 2 min 7 s, so it is
-# only heard, never sent). Shortest first.
-SEND_MODES = ("robot36", "scottie1", "martin1")
+# The modes a picture is sent in, shortest first: each well under the 2.5 minutes on the air the owner set as the most
+# for anything the Pi sends (PD 120 is 2 min 7 s with its FSK ID). The radio's own time-out is 3 minutes.
+AIR_MAX_S = 150
+SEND_MODES = ("robot36", "scottie1", "martin1", "pd120")
 DEFAULTS = {
     "callsign": "",
     "caption": "",

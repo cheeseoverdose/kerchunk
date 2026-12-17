@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # test_panel_layout.py - the phone panel's five tabs (pi/panel.html, pi/tramper_pi.py): every element the page's script
 # asks for by id is in the page, every link to a page goes somewhere, the status carries what the Summary and the
-# badges show, the Summary's list of what's new, and pictures go out only in modes under 2 minutes.
+# badges show, the Summary's list of what's new, and pictures go out only in modes under 2.5 minutes on the air.
 #
 #   python3 -m unittest discover -s tests
 
@@ -75,16 +75,17 @@ class TestPanelStatus(unittest.TestCase):
 
     def test_status(self):
         j = self.get("/api/status").get_json()
-        self.assertEqual([m["id"] for m in j["modes"]], ["robot36", "scottie1", "martin1"])
+        self.assertEqual([m["id"] for m in j["modes"]], ["robot36", "scottie1", "martin1", "pd120"])
         self.assertEqual(set(j["unread"]), {"aprs", "mailbox", "memos", "email"})
         self.assertIs(j["packet_on"], False)
 
-    def test_modes_under_two_minutes(self):
-        self.assertTrue(all(tramper_pi.MODE_SECONDS[m] < 120 for m in tramper_pi.SEND_MODES))
-        r = self.post("/api/settings", {"mode": "pd120"})
+    def test_modes_under_the_most_on_air(self):
+        self.assertTrue(all(tramper_pi.MODE_SECONDS[m] < tramper_pi.AIR_MAX_S for m in tramper_pi.SEND_MODES))
+        self.assertEqual(tramper_pi.AIR_MAX_S, 150)
+        r = self.post("/api/settings", {"mode": "scottie2"})
         self.assertEqual(r.status_code, 400)
         with open(tramper_pi.SETTINGS_FILE, "w") as f:
-            json.dump({"mode": "pd120"}, f)
+            json.dump({"mode": "scottie2"}, f)
         self.assertEqual(tramper_pi.load_settings()["mode"], "robot36")
         os.remove(tramper_pi.SETTINGS_FILE)
 

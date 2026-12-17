@@ -160,12 +160,13 @@ whichever mode you pick. The grid shows a slanted or squashed picture at a
 glance; the bars and steps show the colours and the audio level.
 
 Every picture you send is kept on the Pictures tab, marked **SENT**, beside
-the ones heard. Pictures go out in Robot 36 (36 s), Scottie 1 (1 min 50 s) or
-Martin 1 (1 min 54 s): all under 2 minutes on the air. PD 120 (2 min 7 s) is
-heard, not sent.
+the ones heard. Pictures go out in Robot 36 (36 s), Scottie 1 (1 min 50 s),
+Martin 1 (1 min 54 s) or PD 120 (2 min 7 s): all under 2.5 minutes on the air,
+the most the Pi puts out for anything.
 
 Keep the radio's transmit timeout longer than the picture: Robot 36 takes 39 s
-with its lead-in, Martin 1 nearly 2 minutes.
+with its lead-in, PD 120 a little over 2 minutes (the radio's default, 3
+minutes, is fine).
 
 ## Receiving pictures
 
@@ -271,9 +272,9 @@ two ways:
   radio** or **Stop the memo on FM** stops it. Needs Tramper Nav Basic with
   voice memos (More > Firmware updates it).
 
-Nothing goes on the air for more than 2 minutes: a 60 s memo is about 90 s as
-Clear data, 50 s as Short and 65 s on FM, and pieces asked for again stop at
-2 minutes too. The radio refuses an FM memo over 2 minutes itself.
+Nothing goes on the air for more than 2.5 minutes: a 60 s memo is about 90 s
+as Clear data, 50 s as Short and 65 s on FM, and pieces asked for again stop at
+2.5 minutes. The radio refuses an FM memo over 2 minutes itself.
 
 ### The law (New Zealand)
 
