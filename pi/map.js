@@ -511,6 +511,10 @@ class TramperMap {
         for (const p of st.trail || []) { const q = grid(p[0], p[1]); if (on(q)) xy.push(q[0], q[1]); }
         this.over.stations.push(Object.assign({}, st, { x: g[0], y: g[1], xy }));
       }
+      // Drawn in an order that doesn't change as they're heard again (the page's list's does, the one heard last at
+      // its top): the faded under the rest, then by name, the first on top. So where pictures overlap, the same one
+      // stays on top rather than the one heard last
+      this.over.stations.sort((a, b) => (b.faded ? 1 : 0) - (a.faded ? 1 : 0) || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
     }
     if ("sel" in o) this.over.sel = o.sel;
     this.dirty = true; this.kick();
@@ -770,20 +774,24 @@ class TramperMap {
       return w;
     };
     let names = [];
-    const name = (text, px, py, font, color, how) => names.push({ text, px, py, font, color, how });
+    const name = (text, px, py, font, color, how, key) => names.push({ text, px, py, font, color, how, key });
     const inView = p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
     // Each name in turn where it fits: beside its mark (a waypoint's to the right or left, a town's and a peak's
     // above or below, a hut's below or above)
     const tries = { side: [[8, 4, 0], [-8, 4, 1]], above: [[0, -7, 0.5], [0, 15, 0.5]], below: [[0, 15, 0.5], [0, -7, 0.5]],
       station: [[17, 4, 0], [-17, 4, 1], [0, -19, 0.5], [0, 28, 0.5]] };
-    const place = () => {
+    // A name with a key tries where it was on the last frame first (last: key -> {i: which try, k: its turn}), and
+    // where it goes now is kept (in now)
+    const place = (last, now) => {
       ctx.lineJoin = "round";
       for (const n of names) {
-        const w = width(n.text, n.font);
-        for (const [dx, dy, c] of tries[n.how]) {
-          const x = n.px + dx - w * c, y = n.py + dy;
+        const w = width(n.text, n.font), tr = tries[n.how], had = last && n.key !== undefined && last.get(n.key);
+        const order = (had ? [had.i] : []).concat([...tr.keys()].filter(i => !had || i !== had.i));
+        for (const i of order) {
+          const [dx, dy, c] = tr[i], x = n.px + dx - w * c, y = n.py + dy;
           if (!free(x - 2, y - 10, x + w + 2, y + 3)) continue;
           placed.push([x - 2, y - 10, x + w + 2, y + 3]);
+          if (now && n.key !== undefined) now.set(n.key, { i, k: now.size });
           ctx.font = n.font; ctx.lineWidth = 3; ctx.strokeStyle = COL.halo; ctx.strokeText(n.text, x, y);
           ctx.fillStyle = n.color; ctx.fillText(n.text, x, y);
           break;
@@ -796,14 +804,21 @@ class TramperMap {
     const pts = B ? B.points.filter(p => (p.kind === BM.TOWN ? p.cls <= lc : p.cls <= mc) && inView(p)) : [];
     const box = p => [this.sx(p.x) - 5, this.sy(p.y) - 5, this.sx(p.x) + 5, this.sy(p.y) + 5];
     if (this.over.stations.length) for (const p of pts) placed.push(box(p));
-    // The stations' names first (the one picked before the rest), each beside its picture, none over another's
+    // The stations' names first, each beside its picture, none over another's. Where two want the same room, which
+    // gets it doesn't follow the list's order (the one heard last first, so it changes as they're heard again, and
+    // the names swapped and blinked): the one picked first, the faded last, those named on the last frame before the
+    // rest, as they were then, the rest by name. Each tries its last frame's place first, so names stay where they
+    // are while they fit, panning and zooming too
     const st = this.over.stations.filter(s => { const px = this.sx(s.x), py = this.sy(s.y);
       return px > -20 && py > -20 && px < W + 20 && py < H + 20; });
     for (const s of st) placed.push([this.sx(s.x) - 13, this.sy(s.y) - 13, this.sx(s.x) + 13, this.sy(s.y) + 13]);
     if (this.over.fix) { const fx = this.sx(this.over.fix[0]), fy = this.sy(this.over.fix[1]); placed.push([fx - 10, fy - 10, fx + 10, fy + 10]); }
-    st.sort((a, b) => (b.id === this.over.sel) - (a.id === this.over.sel) || (a.faded ? 1 : 0) - (b.faded ? 1 : 0));
-    for (const s of st) name(s.name, this.sx(s.x), this.sy(s.y), "600 12px system-ui, sans-serif", s.faded ? COL.dim : COL.text, "station");
-    place();
+    const last = this.named || new Map(), named = new Map(), turn = s => (last.get(s.id) || { k: Infinity }).k;
+    st.sort((a, b) => (b.id === this.over.sel) - (a.id === this.over.sel) || (a.faded ? 1 : 0) - (b.faded ? 1 : 0) ||
+      turn(a) - turn(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const s of st) name(s.name, this.sx(s.x), this.sy(s.y), "600 12px system-ui, sans-serif", s.faded ? COL.dim : COL.text, "station", s.id);
+    place(last, named);
+    this.named = named;
     if (!B) return;
     // The radio's waypoints' names next: they may cover the map's own marks
     for (const w of this.over.waypoints) {
@@ -910,9 +925,9 @@ class TramperMap {
   // The one nearest a point on the screen, within a finger's reach: a station, or null
   stationAt(px, py) {
     let best = null, d0 = 24;
-    for (const s of this.over.stations) {
+    for (const s of this.over.stations) {     // the nearest; of two as near, the one drawn over the other
       const d = Math.hypot(this.sx(s.x) - px, this.sy(s.y) - py);
-      if (d < d0) { d0 = d; best = s; }
+      if (d < d0 || (best && d === d0)) { d0 = d; best = s; }
     }
     return best;
   }

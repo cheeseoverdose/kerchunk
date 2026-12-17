@@ -141,3 +141,52 @@ class TestMapReaders(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# The APRS page's names, as the map draws them on a frame: stations that want the same room (three on one spot, seven
+# along a road), drawn 40 times, each time one of them heard again and so at the top of the page's list
+NAMES = r"""
+const path = require("path"), TM = require(path.join(process.argv[process.argv.length - 1], "map.js"));
+const drawn = [];
+const ctx = { measureText: t => ({ width: 7 * t.length }), strokeText() {}, fillText: (t, x, y) => drawn.push([t, Math.round(x), Math.round(y)]) };
+const m = Object.create(TM.prototype);
+Object.assign(m, { ctx, w: 390, h: 500, view: { x: 1800000, y: 5800000, r: 12 }, base: null, widths: new Map(),
+  credit: { offsetWidth: 100, offsetHeight: 20 }, over: { stations: [], sel: null, fix: null, waypoints: [], tracks: [] } });
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const at = (dx, dy) => ({ x: m.view.x + dx * m.view.r, y: m.view.y - dy * m.view.r });
+const cases = { spot: [0, 1, 2].map(() => at(rnd() * 4, rnd() * 4)), road: [0, 1, 2, 3, 4, 5, 6].map(i => at(-120 + 40 * i, 12 * (i % 2))) };
+const out = {};
+for (const [name, pts] of Object.entries(cases)) {
+  const st = pts.map((p, i) => Object.assign({ id: "ZL2C" + i, name: "ZL2C" + i + "-9", faded: false, xy: [] }, p));
+  let order = st.map((s, i) => i), last = null, changes = 0;
+  for (let k = 0; k < 40; k++) {
+    if (k) { const i = Math.floor(rnd() * st.length); order = [i].concat(order.filter(j => j !== i)); }
+    m.over.stations = order.map(i => st[i]); drawn.length = 0; m.marks();
+    const now = JSON.stringify(drawn.slice().sort());
+    if (last !== null && now !== last) changes++;
+    last = now;
+  }
+  out[name] = { changes, shown: drawn.length };
+}
+// The order they're drawn in (the last on top), as the page's list comes in three orders
+m.kick = () => {};
+const three = [["B", false], ["A", true], ["C", false]].map(([c, faded]) => ({ id: c, name: "ZL2" + c, lat: -38.7, lon: 176.08, faded }));
+out.drawn = [[0, 1, 2], [2, 1, 0], [1, 2, 0]].map(o => { m.setOverlay({ stations: o.map(i => three[i]) }); return m.over.stations.map(s => s.id).join(""); });
+console.log(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class TestStationNames(unittest.TestCase):
+    def test_names_stay_put(self):
+        # Where names want the same room, which gets it went by the page's list, the station heard last at its top:
+        # as stations were heard again the names swapped sides and blinked. They stay put now
+        r = subprocess.run(["node", "-e", NAMES, "--", PI], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        for case in ("spot", "road"):
+            self.assertGreater(out[case]["shown"], 1, case)
+            self.assertEqual(out[case]["changes"], 0, case)
+        # Their pictures too: where they overlap the same one stays on top (the faded under the rest, then by name)
+        self.assertEqual(out["drawn"], ["ACB"] * 3)
