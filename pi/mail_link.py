@@ -1,15 +1,23 @@
 # mail_link.py - mail over the radio between your field station and your home station: the check-in. The field
 # station starts it; the home station only ever answers, inside a check-in its field station started (remote control:
-# it never transmits on its own). radio_packet.py runs the Service beside packet.py's engine and the voice memos: one
-# queue of frames to the radio, the frames heard.
+# it never transmits on its own). Where the two can't hear each other, a third station of yours, the relay, passes
+# the check-in on: it too sends only inside a check-in the field started, and only your own stations' mail frames.
+# radio_packet.py runs the Service beside packet.py's engine and the voice memos: one queue of frames to the radio,
+# the frames heard.
 #
 # Within the amateur licence: every frame is an AX.25 UI frame from our callsign (the radio sends no other), nothing is
 # encrypted (the emails are packed with deflate and WebP, published formats: mail_format.py), the first frames of a
 # check-in and of its answer say in plain text what they are and where the format is written up, and each station's
 # frames in one check-in stay under its limit (2.5 minutes at most, the owner's choice; the radio's own time-out is 3).
+# Through the relay each end has half of it, so the relay, which sends both sides' frames, stays within it too.
 #
-# The protocol, version 1. UI frames, PID F0, between the field station and the home station only (never through a
-# digipeater). The information field, its numbers big endian:
+# The protocol, version 1. UI frames, PID F0, between the field station and the home station only, directly or through
+# the relay: then the frames carry it as their one digipeater (AX.25's via path, "ZL1ABC-7>ZL1ABC-10,ZL1ABC-2"), and
+# the relay sends each on unchanged but for the path's has-been-repeated bit (the field's and the home's callsigns as
+# their source: the three are SSIDs of one callsign, and the radio sends no frame of another). It passes a sender's
+# turn on once the turn is over (its last frame, or the time it was due), so its frames never meet the others'. The
+# field and the home act only on the relay's copy of each other's frames; a copy heard directly, on its way to the
+# relay, only tells them the other is in range. The information field, its numbers big endian:
 #
 #   "MAIL", version u8 (1), kind (an ASCII letter), check-in u16, turn u8, left u8 (how many more frames of this turn
 #   follow it: the other side knows when the turn is over, though frames are lost), then by kind:
@@ -21,7 +29,8 @@
 #      it sends now,
 #      "have": [numbers] of the field's it already has, "wait": [[number, from, subject, bytes, seconds, flags (1 a
 #      photo, 2 a file)], ...] others still at home, "held": how many stay at home (not approved and the like),
-#      "results": [[number, "mailed" or "failed", why], ...] the field's earlier emails, "budget": seconds}
+#      "results": [[number, "mailed" or "failed", why], ...] the field's earlier emails, "budget": seconds, and through
+#      the relay "direct": true if the home heard the field's hello directly as well}
 #   P  a piece of an email: number u16, piece u16 (from 0), then up to 232 bytes of it (mail_format.py)
 #   O  over: the turn is the other side's. Flags u8: 1 nothing more to send, 2 out of time on the air for pieces,
 #      4 out of time on the air altogether (the last frame of this check-in). Then a report on the other side's
@@ -34,7 +43,11 @@
 # frames a turn at most), then O with its report on what it has of the other's. When nothing more is to come either
 # way, the field says B. A turn whose O was lost ends when its last frame was due (its frames say how many were to
 # come); the field says a turn not answered in 12 s again, three times at most. The home lets a check-in go 45 s after
-# it last heard the field.
+# it last heard the field (90 s through the relay).
+#
+# The field's relay setting: off, always, or auto: the hello goes the way that worked last time (directly at first),
+# and after two unanswered tries the other way, as a new check-in. Through the relay, if the field heard the home's
+# frames directly too and the home says it heard the field's, the next check-in goes directly again.
 
 import json
 import os
@@ -61,6 +74,10 @@ RETRIES = 3                 # a turn said again, at most
 IDLE_S = 45.0               # home: a check-in whose field station went quiet this long is over
 RESERVE_S = 5.0             # air kept back from pieces, for the reports, the overs and the bye
 BYE_S = 1.0                 # field: air kept for the bye
+RELAY_SPARE_S = 4.0         # through the relay each end has half the limit less this: the relay sends both
+HOME_TURN_S = TURN_S + 12.0 # the home's turn at most, its list and over included (the field's wait, through the relay)
+RELAY_IDLE_S = 90.0         # home and relay: a check-in through the relay with nothing of it heard this long is over
+AUTO_TRIES = 2              # auto: the hello said this many times one way before the other way
 MAX_TURNS = 60
 PART = 240                  # bytes of a hello or a list in one frame
 MAX_EMAILS = 12             # each way, in one check-in
@@ -156,7 +173,8 @@ def _str(v, most):
 def describe(f):
     """A mail frame as the monitor shows it"""
     m = parse(f.info)
-    head = "%s>%s: <UI> " % (ax25.call_text(*f.src), ax25.call_text(*f.dst))
+    path = "".join(",%s%s" % (ax25.call_text(c, i), "*" if h else "") for c, i, h in f.digis)
+    head = "%s>%s%s: <UI> " % (ax25.call_text(*f.src), ax25.call_text(*f.dst), path)
     if m is None:
         return head + "mail (not version %d)" % VERSION
     what = {HELLO: "hello", LIST: "list", PIECE: "piece", OVER: "over", BYE: "bye"}.get(
@@ -264,7 +282,19 @@ class Session:
         self.list_frames = []       # home: its list, the same each time it is said
         self.answered = False       # home: its first answer went
         self.results = []           # home: the results it gave
-        self.state = "calling" if role == "field" else "hello"
+        self.via = []               # the relay our frames go through, [(call, ssid, False)], or none
+        self.seen = now             # the last frame of this check-in heard, either side's, directly or passed on
+        self.ways = []              # field, auto: the other way to try if the home doesn't answer this one
+        self.relay_end = None       # field: when the relay should be done passing our turn on (it was heard to)
+        self.home_end = None        # field: when the home's turn, heard directly on its way to the relay, should end
+        self.home_direct = False    # field: the home's frames heard directly too
+        self.direct = False         # home: the field's frames heard directly too
+        self.buf, self.buf_from = [], None      # relay: the turn being heard, whose: to pass on when it's over
+        self.home = None            # relay: the home station (peer is the field)
+        self.frames = 0             # relay: frames passed on
+        self.ending = False         # relay: the bye passed on, the check-in over once it's on the air
+        self.closing = None         # field: (state, error) once the bye is said: over when the radio has it
+        self.state = {"field": "calling", "home": "hello", "relay": "relaying"}[role]
 
 
 def _ref(side, call, num, c):
@@ -283,6 +313,9 @@ class Service:
         self.on_channel = True      # the radio is on the mail channel (the driver says, each time it asks the radio)
         self._events = []
         self._dropped = []
+        self._direct = (None, 0.0)  # home: the last check-in the field's frames were heard of directly, and when
+        self.draining = 0.0         # a check-in's last frames are with the radio: packet mode stays on till this,
+                                    # or till the radio's queue is empty (a bye isn't lost when packet mode ends)
 
     # --- setup ---
     @property
@@ -319,7 +352,40 @@ class Service:
             raise ValueError("Mail is off on this Pi (More > Mail)")
         if us == them:
             raise ValueError("The field station and the home station need different SSIDs (More > Mail)")
+        if st["role"] == "field":
+            self.relay_of(st, us, them)
         return us, them
+
+    def relay_of(self, st, us, them):
+        """field: the relay as (call, ssid), or None when it's off; ValueError saying what's wrong"""
+        if st["relay"] == "off":
+            return None
+        if not st["relay_call"]:
+            raise ValueError("Set your relay's callsign first, or turn the relay off (More > Mail)")
+        r = ax25.parse_call(st["relay_call"])
+        if r in (us, them):
+            raise ValueError("The relay needs an SSID of its own (More > Mail)")
+        if r[0] != us[0] or them[0] != us[0]:
+            raise ValueError("Through a relay, the field, the home and the relay need one callsign, each with its own "
+                             "SSID: the relay's radio passes on only frames of its own callsign")
+        return r
+
+    def relay_calls(self, st=None):
+        """relay: (us, field, home) as (call, ssid); ValueError saying what's missing"""
+        st = st or self.settings()
+        if self.base is None:
+            raise ValueError("The radio has no callsign: set it in Tools > APRS")
+        if not st["home_call"]:
+            raise ValueError("Set your home station's callsign first (More > Mail)")
+        us = (self.base, int(st["relay_ssid"]))
+        field = ax25.parse_call(st["field_call"]) if st["field_call"] else (self.base, 7)
+        home = ax25.parse_call(st["home_call"])
+        if len({us, field, home}) < 3:
+            raise ValueError("The field station, the home station and the relay need different SSIDs (More > Mail)")
+        if field[0] != self.base or home[0] != self.base:
+            raise ValueError("The relay passes on only frames of its own callsign: the field and the home station "
+                             "need this radio's callsign, each with its own SSID (More > Mail)")
+        return us, field, home
 
     def events(self):
         ev, self._events = self._events, []
@@ -329,11 +395,12 @@ class Service:
         return self.s is not None
 
     def wants_packet(self):
-        """Packet mode has to be on: a check-in under way, or a home station that answers"""
-        if self.s is not None:
+        """Packet mode has to be on: a check-in under way or its last frames with the radio, or a home station that
+        answers, or a relay"""
+        if self.s is not None or self.now() < self.draining:
             return True
         st = self.settings()
-        return st["role"] == "home" and bool(st["answer"])
+        return st["role"] == "relay" or (st["role"] == "home" and bool(st["answer"]))
 
     def channel(self, ok):
         """The driver, each time it asks the radio: is it on the mail channel"""
@@ -342,7 +409,8 @@ class Service:
             self._finish("failed", "The radio left the mail channel")
 
     def radio_idle(self):
-        """The driver: the radio's queue is empty and it isn't sending"""
+        """The driver: the radio's queue is empty and it isn't sending (or packet mode is off: nothing more goes)"""
+        self.draining = 0.0
         s = self.s
         if s is not None and not s.mine and s.handed_t is not None and s.on_air_t is None:
             s.on_air_t = self.now()
@@ -359,7 +427,7 @@ class Service:
     def _queue(self, kind, body=b"", piece=False):
         """One frame for this turn, if it fits: pieces keep RESERVE_S back and stay within the turn's TURN_S"""
         s = self.s
-        cost = mf.frame_air_s(mf.AX25_HEAD + HEAD_LEN + len(body))
+        cost = mf.frame_air_s(mf.AX25_HEAD + 7 * len(s.via) + HEAD_LEN + len(body))
         limit = s.budget - (RESERVE_S if piece else BYE_S if s.role == "field" and kind != BYE else 0.0)
         if s.tx_s + cost > limit + 1e-9 or (piece and s.turn_s + cost > TURN_S + 1e-9):
             return False
@@ -380,13 +448,13 @@ class Service:
         n = len(s.plan)
         for k, (kind, body) in enumerate(s.plan):
             f = ax25.encode(ax25.Frame(s.peer, s.me, ax25.u_control(ax25.UI),
-                                       _head(kind, s.sid, s.turn, n - 1 - k) + body, ax25.PID_NONE))
+                                       _head(kind, s.sid, s.turn, n - 1 - k) + body, ax25.PID_NONE, digis=s.via))
             s.mine.append(f)
             self._send(f)
             self._events.append(("frame", {"dir": "tx", "text": describe(ax25.decode(f)), "raw": f.hex(),
                                            "t": self.wall()}))
         s.plan = []
-        s.handed_t = s.on_air_t = s.expect = None
+        s.handed_t = s.on_air_t = s.expect = s.relay_end = s.home_end = None
 
     def _pieces(self):
         """Pieces asked for again first, then new ones, while the turn and the check-in have air for them"""
@@ -466,14 +534,26 @@ class Service:
              "t0": self.wall() - (self.now() - s.started), "at": self.wall(), "tx_s": round(s.tx_s, 1),
              "budget": s.budget}
         p.update(self._counts())
+        p.update(self._way())
         self.store.put("checkin", p, bump="checkin")
+
+    def _way(self):
+        """Which way the check-in goes, for the panel"""
+        s = self.s
+        w = {"via": ax25.call_text(*s.via[0][:2]) if s.via else None}
+        if s.role == "relay":
+            w.update(home=ax25.call_text(*s.home), frames=s.frames)
+        return w
 
     def _step(self):
         s = self.s
+        through = " through %s" % ax25.call_text(*s.via[0][:2]) if s.via else ""
+        if s.role == "relay":
+            return "Passing on the check-in of %s and %s" % (ax25.call_text(*s.peer), ax25.call_text(*s.home))
         if s.role == "home":
-            return "Answering %s" % ax25.call_text(*s.peer)
+            return "Answering %s%s" % (ax25.call_text(*s.peer), through)
         if s.state == "calling":
-            return "Calling %s" % ax25.call_text(*s.peer) + (" (again)" if s.retries else "")
+            return "Calling %s%s" % (ax25.call_text(*s.peer), through) + (" (again)" if s.retries else "")
         c = self._counts()
         parts = []
         if c["to_get"]:
@@ -492,13 +572,20 @@ class Service:
                    "t0": self.wall() - (self.now() - s.started), "t": self.wall(), "tx_s": round(s.tx_s, 1),
                    "budget": s.budget, "step": {"done": "Done", "stopped": "Stopped"}.get(state, error or state)}
         summary.update(self._counts())
+        summary.update(self._way())
         if self.store is not None:
             self.store.put("checkin", summary, bump="checkin")
-            if s.role == "field":
+            if s.role in ("field", "relay"):
                 self.store.put("last_checkin", summary)
+            if s.role == "field" and s.listed is not None and self.settings()["relay"] == "auto":
+                # Auto: the way to try first next time. Through the relay, directly again once each heard the other
+                self.store.put("path", "relay" if s.via and not (s.home_direct and s.listed.get("direct") is True)
+                               else "direct")
         self.log("Mail check-in %d (%s): %s%s, %.0f s on the air" % (
             s.sid, s.role, state, ": " + error if error else "", s.tx_s))
         self._dropped += s.mine
+        if s.handed_t is not None and s.on_air_t is None:
+            self.draining = self.now() + 2 * HANDED_S
         self.s = None
 
     # --- the field: a check-in ---
@@ -512,8 +599,25 @@ class Service:
         if st["role"] != "field":
             raise ValueError("Only the field station checks in")
         me, peer = self.calls(st)
-        s = self.s = Session("field", me, peer, random.randrange(1, 0x10000), st["checkin_s"], self.now())
-        room = s.budget - RESERVE_S - 10.0          # the hello, the reports and the overs
+        relay = self.relay_of(st, me, peer)
+        if st["relay"] == "always":
+            ways = [relay]
+        elif st["relay"] == "auto":
+            ways = [relay, None] if self.store.get("path") == "relay" else [None, relay]
+        else:
+            ways = [None]
+        return self._call(st, me, peer, ways)
+
+    def _call(self, st, me, peer, ways, spent=0.0, started=None):
+        """The hello, the first of ways: None directly, else through that relay (then half the time on the air: the
+        relay sends both sides'). The rest of ways: auto's other way, if the home doesn't answer this one"""
+        via = [(ways[0][0], ways[0][1], False)] if ways[0] else []
+        budget = st["checkin_s"] if not via else (st["checkin_s"] - RELAY_SPARE_S) / 2
+        s = self.s = Session("field", me, peer, random.randrange(1, 0x10000), budget, self.now())
+        s.via, s.ways, s.tx_s = via, ways[1:], spent        # air already spent on the other way counts here too
+        if started is not None:
+            s.started = started
+        room = s.budget - s.tx_s - RESERVE_S - 10.0     # the hello, the reports and the overs
         man = []
         for m in reversed(self.store.box("out", limit=50)):        # the oldest first
             if len(man) >= MAX_EMAILS:
@@ -529,8 +633,9 @@ class Service:
         hello = {"out": man, "want": _nums(self.store.get("want", []), 20), "rest": _nums(self.store.get("rest", []), 5),
                  "got": [g for g in self.store.get("last_got", []) if isinstance(g, list)][:MAX_EMAILS],
                  "budget": s.budget}
-        text = "Tramper Pi mail check-in, %s to %s. Format: %s" % (ax25.call_text(*me), ax25.call_text(*peer),
-                                                                    FORMAT_AT)
+        text = "Tramper Pi mail check-in, %s to %s%s. Format: %s" % (
+            ax25.call_text(*me), ax25.call_text(*peer), " through %s" % ax25.call_text(*via[0][:2]) if via else "",
+            FORMAT_AT)
         s.last_turn = _parts(HELLO, text, hello) + [(OVER, bytes([0 if man else NOTHING_MORE, 0]))]
         if not self._say(s.last_turn):
             self._finish("failed", "The check-in doesn't fit its time on the air")
@@ -564,8 +669,11 @@ class Service:
         self._progress()
 
     def _again(self, why):
-        """Our turn wasn't answered: said again, RETRIES times at most"""
+        """Our turn wasn't answered: said again, RETRIES times at most (auto: a hello AUTO_TRIES times, then the other
+        way)"""
         s = self.s
+        if s.listed is None and s.ways and s.retries + 1 >= AUTO_TRIES:
+            return self._other_way(why)
         if s.retries >= RETRIES:
             return self._field_end("failed", why)
         s.retries += 1
@@ -575,6 +683,18 @@ class Service:
             return self._field_end("failed", "Out of time on the air for this check-in")
         self._flush()
         self._progress()
+
+    def _other_way(self, why):
+        """Auto: no answer this way. The hello the other way: a new check-in, as far as the home can tell"""
+        old = self.s
+        self._dropped += old.mine
+        old.mine = []
+        self.log("Mail check-in %d: %s. Trying %s" % (old.sid, why, "through %s" % ax25.call_text(*old.ways[0])
+                                                       if old.ways[0] else "directly"))
+        try:
+            self._call(self.settings(), old.me, old.peer, old.ways, old.tx_s, old.started)
+        except ValueError:
+            pass            # _call has finished it, saying why
 
     def _field_end(self, state, error=None):
         s = self.s
@@ -587,6 +707,9 @@ class Service:
             self.store.put("last_got", [[i.num, i.crc] for i in s.inn.values() if i.done])
             self.store.put("want", [n for n in self.store.get("want", []) if n not in got])
             self.store.put("rest", [])
+        if s.mine:
+            s.closing = (state, error)      # the bye still on its way to the radio: over once it's there
+            return
         self._finish(state, error)
 
     def _field_list(self, j):
@@ -614,6 +737,10 @@ class Service:
                              "bytes": w[3] if _int(w[3]) else 0, "air_s": w[4] if _int(w[4]) else 0,
                              "photo": bool(w[5] & 1), "file": bool(w[5] & 2)})
         held = j.get("held") if _int(j.get("held")) else 0
+        if s.via:
+            self.log("Mail check-in %d through %s: the home %s us directly, we %s it" % (
+                s.sid, ax25.call_text(*s.via[0][:2]), "heard" if j.get("direct") is True else "didn't hear",
+                "heard" if s.home_direct else "didn't hear"))
         self.store.put("waiting", {"list": wait, "held": held, "t": self.wall()}, bump="waiting")
         for r in j.get("results") if isinstance(j.get("results"), list) else []:
             if isinstance(r, list) and len(r) >= 3 and _int(r[0]) and r[1] in ("mailed", "failed"):
@@ -697,7 +824,7 @@ class Service:
         s.list_frames = _parts(LIST, text, {
             "send": [[o.num, len(o.blob), o.crc, o.who, o.subject] for o in s.out.values()],
             "have": [i.num for i in s.inn.values() if i.done], "wait": waiting, "held": held,
-            "results": s.results, "budget": s.budget})
+            "results": s.results, "budget": s.budget, **({"direct": s.direct} if s.via else {})})
 
     def _home_rest(self, nums, limit):
         """The field asked for the rest of these: the rest's next part becomes an email of its own, waiting"""
@@ -782,28 +909,47 @@ class Service:
 
     # --- heard ---
     def receive(self, f):
-        """A mail frame heard (packet.py sends them all here: any callsign, digipeated or not)"""
+        """A mail frame heard (packet.py sends them all here: any callsign, through a relay or not)"""
         m = parse(f.info)
-        if m is None or f.digis or self.store is None:
+        if m is None or self.store is None:
             return
         st = self.settings()
+        if st["role"] == "relay":
+            return self._relay(m, f, st)
         try:
             me, them = self.calls(st)
         except (ValueError, ax25.FrameError):
             return
-        if tuple(f.dst) != me or tuple(f.src) != them:
-            return          # only between our own two stations
         s = self.s
         k = m["kind"]
+        passed_on = all(d[2] for d in f.digis)
+        if tuple(f.src) == me and tuple(f.dst) == them:
+            if s is not None and m["session"] == s.sid and f.digis and passed_on:
+                self._passed_on(m)      # one of ours, passed on by the relay: it works
+            return
+        if tuple(f.dst) != me or tuple(f.src) != them or len(f.digis) > 1:
+            return          # only between our own two stations, through one relay at most
         if st["role"] == "home":
             if not st["answer"] or not self.on_channel:
                 return
+            if not passed_on:
+                # The field's frame on its way to the relay, heard directly: not acted on (the relay's copy is),
+                # but the field is in range, and the check-in goes on
+                self._direct = (m["session"], self.now())
+                if s is not None and m["session"] == s.sid:
+                    s.seen, s.direct = self.now(), True
+                return
+            via = ax25.reply_path(f)
             if s is None or m["session"] != s.sid:
                 if k != HELLO:
                     return
                 if s is not None:
                     self._finish("stopped", "A new check-in started")
                 s = self.s = Session("home", me, them, m["session"], st["checkin_s"], self.now())
+                s.via = via
+                s.direct = bool(via) and self._direct[0] == m["session"] and self.now() - self._direct[1] < IDLE_S
+            elif _calls(via) != _calls(s.via):
+                return      # not the way this check-in goes
             if m["turn"] < s.turn:
                 return      # a frame of an earlier turn
             s.turn = m["turn"]
@@ -823,7 +969,11 @@ class Service:
             elif k == BYE:
                 self._home_bye(m["body"])
             return
-        if st["role"] != "field" or s is None or m["session"] != s.sid:
+        if st["role"] != "field" or s is None or m["session"] != s.sid or s.closing or \
+                _calls(f.digis) != _calls(s.via):
+            return
+        if not passed_on:
+            self._overheard(m)      # the home's turn on its way to the relay, heard directly
             return
         self._heard(m, f)
         if k == LIST:
@@ -836,6 +986,80 @@ class Service:
         elif k == OVER and m["turn"] == s.turn:
             self._report(m["body"])
             self._field_turn()
+
+    def _passed_on(self, m):
+        """The relay passing one of our frames on: the field knows when the relay should be done with its turn"""
+        s = self.s
+        s.seen = self.now()
+        if s.role == "field":
+            first = s.relay_end is None
+            s.relay_end = s.seen + m["left"] * FRAME_S + QUIET_S
+            if first:
+                self._progress()
+
+    def _overheard(self, m):
+        """Field, through the relay: one of the home's frames heard directly, before the relay passes it on"""
+        s = self.s
+        s.seen, s.home_direct = self.now(), True
+        s.home_end = s.seen + m["left"] * FRAME_S + QUIET_S
+
+    # --- the relay: passing a check-in on ---
+    def _relay(self, m, f, st):
+        """A frame of our field station's or our home station's for us to pass on: only inside a check-in the field
+        started, a turn at a time, once it's over"""
+        if not self.on_channel or len(f.digis) != 1 or f.digis[0][2]:
+            return
+        try:
+            me, field, home = self.relay_calls(st)
+        except (ValueError, ax25.FrameError):
+            return
+        if tuple(f.digis[0][:2]) != me:
+            return
+        src, dst = tuple(f.src), tuple(f.dst)
+        side = "field" if (src, dst) == (field, home) else "home" if (src, dst) == (home, field) else None
+        if side is None:
+            return
+        s, k, now = self.s, m["kind"], self.now()
+        if s is None or m["session"] != s.sid:
+            if side != "field" or k != HELLO:
+                return          # only a check-in the field starts
+            if s is not None:
+                self._finish("stopped", "A new check-in started")
+            s = self.s = Session("relay", me, field, m["session"], st["checkin_s"], now)
+            s.home = home
+        s.last_heard = s.seen = now
+        if s.buf_from != side:
+            s.buf = []          # the other side's turn, not over: this side heard it directly, and goes on
+            s.buf_from = side
+        raw = ax25.encode(ax25.Frame(f.dst, f.src, f.control, f.info, f.pid, digis=[(me[0], me[1], True)],
+                                     command=f.command))
+        if raw not in s.buf:
+            s.buf.append(raw)
+        s.expect = now + m["left"] * FRAME_S + QUIET_S
+        if k == BYE:
+            s.ending = True
+        if m["left"] == 0:
+            self._relay_send()
+        else:
+            self._progress()
+
+    def _relay_send(self):
+        """The turn heard is over: on to the other side, within the relay's own time on the air"""
+        s = self.s
+        for raw in s.buf:
+            cost = mf.frame_air_s(len(raw))
+            if s.tx_s + cost > s.budget + 1e-9:
+                s.buf, s.buf_from = [], None
+                return self._finish("failed", "The relay's time on the air for this check-in ran out")
+            s.tx_s += cost
+            s.frames += 1
+            s.mine.append(raw)
+            self._send(raw)
+            self._events.append(("frame", {"dir": "tx", "text": describe(ax25.decode(raw)), "raw": raw.hex(),
+                                           "t": self.wall()}))
+        s.buf, s.buf_from = [], None
+        s.handed_t = s.on_air_t = None
+        self._progress()
 
     def _heard(self, m, f):
         s = self.s
@@ -886,13 +1110,23 @@ class Service:
         if s is None:
             return
         now = self.now()
+        if s.role == "relay":
+            if s.buf and now >= s.expect:
+                self._relay_send()      # the turn's last frames didn't reach us: what did goes on
+            elif not s.mine and not s.buf and (s.ending or now - s.seen >= RELAY_IDLE_S):
+                self._finish("done", None if s.ending else "Nothing more heard of it")
+            return
         if s.role == "home":
-            if now - s.last_heard >= IDLE_S:
+            if now - max(s.last_heard, s.seen) >= (RELAY_IDLE_S if s.via else IDLE_S):
                 self._finish("done" if all(i.done for i in s.inn.values()) else "stopped",
                              "The field station went quiet")
             elif s.heard and not s.mine and s.listed is not None and now >= s.expect:
                 self._home_gone()
                 self._home_turn()       # the field's O was lost: its turn is over
+            return
+        if s.closing:
+            if not s.mine:
+                self._finish(*s.closing)    # the bye is with the radio
             return
         if s.mine:
             return                      # our turn still going to the radio
@@ -903,8 +1137,24 @@ class Service:
         if s.heard:
             if now >= s.expect:
                 self._field_turn()      # the home's O was lost: its turn is over
+        elif not s.via:
+            if now - s.on_air_t >= WAIT_S:
+                self._again("No answer from the home station: is it on, on the mail channel, and in range?")
+        # Through the relay: it passes our turn on, the home answers, it passes that on, each in its own time
+        elif s.home_end is not None:
+            if now >= s.home_end + WAIT_S:
+                self._again("The relay didn't pass the home station's answer on")
+        elif s.relay_end is not None:
+            if now >= s.relay_end + WAIT_S + HOME_TURN_S:
+                self._again("No answer from the home station through the relay: is it on, on the mail channel, and "
+                            "in the relay's range?")
         elif now - s.on_air_t >= WAIT_S:
-            self._again("No answer from the home station: is it on, on the mail channel, and in range?")
+            self._again("No answer from the relay: is it on, on the mail channel, and in range?")
+
+
+def _calls(digis):
+    """A path's callsigns, without their has-been-repeated bits"""
+    return [tuple(d[:2]) for d in digis]
 
 
 def split_rest(text, limit):

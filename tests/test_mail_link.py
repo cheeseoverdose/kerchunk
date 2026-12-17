@@ -66,8 +66,10 @@ class AirRadio(trp.FakeRadio):
             self.air_s += d
             self.log.append((t, self.queue[0][1]))
         if self.air_end is not None and t >= self.air_end:
-            _, f = self.queue.pop(0)
             self.air_end = None
+            if not self.queue:
+                return          # packet mode ended while it was sending: the frame went no further
+            _, f = self.queue.pop(0)
             self.tx += 1
             for o in self.others:
                 if not o.sending() and not self.lose(f):
@@ -279,6 +281,10 @@ class TestCheckin(Bench):
         self.assertLessEqual(self.rh.air_s, mf.CHECKIN_AIR_S)
         self.assertTrue(all(len(f) <= 328 for _, f in self.rf.log + self.rh.log))
         self.assertEqual(self.overlaps(), [])
+        # The bye goes on the air (packet mode stays on till the radio has sent it), and the home ends with it
+        self.assertEqual(mail_link.parse(self.rf.frames()[-1].info)["kind"], mail_link.BYE)
+        self.assertTrue([x for x in self.home.logs if x.startswith("Mail check-in")][-1].endswith(
+            "(home): done, %d s on the air" % round(self.rh.air_s)))
 
         # At home: the field's emails ready for the mailbox, attachments and all
         sent = self.home.box("send")
@@ -324,6 +330,9 @@ class TestCheckin(Bench):
         self.assertEqual([(m["state"], m["error"]) for m in self.field.box("sent")],
                          [("mailed", None), ("mailed", "Not taken for: sis@example.net")])
         self.assertEqual(self.field.mail.waiting()["list"], [])
+        # The bye said the field has them: the home doesn't report them again
+        self.assertEqual(self.home.mail.db.execute("SELECT COUNT(*) FROM msgs WHERE box IN ('mailed', 'failed') AND "
+                                                   "reported = 0").fetchone()[0], 0)
 
     def test_lossy_channel(self):
         for seed in range(3):

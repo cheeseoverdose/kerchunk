@@ -21,8 +21,9 @@ Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
   [pi/README.md](pi/README.md#voice-memos).
 - **Email by radio**: write and read email in the field, photos and small
   files included, through a second Tramper Pi at home that fetches and sends it
-  with Gmail. Each check-in stays under 2.5 minutes on the air each way; the
-  format is published in [pi/README.md](pi/README.md#mail).
+  with Gmail, and a third as a relay between them where they can't hear each
+  other (off unless you set one up). Each check-in stays under 2.5 minutes on
+  the air each way; the format is published in [pi/README.md](pi/README.md#mail).
 - **The radio itself**: NZART's repeater maps and 2 m / 70 cm band plan kept
   for the field; each new firmware build fetched from GitHub and installed
   from your phone; the codeplug backed up by itself and edited on the phone.

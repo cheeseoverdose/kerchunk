@@ -40,11 +40,16 @@ CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS revs (name TEXT PRIMARY KEY, n INTEGER NOT NULL);
 """
 DEFAULTS = {
-    "role": "off",              # off, field (this Pi goes tramping) or home (this Pi answers check-ins)
-    "home_call": "",            # field: the home station, with its SSID ("ZL1ABC-10")
+    "role": "off",              # off, field (this Pi goes tramping), home (this Pi answers check-ins) or relay (this
+                                # Pi passes check-ins on between the two)
+    "home_call": "",            # field and relay: the home station, with its SSID ("ZL1ABC-10")
     "field_ssid": 7,            # field: this station's SSID for mail
-    "field_call": "",           # home: the field station it answers ("ZL1ABC-7"); empty: the callsign with SSID 7
+    "field_call": "",           # home and relay: the field station ("ZL1ABC-7"); empty: the callsign with SSID 7
     "home_ssid": 10,            # home: its own SSID
+    "relay": "off",             # field: through the relay off, auto (direct first, the relay if home doesn't answer)
+                                # or always
+    "relay_call": "",           # field: the relay station, with its SSID ("ZL1ABC-2")
+    "relay_ssid": 2,            # relay: its own SSID
     "mhz": 144.650,             # the mail channel: the radio has to be on it
     "answer": True,             # home: answer check-ins (off: it only listens)
     "address": "",              # home: the radio's mailbox (a Gmail address)
@@ -109,11 +114,15 @@ class Store:
             if k not in DEFAULTS or k in ("text_max",):
                 continue
             if k == "role":
-                if v not in ("off", "field", "home"):
-                    raise ValueError("This Pi is off, in the field or at home")
-            elif k in ("home_call", "field_call"):
-                v = _call(v, "The home station" if k == "home_call" else "The field station")
-            elif k in ("field_ssid", "home_ssid"):
+                if v not in ("off", "field", "home", "relay"):
+                    raise ValueError("This Pi is off, in the field, at home or a relay")
+            elif k in ("home_call", "field_call", "relay_call"):
+                v = _call(v, {"home_call": "The home station", "field_call": "The field station",
+                              "relay_call": "The relay"}[k])
+            elif k == "relay":
+                if v not in ("off", "auto", "always"):
+                    raise ValueError("Through the relay: off, auto or always")
+            elif k in ("field_ssid", "home_ssid", "relay_ssid"):
                 v = int(v)
                 if not 0 <= v <= 15:
                     raise ValueError("An SSID is 0 to 15")

@@ -24,7 +24,8 @@ it directly (no router) and runs everything from Safari:
   for another Tramper Pi (which plays it back), or on FM for anyone listening,
   with your callsign in Morse after it.
 - **Mail:** email by radio from the field, photos and small files included,
-  through a second Tramper Pi at home that fetches and sends it with Gmail.
+  through a second Tramper Pi at home that fetches and sends it with Gmail,
+  and if they can't hear each other, a third one between them as a relay.
 - **Radio:** NZART's repeater maps and its 2 m / 70 cm band plan, kept on the
   Pi for the field. The radio's firmware: each new Tramper Nav Basic build
   fetched from GitHub by itself, installed from your phone over the
@@ -401,6 +402,36 @@ waits for the next one. **Stop the check-in** stops it at any time. When the
 home station doesn't answer, the field station calls three more times, then
 gives up.
 
+### Through a relay
+
+Where the field and home stations can't hear each other, a third Tramper Pi
+with its DM-32UV, on a hill between them, can pass the check-in on. On that
+Pi: More > Mail, **Relay**, with your field and home stations' callsigns, its
+own SSID (2) and the mail channel; leave its radio on that channel. All three
+use your callsign, each with its own SSID: the relay's radio sends only frames
+of its own callsign.
+
+The relay transmits only inside a check-in your field station starts, and only
+to pass on your field and home stations' mail frames: it waits for a turn to
+end, then sends it on unchanged, with its callsign marked in the frames' path
+(`ZL1ABC-7>ZL1ABC-10,ZL1ABC-2*`). Every frame then goes on the air twice, so
+each end has half the 2.5 minutes (1 min 13 s) and the relay, which sends both,
+stays within them too.
+
+In the field, More > Mail, **Through a relay**:
+
+- **Off** (the default): straight to the home station.
+- **Auto**: the way that worked last time, at first directly. When the home
+  station doesn't answer two calls, the check-in goes the other way. Through
+  the relay, the field and home stations also hear the copies on their way to
+  it when they're in range of each other; when each heard the other, the next
+  check-in goes directly again, with the full 2.5 minutes.
+- **Always**: every check-in through the relay.
+
+The field and home stations act only on the relay's copies, so being in range
+of each other as well does no harm: it just takes longer. The Mail page says
+which way each check-in went; the relay's Mail page shows what it passed on.
+
 ### The law (New Zealand)
 
 The General User Radio Licence for Amateur Radio Operators (Notice 2025,
@@ -411,7 +442,7 @@ section 6) is what applies. How mail stays inside it:
 | 2: your callsign at least every 15 minutes | Every frame carries your callsign as its sender (the radio refuses any other); the first frames of a check-in and of its answer say in plain text what they are, from whom, and where this page is |
 | 3: amateur purposes, nothing for money | Your own personal email only: nothing for business, no selling |
 | 4: nothing encoded to hide its meaning | The packing (deflate, WebP) is published and described below; nothing is encrypted, and encrypted emails never go on the air |
-| 7: no beacons, repeaters or fixed links | The home station transmits only to answer a check-in you start from the field, on the mail channel, and stops when it ends: your own station under your remote control. It relays no one else's traffic and never transmits on its own |
+| 7: no beacons, repeaters or fixed links | The home station transmits only to answer a check-in you start from the field, on the mail channel, and stops when it ends: your own station under your remote control. The relay, if you use one, transmits only to pass on your own field and home stations' frames inside a check-in you start, and stops when it ends. Neither passes on anyone else's traffic, and neither transmits on its own |
 
 Mail goes on the air in the open: anyone listening can read it. Tell the
 people who write to you, and use the band plan's packet channel (144.650, the
@@ -431,14 +462,16 @@ name's length (8 bits) and name, its length (16 bits) and bytes. Numbers are
 big endian.
 
 A check-in (`mail_link.py`) is AX.25 UI frames (PID F0) between the two
-stations only, never through a digipeater. The information field starts with
+stations only, directly or through your relay: then the relay is the frames'
+one digipeater, and it sends each on unchanged but for its has-been-repeated
+bit, once the sender's turn is over. The information field starts with
 `MAIL`, then the version (1), the kind, the check-in's number (16 bits), the
 turn (8 bits) and how many more frames of this turn follow (8 bits). Then:
 
 | Kind | What follows |
 |---|---|
 | H | field station: a part's number and the number of parts (8 bits each), then that part of: a line of plain text, a zero byte and raw DEFLATE of JSON `{"out": [[number, bytes, crc32], ...], "want": [numbers], "rest": [numbers], "got": [[number, crc32], ...], "budget": seconds}` |
-| L | home station: in parts as H, of JSON `{"send": [[number, bytes, crc32, from, subject], ...], "have": [numbers], "wait": [[number, from, subject, bytes, seconds, flags], ...], "held": count, "results": [[number, "mailed" or "failed", why], ...], "budget": seconds}` |
+| L | home station: in parts as H, of JSON `{"send": [[number, bytes, crc32, from, subject], ...], "have": [numbers], "wait": [[number, from, subject, bytes, seconds, flags], ...], "held": count, "results": [[number, "mailed" or "failed", why], ...], "budget": seconds}`, and through a relay `"direct": true` when the home heard the field's hello directly as well |
 | P | an email's number and the piece's (16 bits each), then up to 232 bytes of the email |
 | O | the end of a turn: flags (8 bits: 1 nothing more to send, 2 no time left for pieces, 4 the last frame), then a report on the other side's emails: a count (8 bits), and for each its number (16 bits), its state (8 bits: 0 all here and its CRC-32 good, 1 these pieces missing, 2 nothing yet) and the count and numbers (16 bits each) of the missing pieces |
 | B | field station, the end: raw DEFLATE of JSON `{"got": [numbers]}` |

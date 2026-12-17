@@ -491,6 +491,8 @@ class Driver:
             self._drop_mail()
             if not st["queued"] and not st["sending"]:
                 self.mail.radio_idle()
+        else:
+            self.mail.radio_idle()      # nothing more goes: a check-in's last frames went, or never will
         if self.mail_pending is not None:
             if st["on"]:
                 self._mail_go(st)

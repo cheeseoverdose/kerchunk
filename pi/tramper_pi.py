@@ -688,7 +688,7 @@ def summary_items(limit=5):
 MAIL_DIR = os.path.join(DATA, "mail")
 _mail = {"db": None}
 mail_lock = threading.Lock()    # one connection, shared by the server's threads in turn
-LIVE = ("asked", "starting", "calling", "exchanging", "hello")
+LIVE = ("asked", "starting", "calling", "exchanging", "hello", "relaying")
 
 
 def mail():
@@ -721,12 +721,14 @@ def checkin_now(db):
     c = db.get("checkin")
     if c and c.get("state") in LIVE:
         asked = c["state"] == "asked"
-        if time.time() - (c.get("at") or c.get("t0") or 0) > (30 if asked else 90):
+        # Through a relay, and on the relay, a turn's answer takes three turns' time: longer between steps
+        slow = c.get("via") or c.get("role") == "relay"
+        if time.time() - (c.get("at") or c.get("t0") or 0) > (30 if asked else 150 if slow else 90):
             why = "The radio's side didn't answer: is the cable's bridge running (More > Weather station)?" if asked \
                 else "The check-in stopped: the radio's side went quiet"
             c = dict(c, state="failed", error=why, step=why, t=time.time())
             db.put("checkin", c, bump="checkin")
-            if c.get("role") == "field":
+            if c.get("role") in ("field", "relay"):
                 db.put("last_checkin", c)
     return c
 
@@ -745,7 +747,7 @@ def mail_status_kw():
         st = db.settings()
         out = {"role": st["role"], "home_call": st["home_call"], "unread": db.unread(), "checkin": checkin_now(db),
                "last": db.get("last_checkin"), "revs": db.revs(), "outbox": len(db.box("out")),
-               "ready": st["role"] == "field" and bool(st["home_call"])}
+               "ready": st["role"] in ("field", "relay") and bool(st["home_call"])}
         if st["role"] == "home":
             out.update(ready=bool(st["address"]) and bool(db.secret()), answer=st["answer"],
                        mailbox=db.get("mailbox"), waiting=len(db.box("wait")))

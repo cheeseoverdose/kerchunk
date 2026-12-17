@@ -505,9 +505,10 @@ class Engine:
         self._event("frame", dir="rx", text=voice_memo.describe(f) if memo else mail_link.describe(f) if mail else
                     ax25.monitor(f), raw=bytes(data).hex())
         if mail:
-            # Mail between our own stations (the field's and the home's SSIDs of one callsign): before the check for
-            # our own frames, which goes by the callsign alone. Direct only: a check-in is never digipeated
-            if self.mail_rx is not None and not f.digis:
+            # Mail between our own stations (the field's, the home's and the relay's SSIDs of one callsign): before
+            # the check for our own frames, which goes by the callsign alone. mail_link.py decides, the relay's path
+            # included
+            if self.mail_rx is not None:
                 self.mail_rx(f)
             return
         src = ax25.call_text(*f.src)
