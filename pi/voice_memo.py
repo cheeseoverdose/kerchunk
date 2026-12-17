@@ -400,6 +400,10 @@ class Service:
         d, self._dropped = self._dropped, set()
         return d
 
+    def wants_packet(self):
+        """Packet mode has to be on: a memo of ours going, or listening for its station asking for what it missed"""
+        return bool(self.out)
+
     def failed(self, why):
         """Nothing can go now (packet mode off, the radio gone): ours still waiting fail"""
         for memo, o in list(self.out.items()):

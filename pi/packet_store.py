@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS revs (name TEXT PRIMARY KEY, n INTEGER NOT NULL);
 """
 
 DEFAULTS = {
-    "on": False,            # packet mode on the radio: the terminal, the mailbox, unproto, heard (APRS messages: always)
+    "on": False,            # packet mode on the radio: the terminal, the mailbox, unproto, heard (APRS messages: always).
+                            # Off again each time the Pi starts (Store._off_at_boot): on only when you turn it on
     "mailbox": True,        # others may connect to the mailbox
     "term_ssid": 0,         # we connect as this SSID of the radio's callsign; others reach the terminal there
     "mailbox_ssid": 1,      # the mailbox's SSID
@@ -78,6 +79,15 @@ DEFAULTS = {
 }
 BEACON_MINUTES = (0, 10, 20, 30, 60)
 MSG_STATES = ("queued", "handed", "sending", "delivered", "sent", "failed", "rejected", "unknown")
+
+
+def boot_id():
+    """This start of the Pi's: the kernel's boot id, new each time it starts (None where there is none)"""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
 
 
 def metres(lat1, lon1, lat2, lon2):
@@ -131,6 +141,17 @@ class Store:
         self.db.executescript(SCHEMA)
         self.db.commit()
         self._writes = 0
+        self._off_at_boot()
+
+    def _off_at_boot(self):
+        """Packet mode starts off each time the Pi starts, whatever it was left at: it answers stations (the mailbox,
+        memos' gaps) only once you have turned it on. A restart of the services alone keeps it as it was"""
+        boot = boot_id()
+        if boot is None or self.get("boot") == boot:
+            return
+        if self.settings()["on"]:
+            self.set_settings({"on": False})
+        self.put("boot", boot)
 
     def close(self):
         self.db.close()

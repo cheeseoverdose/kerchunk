@@ -205,6 +205,16 @@ class TestTwoPis(Bench):
         m = self.a.store.memo_get(mid)
         self.assertEqual((m["state"], m["error"]), ("failed", "packet was turned off"))
 
+    def test_packet_on_for_the_memo_only(self):
+        # Packet off on the sender: the memo still goes, packet mode on for it and off again after; the setting stays off
+        self.a.store.set_settings({"on": False})
+        self.assertTrue(self.until(lambda: not self.ra.on, 5))
+        mid, _ = self.memo(self.a, None)
+        self.assertTrue(self.until(lambda: self.a.store.memo_get(mid)["state"] == "sent", 60))
+        self.assertTrue(self.until(lambda: self.heard(self.b) and self.heard(self.b)[0]["state"] == "heard", 60))
+        self.assertTrue(self.until(lambda: not self.ra.on, 10))
+        self.assertFalse(self.a.store.settings()["on"])
+
     def test_radio_refuses(self):
         self.ra.can_send = False
         mid, _ = self.memo(self.a, None)

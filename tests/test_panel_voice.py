@@ -86,11 +86,11 @@ class TestPanelVoice(unittest.TestCase):
         wav.close()
         self.assertEqual(self.get("/memos/rec/zzzzzzzzzzzz.wav").status_code, 404)
 
-        # As data: to a station, Short; packet turned on for it, the bridge's command, the Codec2 kept
+        # As data: to a station, Short; the bridge's command (packet mode on for it there, the setting left off), the
+        # Codec2 kept
         r = self.post("/api/memos/rec/%s/packet" % rec["id"], {"to": "zl2xyz", "mode": "700C"})
         self.assertEqual(r.status_code, 200, r.get_json())
-        self.assertTrue(r.get_json()["packet_turned_on"])
-        self.assertTrue(db.settings()["on"])
+        self.assertFalse(db.settings()["on"])
         mid = r.get_json()["id"]
         m = db.memo_get(mid)
         self.assertEqual((m["dir"], m["via"], m["peer"], m["mode"], m["state"]), ("out", "packet", "ZL2XYZ", "700C",

@@ -19,6 +19,7 @@ import time
 
 import mail_link
 import packet
+import radio_aprs
 import voice_memo
 
 PKT = 0x2B
@@ -208,6 +209,9 @@ class Driver:
         self.mail = mail_link.Service(self.out.append, mail_dir or os.path.join(
             os.path.dirname(os.path.abspath(self.memo_dir)), "mail"), now=now, wall=wall, log=log)
         self.engine.mail_rx = self.mail.receive
+        # The radio's own APRS beacon, asked for on the APRS page (radio_aprs.py): its APRS state read for the page
+        self.aprs_ctl = radio_aprs.Control(request, status, log, now=now, wall=wall, link_error=link_error,
+                                           no_answer=no_answer)
         self.mail_pending = None            # a check-in asked for: packet mode coming on, the channel to check
         self.user_want = False              # packet on for the owner (the setting, a KISS app), not only for mail
         self.kiss = None
@@ -235,6 +239,7 @@ class Driver:
             self.mail.failed("The radio stopped answering on the cable")
             self._mail_refuse(None)
         self.radio = radio
+        self.aprs_ctl.reset(radio)
         self.supported = self.st = self.msgs = self.serial = None
         self.out.clear()
         self.next_poll = self.next_read = self.next_send = 0.0
@@ -309,7 +314,8 @@ class Driver:
     def _want(self):
         self.user_want = bool(self.settings and (self.settings["on"] or (self.kiss is not None and self.kiss.count())))
         self.engine.beacon_on = self.user_want      # no ID beacon when packet is on only for mail
-        self.want = self.user_want or self.mail_pending is not None or self.mail.wants_packet()
+        self.want = self.user_want or self.mail_pending is not None or self.mail.wants_packet() or \
+            self.memos.wants_packet()
 
     # --- mail: a check-in asked for on the panel ---
     def _mail_command(self, kind, arg):
@@ -374,6 +380,12 @@ class Driver:
 
     def _command(self, kind, arg):
         e = self.engine
+        if kind in ("aprs_beacon", "aprs_region"):     # the radio's own APRS: packet mode or not
+            if self.radio is None:
+                self.aprs_ctl._result("refused", error="The radio isn't answering on the programming cable")
+            else:
+                self.aprs_ctl.command(kind, arg)
+            return
         try:
             if kind == "disconnect":
                 e.disconnect()
@@ -382,14 +394,16 @@ class Driver:
                 raise ValueError("The radio isn't answering on the programming cable")
             if self.supported is False:
                 raise ValueError("The radio's firmware has no packet radio: update Tramper Nav Basic")
+            if kind == "memo":
+                self._memo(arg)         # packet mode on for it (and its station's asking again), off after
+                self._want()
+                return
             if not self.user_want:
                 raise ValueError("Packet is off: turn it on first")
             if kind == "connect":
                 e.connect(arg["call"], arg.get("via", ""))
             elif kind == "line":
                 e.send_line(arg["text"])
-            elif kind == "memo":
-                self._memo(arg)
         except ValueError as ex:
             if kind == "memo":
                 self.store.memo_set(arg.get("id"), state="failed", error=str(ex))
@@ -419,7 +433,7 @@ class Driver:
         if self.st and self.st["on"]:
             if now >= self.next_read or (self.out and now >= self.next_send):
                 return True
-        return self.aprs_work
+        return self.aprs_work or self.aprs_ctl.due(now)
 
     def step(self, now):
         """One exchange with the radio (a few requests at most): the most urgent due"""
@@ -428,12 +442,16 @@ class Driver:
                 self._poll(now)
             elif self.msgs_due:
                 self._msgs()
+            elif self.aprs_ctl.ask is not None:
+                self.aprs_ctl.step(now)     # a beacon asked for on the page: before the routine
             elif self.st and self.st["on"] and now >= self.next_read:
                 self._read(now)
             elif self.st and self.st["on"] and self.out and now >= self.next_send:
                 self._send(now)
             elif self.aprs_work:
                 self._aprs(now)
+            elif self.aprs_ctl.due(now):
+                self.aprs_ctl.step(now)
         except Unsupported:
             self.supported = False
             self.engine.drop_all("the radio's firmware has no packet radio")

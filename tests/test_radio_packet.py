@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
 import ax25          # noqa: E402
@@ -221,6 +222,29 @@ class Pi:
             else:
                 out.append(r["text"])
         return out
+
+
+class TestOffAtBoot(unittest.TestCase):
+    """Packet mode starts off each time the Pi starts: the setting doesn't outlast a start of the Pi, only a restart of
+    the services"""
+
+    def test_off_at_boot(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(packet_store, "boot_id", return_value="boot-1"):
+            path = os.path.join(d, "packet.db")
+            s = packet_store.Store(path)
+            s.set_settings({"on": True, "mailbox": False})
+            s.close()
+            s = packet_store.Store(path)                    # the services restarted: as it was
+            self.assertTrue(s.settings()["on"])
+            s.close()
+            with mock.patch.object(packet_store, "boot_id", return_value="boot-2"):
+                s = packet_store.Store(path)                # the Pi started again: off, the rest kept
+                self.assertEqual((s.settings()["on"], s.settings()["mailbox"]), (False, False))
+                s.set_settings({"on": True})
+                s.close()
+                s = packet_store.Store(path)
+                self.assertTrue(s.settings()["on"])
+                s.close()
 
 
 class Bench(unittest.TestCase):

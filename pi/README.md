@@ -267,6 +267,19 @@ brought here).
   its power and aerial (PHG), and **Message** to write to it. **Show them
   all** zooms the map to every station; **Clear the list** starts again.
 - **Messages** is the APRS messenger (see Packet radio below).
+- **Beacon** sends the radio's own APRS beacon now, as its Tools > APRS >
+  **Send position now** does: on the radio's APRS frequency whatever channel
+  it is on (it tunes there, waits for a clear channel, sends, then goes back
+  to your channel exactly as it was), at its APRS power, with its symbol,
+  comment and path. Pick the **callsign suffix** (the SSID: -7 handheld, -9
+  car and so on) and the **weather in it** first: off, in the beacon (the
+  DROP's temperature, humidity and pressure at the start of its comment), or
+  as a weather station (also sent as your callsign -13 once you have stood
+  still for 3 minutes). The radio keeps both, for its own beacons too. The Pi
+  reads the radio's APRS frequency first and sends nothing unless it is New
+  Zealand's 144.575 MHz (or 432.575 on 70 cm); **Set the radio to 144.575
+  MHz** sets it. It says when the beacon went, and what went. Picking the
+  weather from here needs Tramper Nav Basic from 17 December 2026 on.
 
 It reads plain, compressed and Mic-E positions (Kenwood and Yaesu handhelds
 and mobiles), objects and items (a repeater, an event), status reports,
@@ -292,7 +305,8 @@ and reading them here marks them read on the radio too. The radio keeps its
 last 8; the Pi keeps them all. Deleting a conversation here deletes it from
 the radio's list too.
 
-**Packet on** (the button at the top, or the switch on the Summary) makes the radio hand every frame it
+**Packet on** (the button at the top, the switch on the Summary, or Listen on
+the APRS page; off each time the Pi starts) makes the radio hand every frame it
 hears on its channel to the Pi and send the Pi's: on the APRS frequency and on
 any other FM channel. The status strip shows **PKT** while it is on, and
 **TX PKT** while it sends. Sending needs an FM simplex channel in the amateur
@@ -328,7 +342,8 @@ two ways:
 
 - **As data** (for a Tramper Pi): the recording in Codec2 (**Clear**, 1300
   bit/s, or **Short**, 700 bit/s), sent in packet frames through the radio's
-  modem, to a callsign or (left empty) to anyone. Packet goes on for it. A 10 s
+  modem, to a callsign or (left empty) to anyone. Packet goes on for it, and off
+  again after (unless you had it on). A 10 s
   memo takes about 30 s on the air in Clear, 20 s in Short. Another Tramper Pi
   with packet on puts it back together and plays it under Messages > Voice,
   with a badge until you've heard it. When the memo was for that station, it asks once

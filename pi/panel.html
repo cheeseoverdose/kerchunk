@@ -265,6 +265,8 @@ body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
 #ap-skv div:nth-child(even) { white-space:normal; word-break:break-word; }
 .ap-link { display:block; margin:10px 2px 2px; color:var(--accent); font-size:15px; text-decoration:none; }
 #s-aprs .ap-link { display:none; }
+.ap-lbl { display:block; color:var(--dim); font-size:14px; margin-top:14px; }
+.ap-dis { opacity:.4; pointer-events:none; }
 #s-aprs .msplit { display:block; }
 
 /* iPad in landscape, a laptop: a sidebar for the tabs, a list beside what it opens. The width alone decides it, so the
@@ -653,6 +655,7 @@ body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
     <div class="seg3" id="ap-seg">
       <button data-a="st" class="on">Stations <span class="ap-n" id="ap-n"></span></button>
       <button data-a="msg">Messages<span class="badge" id="ap-b-msg" hidden></span></button>
+      <button data-a="bc">Beacon</button>
     </div>
     <div id="ap-st">
       <div class="card">
@@ -666,6 +669,29 @@ body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
         every APRS station in range, and those digipeaters and iGates send on. Its own APRS carries on as before.</p>
     </div>
     <div id="ap-msg" hidden></div>
+    <!-- The radio's own beacon, sent from here (radio_aprs.py): the suffix and the weather picked first -->
+    <div id="ap-bc" hidden>
+      <div class="card">
+        <h2>Your beacon</h2>
+        <div class="kv" id="ap-bkv"></div>
+        <p class="note warn" id="ap-bwarn" hidden></p>
+        <div class="btns" id="ap-bfixbox" hidden><button id="ap-bfix" data-dm32>Set the radio to 144.575 MHz</button></div>
+        <label class="field" style="margin:14px 0 0"><span>Callsign suffix (SSID)</span><select id="ap-bssid" data-dm32></select></label>
+        <span class="ap-lbl">Weather in it</span>
+        <div class="seg three" id="ap-bwx" style="margin:6px 0 0">
+          <button data-w="off"><span>Off</span><small>none</small></button>
+          <button data-w="comment"><span>In the beacon</span><small>°C, %, hPa</small></button>
+          <button data-w="station"><span>Weather station</span><small>also as -13</small></button>
+        </div>
+        <p class="note" id="ap-bwxnote"></p>
+        <button class="primary wide" id="ap-bsend" data-dm32 style="margin-top:12px">Send a beacon now</button>
+        <p class="note" id="ap-bres" hidden></p>
+      </div>
+      <p class="note">It goes as the radio's Tools &gt; APRS &gt; Send position now: on the radio's APRS frequency,
+        whatever channel it is on (it tunes there, waits for a clear channel, sends, then goes back to your channel), at
+        its APRS power, with its symbol, comment and path. The suffix and the weather you pick stay set on the radio, for
+        its own beacons too.</p>
+    </div>
   </div>
 </section>
 
@@ -1488,7 +1514,8 @@ async function pkPoll() {
     if (aprsOn() && r.aprs !== pkRevs.aprs) { pkRevs.aprs = r.aprs; await loadConvs(); }
     if (tab === "mail" && r.mail !== pkRevs.mail) { pkRevs.mail = r.mail; await loadMail(); }
     if (tab === "heard" && r.heard !== pkRevs.heard) { pkRevs.heard = r.heard; await loadHeard(); }
-    if (cur === "s-aprs") { drawAprsHead(j); if (r.stations !== pkRevs.stations || Date.now() - apLoaded > 30000) await loadStations(); }
+    if (cur === "s-aprs") { drawAprsHead(j); drawBeacon(j);
+      if (r.stations !== pkRevs.stations || Date.now() - apLoaded > 30000) await loadStations(); }
   } catch (e) {}
   pkT = setTimeout(pkPoll, cur === "s-pkt" && (pkTab === "term" || pkTab === "heard") ? 800 : 1500);
 }
@@ -1713,7 +1740,7 @@ function apMsgHere(here) {
 function apSegSet(a) {
   apSeg = a;
   for (const b of $("ap-seg").children) b.classList.toggle("on", b.dataset.a === a);
-  hid($("ap-st"), a !== "st"); hid($("ap-msg"), a !== "msg");
+  hid($("ap-st"), a !== "st"); hid($("ap-msg"), a !== "msg"); hid($("ap-bc"), a !== "bc");
   if (a === "msg") { pkRevs.aprs = undefined; pkPoll(); }
 }
 for (const b of $("ap-seg").children) b.onclick = () => apSegSet(b.dataset.a);
@@ -1844,6 +1871,65 @@ $("ap-clear").onclick = async () => {
 $("ap-on").onchange = async () => {
   try { await api("/api/packet/settings", { body: { on: $("ap-on").checked } }); pkPoll(); }
   catch (e) { toast(e.message); $("ap-on").checked = !$("ap-on").checked; } };
+// The beacon: the radio's own (radio_aprs.py), sent from here with the suffix and the weather picked. The choices show
+// the radio's until changed here, and its again once sent
+const SSID_HINT = ["no suffix: home station", "another station", "another station", "another station", "another station",
+  "phone app", "special event, camping", "handheld", "boat, second car", "car", "iGate, internet", "balloon, aircraft",
+  "tracker", "weather station", "truck", "another station"];
+const LAST_WHY = { interval: "on its interval", smart: "SmartBeaconing", turn: "a turn", distance: "its distance",
+  ptt: "after PTT", manual: "by hand", boot: "at start-up", first: "its first" };
+let apB = { ssid: null, wx: null, edited: false, asked: 0 }, apR = null;
+for (let i = 0; i < 16; i++) { const o = document.createElement("option"); o.value = i;
+  o.textContent = (i ? "-" + i : "0") + ": " + SSID_HINT[i]; $("ap-bssid").appendChild(o); }
+function drawBeacon(j) {
+  const r = apR = j.aprs_radio, res = j.aprs_beacon, now = Date.now() / 1000, rows = [];
+  if (!r) rows.push(["Radio", "not on the cable"]);
+  else if (!r.built) rows.push(["Radio", "its firmware has no APRS"]);
+  else {
+    rows.push(["Sends as", r.call || "no callsign"], ["APRS frequency", r.freq_hz ? mhz(r.freq_hz) : "none"],
+      ["Last beacon", r.last_t ? ago(now - r.last_t) + (LAST_WHY[r.last_why] ? ", " + LAST_WHY[r.last_why] : "") : "none yet"],
+      ["Automatic beacons", r.auto ? "on" : "off"]);
+    if (r.path) rows.push(["Path", r.path]);
+  }
+  const kv = $("ap-bkv"), key = JSON.stringify(rows);
+  if (kv.dataset.k !== key) { kv.dataset.k = key; kv.textContent = "";
+    for (const [k, v] of rows) { const a = document.createElement("div"), b = document.createElement("div"); a.textContent = k; b.textContent = v; kv.append(a, b); } }
+  const wrongHz = !!(r && r.built && !r.freq_ok);
+  const warn = wrongHz ? "The radio's APRS frequency is " + mhz(r.freq_hz) + ", not New Zealand's 144.575 MHz: the Pi won't send a beacon on it." :
+    r && r.built ? r.block_text || "" : "";
+  txt($("ap-bwarn"), warn); hid($("ap-bwarn"), !warn); hid($("ap-bfixbox"), !wrongHz);
+  if (r && r.built && !apB.edited) { apB.ssid = r.ssid; apB.wx = r.wx; }
+  if (document.activeElement !== $("ap-bssid") && apB.ssid !== null && $("ap-bssid").value !== String(apB.ssid)) $("ap-bssid").value = apB.ssid;
+  for (const b of $("ap-bwx").children) b.classList.toggle("on", b.dataset.w === apB.wx);
+  const settable = !!(r && r.wx_settable);
+  $("ap-bwx").classList.toggle("ap-dis", !settable);
+  const rd = S && S.bridge && S.bridge.reading;
+  txt($("ap-bwxnote"), r && r.built && !settable ? "Update Tramper Nav Basic (More > Firmware) to pick this here. Until then it goes as set on the radio (Tools > APRS > Send weather)." :
+    apB.wx === "off" ? "No weather in it." : rd ? "From the DROP: " + [fmt(rd.temp_c, 1, " °C"), fmt(rd.rh, 0, " %"), fmt(rd.press_hpa, 0, " hPa")].join(", ") +
+    (apB.wx === "station" ? ". As a weather station the radio also sends it as your callsign -13, once it has stood still 3 minutes." : ".") :
+    "No reading from the DROP now: the beacon goes without weather.");
+  $("ap-bsend").disabled = !!(r && r.built && (wrongHz || r.block_text)) || !r || !r.built;
+  // Asked for here, and the bridge hasn't said anything newer yet: it's on its way to the radio
+  if (apB.asked && !(res && res.t * 1000 >= apB.asked - 2000) && Date.now() - apB.asked < 15000) {
+    txt($("ap-bres"), "Asking the radio…"); hid($("ap-bres"), false); cls($("ap-bres"), "note"); return; }
+  const fresh = res && now - res.t < 600;
+  const words = { sending: "Asking the radio…", waiting: res && res.note, done: res && res.note,
+    sent: res && "Sent " + clock(res.t) + (res.info ? ": " + res.info : ""), failed: res && res.error, refused: res && res.error,
+    unknown: res && res.error };
+  txt($("ap-bres"), fresh ? words[res.state] || "" : ""); hid($("ap-bres"), !fresh);
+  cls($("ap-bres"), "note" + (fresh && ["failed", "refused", "unknown"].includes(res.state) ? " warn" : fresh && res.state === "sent" ? " good" : ""));
+}
+$("ap-bssid").onchange = () => { apB.ssid = Number($("ap-bssid").value); apB.edited = true; };
+for (const b of $("ap-bwx").children) b.onclick = () => { apB.wx = b.dataset.w; apB.edited = true; if (PK) drawBeacon(PK); };
+$("ap-bsend").onclick = async () => {
+  try { await api("/api/aprs/beacon", { body: { ssid: Number($("ap-bssid").value), wx: apR && apR.wx_settable ? apB.wx : null } });
+    apB.edited = false; apB.asked = Date.now(); txt($("ap-bres"), "Asking the radio…"); hid($("ap-bres"), false); setTimeout(pkPoll, 300); }
+  catch (e) { toast(e.message); } };
+$("ap-bfix").onclick = async () => {
+  if (!await ask("Set the radio's APRS frequency to New Zealand's, 144.575 MHz? It's the radio's Tools > APRS > Frequency.", "Set it")) return;
+  try { await api("/api/aprs/region", { body: {} }); apB.asked = Date.now(); toast("Setting it on the radio…"); setTimeout(pkPoll, 800); }
+  catch (e) { toast(e.message); } };
+
 // Whether it's hearing APRS: the radio on the cable, packet mode on (Listen), on an FM channel, on an APRS frequency
 function drawAprsHead(j) {
   const st = j.status, on = !!(j.settings && j.settings.on), now = apNow();
@@ -1926,7 +2012,7 @@ function vSel() {
   document.querySelectorAll("#v-mode button").forEach(b => b.classList.toggle("on", b.dataset.m === V.mode));
   hid($("v-data"), V.how !== "packet"); hid($("v-fm"), V.how !== "fm");
   $("v-go").toggleAttribute("data-dm32", V.how === "packet" || (V.how === "fm" && V.fmVia === "radio"));
-  txt($("v-air"), "About " + vAir(r.ms, V.mode) + " s on the air in packet frames, each with your callsign. Packet goes on for it.");
+  txt($("v-air"), "About " + vAir(r.ms, V.mode) + " s on the air in packet frames, each with your callsign. Packet goes on for it, and off after.");
 }
 function vList() {
   const box = $("v-list"); box.textContent = "";
@@ -1974,7 +2060,7 @@ $("v-go").onclick = async () => {
     if (V.how === "fm") { const r = await api("/api/memos/rec/" + V.sel + "/fm", { body: {} });
       toast(r.via === "card" ? (r.vox ? "Sending: the radio keys itself (VOX)" : "Hold the radio's PTT when the countdown says") : "On its way to the radio"); }
     else { const j = await api("/api/memos/rec/" + V.sel + "/packet", { body: { to: $("v-to").value, mode: V.mode } });
-      toast(j.packet_turned_on ? "Packet is on now: sending" : "Sending"); }
+      toast("Sending"); }
     vLoad(true);
   } catch (e) { toast(e.message); }
 };

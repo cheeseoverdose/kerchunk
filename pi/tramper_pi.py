@@ -53,6 +53,7 @@ import mail_format as mf  # noqa: E402
 import mail_home    # noqa: E402
 import mail_store   # noqa: E402
 import packet_store  # noqa: E402
+import radio_aprs  # noqa: E402
 import radio_panel  # noqa: E402
 import voice_memo   # noqa: E402
 DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
@@ -1698,7 +1699,9 @@ def api_packet():
     with pkt_lock:
         db = pkt()
         mycall = db.get("mycall")
-        out = {"status": bridge_status().get("packet"), "service": bridge_status().get("service"),
+        br = bridge_status()
+        out = {"status": br.get("packet"), "service": br.get("service"), "aprs_radio": br.get("aprs_radio"),
+               "aprs_beacon": br.get("aprs_beacon"),
                "settings": db.settings(), "mycall": mycall, "revs": db.revs(), "recent": db.get("recent", []),
                "unread": {"aprs": db.aprs_unread(), "mail": db.mail_unread(mycall)},
                "term": db.term_after(after, 400 if after else 300)}
@@ -1785,6 +1788,41 @@ def api_aprs():
     fix = info.get("fix")
     me = {"lat": fix["lat"], "lon": fix["lon"], "now": "fix" in (info.get("flags") or [])} if fix else None
     return jsonify(stations=stations, echo=echo, rev=rev, me=me, call=(br.get("packet") or {}).get("call"))
+
+
+def from_panel():
+    """A request that puts something on the air comes from the panel only (X-Tramper, which a page from anywhere else
+    can't send without asking the Pi first, and the Pi never agrees)"""
+    if request.headers.get("X-Tramper") != "1":
+        abort(403)
+
+
+@app.route("/api/aprs/beacon", methods=["POST"])
+def api_aprs_beacon():
+    """The radio's own APRS beacon, now (radio_aprs.py): on its APRS frequency, with this SSID (0-15) and the weather in
+    it or not ("comment", "off", "station"; none: as the radio has it). The bridge asks the radio, and says how it went
+    in its status (aprs_beacon)"""
+    from_panel()
+    j = request.get_json(force=True) or {}
+    ssid, wx = j.get("ssid"), j.get("wx")
+    if ssid is not None:
+        ssid = int(ssid)
+        if not 0 <= ssid <= 15:
+            raise ValueError("The SSID is 0 to 15")
+    if wx is not None and wx not in radio_aprs.WX:
+        raise ValueError("Weather: off, in the beacon or a weather station")
+    with pkt_lock:
+        pkt().add_cmd("aprs_beacon", {"ssid": ssid, "wx": wx})
+    return ok()
+
+
+@app.route("/api/aprs/region", methods=["POST"])
+def api_aprs_region():
+    """The radio's APRS frequency to New Zealand's (144.575 MHz), as Tools > APRS > Frequency sets it"""
+    from_panel()
+    with pkt_lock:
+        pkt().add_cmd("aprs_region", {})
+    return ok()
 
 
 @app.route("/api/aprs", methods=["DELETE"])
@@ -1954,7 +1992,8 @@ def api_memo_rec_delete(rid):
 
 @app.route("/api/memos/rec/<rid>/packet", methods=["POST"])
 def api_memo_packet(rid):
-    """Send a recording as packet data: to a station (its Tramper Pi plays it), or to anyone. Packet goes on for it"""
+    """Send a recording as packet data: to a station (its Tramper Pi plays it), or to anyone. Packet mode goes on for it
+    and off after, unless you had it on"""
     folder = rec_dir(rid)
     j = request.get_json(force=True) or {}
     to = packet_store.norm_call(j["to"]) if str(j.get("to") or "").strip() else None
@@ -1966,12 +2005,9 @@ def api_memo_packet(rid):
     memo_bits(folder, mode)
     with pkt_lock:
         db = pkt()
-        was_on = db.settings()["on"]
-        if not was_on:
-            db.set_settings({"on": True})
         mid = db.memo_add("out", "packet", peer=to, rec=rid, mode=mode, ms=meta["ms"], state="queued")
         db.add_cmd("memo", {"id": mid})
-    return ok(id=mid, packet_turned_on=not was_on)
+    return ok(id=mid)
 
 
 @app.route("/api/memos/rec/<rid>/fm", methods=["POST"])
