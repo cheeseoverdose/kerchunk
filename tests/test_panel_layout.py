@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # test_panel_layout.py - the phone panel's five tabs (pi/panel.html, pi/tramper_pi.py): every element the page's script
 # asks for by id is in the page, every link to a page goes somewhere, the status carries what the Summary and the
-# badges show, the Summary's list of what's new, and pictures go out only in modes under 2.5 minutes on the air.
+# badges show, the Summary's list of what's new, pictures go out only in modes under 2.5 minutes on the air, and the
+# GPS tab's map gets its script and the radio's two map files (and nothing else from that folder).
 #
 #   python3 -m unittest discover -s tests
 
@@ -61,6 +62,11 @@ class TestPanelPage(unittest.TestCase):
         self.assertIn("@media (min-width: 1000px)", self.page)
         self.assertIn('matchMedia("(min-width: 1000px)")', self.js)
 
+    def test_map(self):
+        self.assertIn('<script src="/map.js"></script>', self.html)
+        for name in tramper_pi.MAP_FILES:
+            self.assertIn('"/maps/%s"' % name, self.js)
+
 
 class TestPanelStatus(unittest.TestCase):
     @classmethod
@@ -101,6 +107,26 @@ class TestPanelStatus(unittest.TestCase):
         db.aprs_read("ZL2XYZ-7")
         self.assertEqual(self.get("/api/summary").get_json()["items"], [])
         db.aprs_delete("ZL2XYZ-7")          # the module, and so its packet file, is shared with the other tests
+
+    def test_map_files(self):
+        r = self.get("/map.js")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("javascript", r.headers["Content-Type"])
+        self.assertIn(b"class TramperMap", r.data)
+        r.close()
+        for name in tramper_pi.MAP_FILES:
+            r = self.get("/maps/" + name)
+            self.assertEqual(r.status_code, 200, name)
+            self.assertIn("ETag", r.headers)
+            self.assertEqual(int(r.headers["Content-Length"]), os.path.getsize(os.path.join(tramper_pi.MAPS, name)))
+            etag = r.headers["ETag"]
+            r.close()
+            # The phone asks again each time and gets "not modified" while the file is the same
+            r = self.c.get("/maps/" + name, base_url="http://localhost", headers={"If-None-Match": etag})
+            self.assertEqual(r.status_code, 304, name)
+            r.close()
+        for bad in ("README.md", "..%2Fpanel.html", "../tramper_pi.py", "nope.bin"):
+            self.assertEqual(self.get("/maps/" + bad).status_code, 404, bad)
 
 
 if __name__ == "__main__":

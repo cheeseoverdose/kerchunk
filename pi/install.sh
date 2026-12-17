@@ -1,8 +1,9 @@
 #!/bin/sh
 # install.sh - turn a Raspberry Pi running Raspberry Pi OS Lite into the radio's companion: the Kestrel DROP to radio
-# bridge, the radio's GPS copy, SSTV sending and colour SSTV receiving, packet radio, email by radio (to and from a home
-# station's Gmail), the radio's firmware updates and codeplug backups, NZART's repeater maps and band plans, with its
-# own Wi-Fi hotspot and a control panel for your phone, all started at power-up and nothing else. Run it once, with the Pi on the internet by Ethernet:
+# bridge, the radio's GPS copy on a topographic map of the North Island, SSTV sending and colour SSTV receiving, packet
+# radio, email by radio (to and from a home station's Gmail), the radio's firmware updates and codeplug backups, NZART's
+# repeater maps and band plans, with its own Wi-Fi hotspot and a control panel for your phone, all started at power-up
+# and nothing else. Run it once, with the Pi on the internet by Ethernet:
 #
 #     sudo sh install.sh                                   asks for a password for the Pi's Wi-Fi
 #     sudo sh install.sh --wifi-password 'longpassword'    the same without asking
@@ -53,7 +54,9 @@ install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nza
 	mail_home.py /opt/tramper-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
-	mail_format.py mail_filter.py /opt/tramper-pi/
+	mail_format.py mail_filter.py map.js /opt/tramper-pi/
+install -d /opt/tramper-pi/maps             # the GPS page's map: the radio's own basemap and height map
+install -m 644 maps/basemap.bin maps/north-island.topo /opt/tramper-pi/maps/
 rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge
 [ -x /opt/tramper-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tramper-pi/venv
 /opt/tramper-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"

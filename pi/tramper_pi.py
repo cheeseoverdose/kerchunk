@@ -1337,6 +1337,24 @@ def index():
     return send_from_directory(HERE, "panel.html")
 
 
+# The GPS page's map: map.js draws it on the phone from the radio's own two map files, kept in maps/ (install.sh puts
+# them beside the panel). They change only with an update, so a phone asks each time whether its copy is current
+MAPS = os.environ.get("TRAMPER_MAPS", os.path.join(HERE, "maps"))
+MAP_FILES = ("basemap.bin", "north-island.topo")
+
+
+@app.route("/map.js")
+def map_js():
+    return send_from_directory(HERE, "map.js", mimetype="text/javascript", max_age=0)
+
+
+@app.route("/maps/<name>")
+def map_file(name):
+    if name not in MAP_FILES:
+        abort(404)
+    return send_from_directory(MAPS, name, mimetype="application/octet-stream", max_age=0)
+
+
 @app.route("/manifest.json")
 def manifest():
     return jsonify(name="Tramper Pi", short_name="Tramper Pi", start_url="/", display="standalone",

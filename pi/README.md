@@ -10,8 +10,10 @@ it directly (no router) and runs everything from Safari:
   180), shown live while it comes in. Save any of them to Photos, or send one on.
 - **GPS:** the radio's track, waypoints and courses, copied to the Pi by
   itself each time the programming cable goes in (only what's new after the
-  first time). Each day's walk drawn with its height profile, and GPX files
-  for any maps app. The radio's GPS also sets the Pi's clock.
+  first time). Each day's walk on the radio's own topographic map of the
+  North Island (contour lines, DOC tracks and huts, peaks, rivers, towns),
+  with its height profile, and GPX files for any maps app. The radio's GPS
+  also sets the Pi's clock.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable.
 - **Packet:** APRS text messages with other stations, and packet radio
@@ -205,6 +207,26 @@ or writes over its oldest points, so copy before you clear the radio. The
 waypoints the radio no longer has stay on the Pi too. **Save this day as GPX** or
 **Save every day as GPX** gives a GPX file: Safari puts it in Files, and Gaia GPS,
 OsmAnd or Topo GPS open it.
+
+### The map
+
+The GPS tab's map is the radio's own: the same basemap and height map, so it
+shows what the radio shows, and it needs no internet. Drag to move it, pinch
+or use **+** and **−** to zoom (or the scroll wheel on a laptop), and
+double-tap to zoom in. **◎** goes close in to where the radio is (with no
+position yet, to the day's walk); **⤢** fills the screen with the map, and
+**✕** brings it back.
+
+Contour lines come in as you zoom in: every 200 m, then 100, 50 and 20 m,
+with every fifth line darker; the scale in the corner says which. Close in,
+near the DOC tracks and huts, they are drawn from a height every 32 m, as close
+as the 1:50,000 map's. The DOC tracks are white dashes; huts are orange, peaks
+white triangles with their heights. Your walk is pink, the radio's waypoints
+yellow and its position blue. Choosing a day in the list shows that day's walk.
+
+The map is an overview, not a topographic map to navigate by: carry the
+1:50,000 map and a compass. Where it comes from, and how to update it with a
+newer firmware's map, is in [maps/README.md](maps/README.md).
 
 ## Packet radio
 
@@ -488,7 +510,8 @@ The weather sentences and the GPS copy share the cable: the Pi takes turns.
 - **Tests:** `python3 -m unittest discover -s tests` from the repository's top
   folder: packet radio against a stand-in for the radio, two Pis talking, the
   firmware builds and NZART's maps against stand-ins for GitHub and
-  nzart.org.nz, the codeplug backups and the Radio tab. With a Tramper Nav
+  nzart.org.nz, the codeplug backups and the Radio tab. With node installed
+  they also check the map reads the radio's map files as the radio does. With a Tramper Nav
   Basic checkout beside it (`RFOUNDRY_CHECKOUT=../tramper-nav-basic`, cpsSim
   built) they also drive RadioFoundry's tools against a simulated radio, and
   with `RFOUNDRY_EDITOR` (the site's build) the Codeplug Editor in a headless

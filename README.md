@@ -9,7 +9,8 @@ Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
   card and the APRS-K1 cable), and keep every picture the radio hears or
   sends, decoded in colour.
 - **The radio's GPS copy**: its tracks, waypoints and courses, copied to the
-  Pi whenever the programming cable is in, as GPX files and a map of each day.
+  Pi whenever the programming cable is in, as GPX files and each day on the
+  radio's own topographic map (contours, DOC tracks and huts), offline.
 - **Kestrel DROP weather** into the radio (ballistics, Home, APRS beacons).
 - **Packet radio and APRS messages**: text messages with delivery receipts,
   a terminal for BBSs and nodes, your own mailbox, the channel's chat, the

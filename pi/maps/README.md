@@ -1,0 +1,43 @@
+# The GPS page's map
+
+The GPS page draws the radio's own map, from the same two files the radio uses. The Pi serves them to the page, so the
+map works in the field with no internet.
+
+| File | What it is | Size |
+|---|---|---|
+| `basemap.bin` | The radio's built-in basemap: the coast, lakes, rivers and streams, roads, DOC tracks, huts, peaks, spot heights and towns of the North Island. The bytes of `nav_basemap` in Tramper Nav Basic's `core/navigate/basemap_data.c` (format: `docs/spec/navigate.md` section 7) | 203 KB |
+| `north-island.topo` | The height map the radio draws its contour lines from: a height every 160 m everywhere, every 32 m within about 2 km of a DOC track or hut. The same file the contour map loader puts in the radio (format: `docs/spec/navigate.md` section 9) | 6.5 MB |
+
+Both are from Tramper Nav Basic at 357ffa1. `tests/test_map_js.py` checks that `map.js` reads them exactly as the
+radio's readers do.
+
+## Sources and licenses
+
+| Layer | Source | License |
+|---|---|---|
+| Heights, contour lines, the coast, peak and spot heights | Toitū Te Whenua Land Information New Zealand: the New Zealand Contour-Interpolated 8m DEM | CC BY 4.0 |
+| Peak and town names | Toitū Te Whenua LINZ: the New Zealand Gazetteer | CC BY 4.0 |
+| Lakes, streams near the tracks, wide rivers | Toitū Te Whenua LINZ: NZ Lake Polygons (Topo, 1:50k), NZ River Name Lines and Polygons (Pilot) | CC BY 4.0 |
+| Huts and tracks | Crown Copyright: Department of Conservation Te Papa Atawhai 2026 (DOC Huts, DOC Walking Experiences) | CC BY 4.0 |
+| Rivers away from the tracks, roads, the larger towns | Natural Earth | public domain |
+
+Contains data sourced from Toitū Te Whenua Land Information New Zealand and the Department of Conservation, licensed
+for reuse under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The map shows this credit in its corner.
+
+The map is an overview, not a topographic map. The coast and the larger rivers away from the tracks can be a few
+hundred meters out, and the contour lines are no better than the 1:50,000 map they were made from. Huts and tracks
+are DOC's lists when the firmware was built, open or not: check with DOC before you count on one. Carry a map and
+compass in the hills.
+
+## Updating them
+
+With a newer Tramper Nav Basic checkout beside this one:
+
+```
+python3 -c "import re,sys; s=open(sys.argv[1]).read(); s=s[s.index('nav_basemap['):]; s=s[s.index('{')+1:s.index('}')]; open(sys.argv[2],'wb').write(bytes(int(x,16) for x in re.findall(r'0x([0-9A-Fa-f]{2})',s)))" ../tramper-nav-basic/core/navigate/basemap_data.c pi/maps/basemap.bin
+```
+
+For the height map, copy the `north-island.topo` you load into the radio, or make one with the firmware's
+`tools/gen_topo.py --out north-island.topo` (it fetches LINZ's public elevation data; no account needed). Then run
+`python3 -m unittest discover -s tests -p test_map_js.py`: with new files the checks against the radio's readers are
+skipped and the rest still run. Install again on the Pi to put them in `/opt/tramper-pi/maps`.
