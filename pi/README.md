@@ -19,6 +19,9 @@ it directly (no router) and runs everything from Safari:
   also sets the Pi's clock.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable.
+- **APRS:** the stations around you on the map (cars, walkers, digipeaters,
+  iGates, weather stations, repeaters), each with its symbol, trail, distance
+  and bearing, comment and weather, and the APRS messenger beside them.
 - **Packet:** APRS text messages with other stations, and packet radio
   through the radio: a terminal for BBSs, nodes and other stations, your own
   mailbox others connect to, the channel's chat, the stations heard. The
@@ -39,7 +42,7 @@ it directly (no router) and runs everything from Safari:
 The page has five tabs: **Summary** (the radio, the GPS, the weather and packet
 at a glance, what's new, and **Check in now** for mail), **Messages** (APRS,
 mail and voice memos), **Pictures** (sent and heard, and **Send a picture**), **GPS** and
-**More** (repeater maps, band plans, packet radio, the weather station,
+**More** (repeater maps, band plans, APRS, packet radio, the weather station,
 firmware, codeplug backups, your settings and the Pi). A page under More or
 Pictures has a back button at the top.
 
@@ -232,6 +235,37 @@ The map is an overview, not a topographic map to navigate by: carry the
 1:50,000 map and a compass. Tap the credit in its corner for where it comes
 from; how to update it with a newer firmware's map is in
 [maps/README.md](maps/README.md).
+
+## APRS
+
+More > **APRS**: every APRS station the radio hears, on the map and in a
+list, with the APRS messenger on the same page (it's the one under Messages,
+brought here).
+
+- **Listen** at the top is packet mode: the radio hands the Pi everything it
+  hears on its channel, while its own APRS carries on as before (beacons,
+  messages, digipeating). Put the radio on **144.575 MHz**, New Zealand's APRS
+  channel (432.575 MHz on 70 cm); the top line says when it's on another
+  frequency, and when your own beacon last went out through a digipeater.
+- **The map** is the GPS page's (the radio's own map and contour lines), with
+  each station's symbol (a car, a walker, a house, a digipeater's star, an
+  iGate's diamond), its callsign, a dashed trail of where it has been, and an
+  arrow while it moves. The ring says how it was heard: green direct, blue
+  through a digipeater, purple from the internet through an iGate. Faded:
+  not heard for half an hour. Your radio's position is the blue dot. Tap a
+  station for its details.
+- **Stations** lists them, the newest first, with distance and bearing from
+  your radio, for the last 1, 3, 12 or 24 hours. A station's details: when and
+  how it was heard (the digipeaters), its position, speed and heading, height,
+  comment and status, weather (temperature, humidity, pressure, wind, rain),
+  its power and aerial (PHG), and **Message** to write to it. **Show them
+  all** zooms the map to every station; **Clear the list** starts again.
+- **Messages** is the APRS messenger (see Packet radio below).
+
+It reads plain, compressed and Mic-E positions (Kenwood and Yaesu handhelds
+and mobiles), objects and items (a repeater, an event), status reports,
+weather stations, raw NMEA and what an iGate passes on from the internet. The
+Pi keeps each station for 48 hours and its trail for 24.
 
 ## Packet radio
 

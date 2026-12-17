@@ -1,7 +1,8 @@
 # packet.py - packet radio on the Pi, the radio its modem (radio_link.py moves the frames, packet_store.py keeps what the
 # phone panel shows): AX.25 connected mode (a terminal to a BBS, a node or another station; a mailbox others connect
-# to), unproto chat on the channel, the stations heard and the monitor. Pure logic on a clock it is given: the tests
-# run two engines against each other through a simulated channel (tests/test_packet.py).
+# to), unproto chat on the channel, the stations heard (with their APRS, aprs.py, for the APRS page's map) and the
+# monitor. Pure logic on a clock it is given: the tests run two engines against each other through a simulated channel
+# (tests/test_packet.py).
 #
 # Connected mode is AX.25 2.2's, modulo 8, without SREJ or XID: SABM / UA / DISC / DM to set up and take down a link,
 # I frames for the data, RR / RNR / REJ to acknowledge, poll and ask again. Sized for the radio: its queue holds two
@@ -14,6 +15,7 @@
 import random
 import time
 
+import aprs
 import ax25
 import mail_link
 import voice_memo
@@ -29,8 +31,15 @@ UNPROTO_TO = ("CQ", 0)
 CHAT_TO = {"CQ", "QST", "ALL"}  # unproto frames to these are the channel's chat (APRS and the rest: the monitor only)
 BEACON_TO = ("BEACON", 0)
 BEACON_FIRST_S = 60.0       # the first ID beacon a minute after it is set (or packet mode comes on), then each interval
+APRS_DUP_S = 30.0           # an APRS packet heard again within this is a copy (through another digipeater)
 
 DISCONNECTED, CONNECTING, CONNECTED, DISCONNECTING = "disconnected", "connecting", "connected", "disconnecting"
+
+
+def path_text(f):
+    """The digipeaters a frame came through, the last that repeated it marked: "ZL2DIG*,WIDE2-1" """
+    last = max((i for i, d in enumerate(f.digis) if d[2]), default=-1)
+    return ",".join(ax25.call_text(c, s) + ("*" if i == last else "") for i, (c, s, _) in enumerate(f.digis))
 
 
 def _lines(buf):
@@ -428,6 +437,8 @@ class Engine:
         self._send, self.now, self.rand = send, now, rand
         self.mail = mail
         self.mycall = None                # the radio's callsign, without the SSID
+        self.mycall_ssid = None           # and with it: (call, ssid), the radio's own APRS station
+        self._aprs_seen = {}              # (station, information field) -> when first heard: its copies are copies
         self.term_ssid = 0                # our terminal's SSID: we connect as it, others connect to it
         self.mailbox_ssid = 1
         self.mailbox_on = True
@@ -444,12 +455,14 @@ class Engine:
     # --- setup ---
     def set_call(self, call):
         """Our callsign from the radio ("ZL1ABC-7" or "ZL1ABC"): links go on it with our own SSIDs"""
-        base = None
+        base = full = None
         if call:
             try:
-                base = ax25.parse_call(call)[0]
+                full = ax25.parse_call(call)
+                base = full[0]
             except ax25.FrameError:
-                base = None
+                base = full = None
+        self.mycall_ssid = full
         if base != self.mycall:
             self.drop_all("the radio's callsign changed" if self.mycall and base else "")
             self.mycall = base
@@ -511,6 +524,8 @@ class Engine:
             if self.mail_rx is not None:
                 self.mail_rx(f)
             return
+        if f.kind() == "UI" and f.pid == ax25.PID_NONE and not memo:
+            self._aprs(f)       # before the check for our own: another SSID of ours (the field's tracker) is a station
         src = ax25.call_text(*f.src)
         mine = self.mycall is not None and f.src[0] == self.mycall
         if mine:
@@ -562,6 +577,31 @@ class Engine:
                 self.term = link
         link.handle(f)
         self._after(link)
+
+    def _aprs(self, f):
+        """APRS in a UI frame heard (not the channel's chat, nor a frame to us): a position, an object, a status, the
+        weather, for the APRS page. Each packet once: a copy of it (through another digipeater, within 30 s) only says
+        whether it was heard direct. Our own, repeated by a digipeater: which one got it out"""
+        if f.dst[0] in CHAT_TO or (self.mycall is not None and f.dst[0] == self.mycall):
+            return
+        p = aprs.parse(ax25.call_text(*f.src), ax25.call_text(*f.dst), bytes(f.info))
+        if p is None:
+            return
+        direct = not any(d[2] for d in f.digis)
+        if self.mycall_ssid is not None and tuple(f.src) == self.mycall_ssid:
+            got = [ax25.call_text(c, s) for c, s, h in f.digis if h]
+            if got and not p.get("igate") and p.get("kind") == "station":
+                self._event("aprs_echo", via=got[-1])
+            return
+        now = self.now()
+        for k in [k for k, t0 in self._aprs_seen.items() if now - t0 > APRS_DUP_S]:
+            del self._aprs_seen[k]
+        key = (p["call"], p["kind"], bytes(f.info))
+        dup = key in self._aprs_seen
+        if not dup:
+            self._aprs_seen[key] = now
+        p.update(via=path_text(f), direct=direct and not p.get("igate"), dup=dup)
+        self._event("aprs", **p)
 
     def _unproto(self, f):
         to = f.dst[0]

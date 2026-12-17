@@ -20,6 +20,9 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   Pi whenever the programming cable is in, as GPX files and each day on the
   radio's own topographic map (contours, DOC tracks and huts), offline.
 - **Kestrel DROP weather** into the radio (ballistics, Home, APRS beacons).
+- **APRS on the map**: the stations the radio hears (positions, Mic-E,
+  objects, weather stations, digipeaters, iGates) on the radio's own map with
+  their trails, distance and bearing, and the APRS messenger beside them.
 - **Packet radio and APRS messages**: text messages with delivery receipts,
   a terminal for BBSs and nodes, your own mailbox, the channel's chat, the
   stations heard, and the radio as a KISS TNC for apps on the Wi-Fi.

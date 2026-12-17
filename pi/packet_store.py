@@ -5,6 +5,9 @@
 #   term      the terminal's lines: what came in, what was typed, the link's news, the channel's unproto chat
 #   frames    the monitor: every frame heard and sent, as text (the newest 3000)
 #   heard     each station heard: when, how often, through which digipeaters
+#   stations  each APRS station, object and item heard (aprs.py): where, what, how it moves, its comment, status and
+#             weather, for the APRS page's map and list (kept 48 hours after the last heard)
+#   trail     where each has been: a point each time it moved 25 m or more (the last 24 hours, at most 200 each)
 #   mail      the mailbox's messages: left by stations that connected, or by the owner on the phone
 #   aprs      the APRS text messages: the radio's list copied (it keeps 8), ours queued until the radio takes them
 #   memos     voice memos (voice_memo.py): ours sent as packet data or on FM, how far they got, and the ones heard
@@ -15,16 +18,23 @@
 # Times are Unix seconds. Callsigns are upper case, with the SSID when it isn't 0 ("ZL1ABC-7").
 
 import json
+import math
 import os
 import re
 import sqlite3
 import time
+
+import aprs
 
 DEFAULT_PATH = os.environ.get("TRAMPER_PACKET_DB", "/var/lib/tramper-pi/packet/packet.db")
 TERM_KEEP, FRAMES_KEEP = 5000, 3000
 APRS_TEXT_MAX = 67                  # an APRS message's text (the radio's APRS_MSG_TEXT_MAX)
 APRS_POS_LEN = 20                   # " @DD.DDDDS DDD.DDDDE": the radio adds our position to the text when asked
 CALL_RE = re.compile(r"^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$")
+STATIONS_KEEP_S = 48 * 3600         # an APRS station this long after it was last heard: gone
+TRAIL_KEEP_S = 24 * 3600
+TRAIL_STEP_M = 25.0                 # a trail's point each time it moved this far
+TRAIL_MAX = 200
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS term (id INTEGER PRIMARY KEY, t REAL NOT NULL, kind TEXT NOT NULL, peer TEXT,
@@ -44,6 +54,12 @@ CREATE TABLE IF NOT EXISTS memos (id INTEGER PRIMARY KEY, t REAL NOT NULL, dir T
     peer TEXT, dst TEXT, rec TEXT, mode TEXT, ms INTEGER, state TEXT NOT NULL, done INTEGER DEFAULT 0,
     total INTEGER DEFAULT 0, missing_ms INTEGER DEFAULT 0, error TEXT, file TEXT, note TEXT, memo INTEGER,
     read INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS stations (id TEXT PRIMARY KEY, call TEXT NOT NULL, kind TEXT NOT NULL, by TEXT,
+    first_t REAL NOT NULL, t REAL NOT NULL, count INTEGER NOT NULL DEFAULT 0, pos_t REAL, lat REAL, lon REAL, amb INTEGER,
+    sym TEXT, course INTEGER, speed REAL, alt REAL, range_km REAL, phg TEXT, comment TEXT, mice TEXT, status TEXT,
+    status_t REAL, wx TEXT, wx_t REAL, via TEXT, direct INTEGER NOT NULL DEFAULT 0, direct_t REAL, igate TEXT);
+CREATE TABLE IF NOT EXISTS trail (sid TEXT NOT NULL, t REAL NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS trail_sid ON trail (sid, t);
 CREATE TABLE IF NOT EXISTS cmds (id INTEGER PRIMARY KEY, t REAL NOT NULL, kind TEXT NOT NULL, arg TEXT);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS revs (name TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -62,6 +78,12 @@ DEFAULTS = {
 }
 BEACON_MINUTES = (0, 10, 20, 30, 60)
 MSG_STATES = ("queued", "handed", "sending", "delivered", "sent", "failed", "rejected", "unknown")
+
+
+def metres(lat1, lon1, lat2, lon2):
+    """How far apart two points are, near enough for a trail (degrees in, metres out)"""
+    k = math.cos(math.radians((lat1 + lat2) / 2))
+    return math.hypot((lat2 - lat1) * 111195.0, (lon2 - lon1) * 111195.0 * k)
 
 
 def norm_call(text):
@@ -226,7 +248,7 @@ class Store:
     def add_events(self, events):
         if not events:
             return
-        heard = False
+        heard = stations = False
         for what, kw in events:
             t = kw.get("t", time.time())
             if what == "frame":
@@ -240,6 +262,12 @@ class Store:
                     "text = CASE WHEN excluded.text != '' THEN excluded.text ELSE heard.text END",
                     (kw["call"], t, t, kw["kind"], kw.get("via", ""), 1 if kw.get("direct") else 0, kw.get("text", "")))
                 heard = True
+            elif what == "aprs":
+                stations = self._aprs_add(t, kw) or stations
+            elif what == "aprs_echo":
+                self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('aprs_echo', ?)",
+                                (json.dumps({"t": t, "via": kw.get("via", "")}),))
+                stations = True
             elif what == "term":
                 self.db.execute("INSERT INTO term (t, kind, peer, text, cont, open) VALUES (?, ?, ?, ?, ?, ?)",
                                 (t, kw["kind"], kw.get("peer"), kw["text"], 1 if kw.get("cont") else 0,
@@ -250,9 +278,14 @@ class Store:
                                     kw["peer"], "connected to" if kw["state"] == "connected" else "left")))
         if heard:
             self._bump("heard")
+        if stations:
+            self._bump("stations")
         self._writes += len(events)
         if self._writes > 300:
             self._writes = 0
+            now = time.time()
+            self.db.execute("DELETE FROM stations WHERE t < ?", (now - STATIONS_KEEP_S,))
+            self.db.execute("DELETE FROM trail WHERE t < ?", (now - TRAIL_KEEP_S,))
             self.db.execute("DELETE FROM term WHERE id <= (SELECT MAX(id) FROM term) - ?", (TERM_KEEP,))
             self.db.execute("DELETE FROM frames WHERE id <= (SELECT MAX(id) FROM frames) - ?", (FRAMES_KEEP,))
         self.db.commit()
@@ -298,6 +331,82 @@ class Store:
         self.db.execute("DELETE FROM heard")
         self.db.execute("DELETE FROM frames")
         self._bump("heard")
+        self.db.commit()
+
+    # --- APRS stations heard (packet.Engine's "aprs" events: aprs.parse's, with via, direct and dup) ---
+    def _aprs_add(self, t, p):
+        """One APRS packet into its station's row (and its trail): True when something changed"""
+        sid = p["call"] if p.get("kind", "station") == "station" else ";" + p["call"]
+        if p.get("killed"):                 # an object or item taken away by its sender
+            gone = self.db.execute("DELETE FROM stations WHERE id = ?", (sid,)).rowcount
+            self.db.execute("DELETE FROM trail WHERE sid = ?", (sid,))
+            return bool(gone)
+        row = self.db.execute("SELECT id FROM stations WHERE id = ?", (sid,)).fetchone()
+        direct = 1 if p.get("direct") else 0
+        if p.get("dup"):                    # a copy: it may say the station was heard direct
+            if row is None or not direct:
+                return False
+            self.db.execute("UPDATE stations SET direct = 1, direct_t = ?, via = ? WHERE id = ?", (t, p.get("via", ""), sid))
+            return True
+        if row is None:
+            self.db.execute("INSERT INTO stations (id, call, kind, by, first_t, t) VALUES (?, ?, ?, ?, ?, ?)",
+                            (sid, p["call"], p.get("kind", "station"), p.get("by"), t, t))
+        sets = {"t": t, "by": p.get("by"), "via": p.get("via", ""), "direct": direct, "igate": p.get("igate")}
+        if direct:
+            sets["direct_t"] = t
+        pos = p.get("lat") is not None and p.get("lon") is not None
+        if pos:
+            sets.update(pos_t=t, lat=p["lat"], lon=p["lon"], amb=p.get("amb", 0), course=p.get("course"),
+                        speed=p.get("speed"))
+            for k in ("sym", "alt", "range_km", "phg", "comment", "mice"):
+                if p.get(k) not in (None, ""):
+                    sets[k] = p[k]
+        if p.get("status"):
+            sets.update(status=p["status"], status_t=t)
+        if p.get("wx"):
+            sets.update(wx=json.dumps(p["wx"]), wx_t=t)
+        self.db.execute("UPDATE stations SET count = count + 1, %s WHERE id = ?" % ", ".join("%s = ?" % k for k in sets),
+                        list(sets.values()) + [sid])
+        if pos:
+            last = self.db.execute("SELECT lat, lon FROM trail WHERE sid = ? ORDER BY t DESC LIMIT 1", (sid,)).fetchone()
+            if last is None or metres(last["lat"], last["lon"], p["lat"], p["lon"]) >= TRAIL_STEP_M:
+                self.db.execute("INSERT INTO trail (sid, t, lat, lon) VALUES (?, ?, ?, ?)", (sid, t, p["lat"], p["lon"]))
+                self.db.execute("DELETE FROM trail WHERE sid = ? AND rowid NOT IN (SELECT rowid FROM trail WHERE sid = ? "
+                                "ORDER BY t DESC LIMIT ?)", (sid, sid, TRAIL_MAX))
+        return True
+
+    def aprs_stations(self, hours=24.0, now=None):
+        """The APRS stations heard in the last `hours`, the newest first, each with what its symbol is (aprs.symbol),
+        its weather and its trail ([lat, lon, t], oldest first)"""
+        since = (now or time.time()) - hours * 3600
+        out, by_id = [], {}
+        for r in self.db.execute("SELECT * FROM stations WHERE t >= ? ORDER BY t DESC LIMIT 500", (since,)):
+            d = dict(r)
+            d["direct"] = bool(d["direct"])
+            d["wx"] = json.loads(d["wx"]) if d["wx"] else None
+            d["what"], d["icon"], d["overlay"] = aprs.symbol(d["sym"])
+            if d["lat"] is not None:
+                d["lat"], d["lon"] = round(d["lat"], 6), round(d["lon"], 6)
+            d["trail"] = []
+            out.append(d)
+            by_id[d["id"]] = d
+        if by_id:
+            for r in self.db.execute("SELECT sid, t, lat, lon FROM trail WHERE t >= ? ORDER BY t", (since,)):
+                d = by_id.get(r["sid"])
+                if d is not None:
+                    d["trail"].append([round(r["lat"], 6), round(r["lon"], 6), r["t"]])
+        return out
+
+    def aprs_count(self, hours=1.0, now=None):
+        """How many with a position were heard in the last `hours`"""
+        return self.db.execute("SELECT COUNT(*) FROM stations WHERE t >= ? AND lat IS NOT NULL",
+                               ((now or time.time()) - hours * 3600,)).fetchone()[0]
+
+    def aprs_clear(self):
+        self.db.execute("DELETE FROM stations")
+        self.db.execute("DELETE FROM trail")
+        self.db.execute("DELETE FROM meta WHERE k = 'aprs_echo'")
+        self._bump("stations")
         self.db.commit()
 
     # --- the mailbox (packet.Mailbox, and the owner on the phone) ---

@@ -231,6 +231,37 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 .att button.x { flex:none; width:44px; min-height:44px; padding:0; background:none; color:var(--dim); font-size:22px; font-weight:400; }
 .msgbody { white-space:pre-wrap; word-break:break-word; font-size:16px; margin:10px 0; }
 
+/* The APRS page: its state and Listen, the map, the one picked, the list or the messenger */
+.ap-head { display:flex; align-items:center; gap:12px; padding:12px 14px; }
+.ap-head b { display:block; font-size:17px; } .ap-head small { display:block; color:var(--dim); font-size:13px; margin-top:2px; }
+.dot { width:10px; height:10px; border-radius:50%; background:var(--dim); flex:none; }
+.dot.good { background:var(--accent); } .dot.warn { background:var(--warn); }
+.ap-listen { display:flex; align-items:center; gap:8px; color:var(--dim2); font-size:14px; flex:none; }
+.ap-listen input { width:26px; height:26px; margin:0; accent-color:var(--accent); }
+.ap-mapcard { padding:0; } #s-aprs .tmap { height:min(56vh, 520px); }
+.ap-ico { flex:none; width:36px; height:36px; border-radius:50%; background:#0e1317; border:2.5px solid var(--dim);
+  display:flex; align-items:center; justify-content:center; font-size:17px; line-height:1; font-weight:700; position:relative; }
+.ap-ico i { position:absolute; right:-4px; bottom:-4px; min-width:16px; height:16px; border-radius:8px; background:#fff;
+  color:#0b0f12; font:800 10px/16px system-ui, sans-serif; font-style:normal; text-align:center; }
+#ap-list .ap-ico { overflow:visible; }
+#ap-list button { justify-content:flex-start; padding:9px 10px; min-height:58px; }
+#ap-list button.old { opacity:.62; }
+.ap-r { flex:none; text-align:right; } .ap-r b { display:block; font-weight:600; font-size:15px; white-space:nowrap; }
+.ap-r small { color:var(--dim); font-size:12px; white-space:nowrap; }
+.ap-hours { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+.ap-hours button { min-height:38px; padding:6px; font-size:14px; font-weight:500; background:#222a31; }
+.ap-hours button.on { background:#2f4a31; outline:2px solid var(--accent); }
+.ap-n { color:var(--dim); font-weight:500; font-size:14px; }
+.ap-key { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; font-size:13px; }
+.ap-key i { display:inline-block; width:12px; height:12px; border-radius:50%; border:2.5px solid; margin-left:8px; }
+.ap-selhd { display:flex; align-items:center; gap:12px; margin-bottom:10px; }
+.ap-selhd b { display:block; font-size:19px; } .ap-selhd small { display:block; color:var(--dim); font-size:14px; }
+.ap-x { flex:none; width:40px; min-height:40px; padding:0; background:none; color:var(--dim); font-size:18px; }
+#ap-skv div:nth-child(even) { white-space:normal; word-break:break-word; }
+.ap-link { display:block; margin:10px 2px 2px; color:var(--accent); font-size:15px; text-decoration:none; }
+#s-aprs .ap-link { display:none; }
+#s-aprs .msplit { display:block; }
+
 /* iPad in landscape, a laptop: a sidebar for the tabs, a list beside what it opens. The width alone decides it, so the
    page needs no setting and turning the iPad switches it. */
 @media (min-width: 1000px) {
@@ -257,6 +288,9 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   .tmap { height:min(72vh, 760px); }
   .thumbs { grid-template-columns:repeat(4, 1fr); }
   .msplit { display:grid; grid-template-columns:360px minmax(0, 1fr); gap:24px; align-items:start; }
+  #s-aprs.on { display:grid; grid-template-columns:minmax(0, 1fr) 360px; gap:0 20px; align-items:start; }
+  #s-aprs .tmap { height:min(68vh, 700px); }
+  #s-aprs .msplit { display:block; } #s-aprs #k-convs[hidden] { display:none !important; } #s-aprs .pickone { display:none !important; }
   #k-convs[hidden], #ml-list[hidden] { display:block !important; }
   .pickone { display:block; }
 }
@@ -313,6 +347,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   <div id="m-aprs" class="msplit">
     <div class="card" id="k-convs">
       <button class="primary wide" id="k-new">New message</button>
+      <a href="#" class="ap-link" id="k-tomap" data-go="s-aprs">Stations heard, on the map ›</a>
       <div class="list" id="k-clist"></div>
       <p class="note" id="k-cnone">Text messages with other APRS stations, through the radio's APRS (its frequency and callsign in Tools &gt; APRS). They work with packet off too, and stay here: the radio keeps the last 8.</p>
     </div>
@@ -548,6 +583,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   </div>
   <h3 class="grp">Tools</h3>
   <div class="card rows">
+    <a href="#" data-go="s-aprs"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-5-4.6-5-9a5 5 0 0 1 10 0c0 4.4-5 9-5 9z"/><circle cx="12" cy="12" r="1.8"/><path d="M4 8.5a9 9 0 0 0 0 7M20 8.5a9 9 0 0 1 0 7"/></svg><span class="grow">APRS</span><span class="val" id="mo-aprs"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-pkt"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet radio</span><span class="val" id="mo-pkt"></span><span class="badge" id="mo-pktb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
@@ -585,6 +621,44 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     <div class="pages" id="r-pages"></div>
     <div class="btns"><a class="btn" id="r-p2pdf" target="_blank" rel="noopener" hidden>This plan (PDF)</a><a class="btn" id="r-pall" target="_blank" rel="noopener" hidden>All bands (PDF)</a></div>
     <p class="note">NZART's band plans (nzart.org.nz), kept on the Pi with the maps and checked for newer ones once a day while the Pi has the internet.</p>
+  </div>
+</section>
+
+<!-- APRS: the stations the radio hears, on the map and in a list (aprs.py, /api/aprs), and the messenger beside them -->
+<section id="s-aprs" data-tab="s-more" data-title="APRS" data-full="1">
+  <div class="ap-main">
+    <div class="card ap-head">
+      <span class="dot" id="ap-dot"></span>
+      <div class="grow"><b id="ap-state">–</b><small id="ap-note"></small></div>
+      <label class="ap-listen"><span>Listen</span><input type="checkbox" id="ap-on"></label>
+    </div>
+    <div class="card ap-mapcard"><div id="ap-mapbox"></div></div>
+  </div>
+  <div class="ap-side">
+    <div class="card" id="ap-sel" hidden>
+      <div class="ap-selhd"><span class="ap-ico" id="ap-sico"></span>
+        <div class="grow"><b id="ap-scall"></b><small id="ap-swhat"></small></div>
+        <button class="ap-x" id="ap-sx" aria-label="Close">✕</button></div>
+      <div class="kv" id="ap-skv"></div>
+      <p class="msgbody" id="ap-stext" hidden></p>
+      <div class="btns"><button class="primary" id="ap-smsg">Message</button><button id="ap-scentre">Show on the map</button></div>
+    </div>
+    <div class="seg3" id="ap-seg">
+      <button data-a="st" class="on">Stations <span class="ap-n" id="ap-n"></span></button>
+      <button data-a="msg">Messages<span class="badge" id="ap-b-msg" hidden></span></button>
+    </div>
+    <div id="ap-st">
+      <div class="card">
+        <div class="ap-hours" id="ap-hours"><button data-h="1">1 h</button><button data-h="3">3 h</button><button data-h="12">12 h</button><button data-h="24">24 h</button></div>
+        <div class="list" id="ap-list"></div>
+        <p class="note" id="ap-none" hidden></p>
+        <p class="note ap-key">Heard <i style="border-color:#66bb6a"></i>direct <i style="border-color:#4da3ff"></i>by digipeater <i style="border-color:#b388ff"></i>by internet</p>
+        <div class="btns"><button id="ap-fit">Show them all</button><button class="danger" id="ap-clear">Clear the list</button></div>
+      </div>
+      <p class="note">The radio passes the Pi what it hears while Listen is on: positions, objects, weather and status from
+        every APRS station in range, and those digipeaters and iGates send on. Its own APRS carries on as before.</p>
+    </div>
+    <div id="ap-msg" hidden></div>
   </div>
 </section>
 
@@ -985,13 +1059,14 @@ const SPLIT = new Set(["s-pics", "s-more"]);
 let cur = "s-sum", msgSeg = "aprs";
 const tabOf = id => ($(id) && $(id).dataset.tab) || id;
 const on = id => cur === id;
-const aprsOn = () => cur === "s-msg" && msgSeg === "aprs";
+const aprsOn = () => (cur === "s-msg" && msgSeg === "aprs") || (cur === "s-aprs" && apSeg === "msg");
 const voiceOn = () => cur === "s-msg" && msgSeg === "voice";
 const mailOn = () => cur === "s-msg" && msgSeg === "mail";
 const R_PAGE = { "s-rep": "rep", "s-plan": "plan", "s-fw": "fw", "s-cp": "cp", "s-ce": "ce" };
 function go(id, quiet) {
   const sec = $(id); if (!sec) return;
   cur = id; const tab = tabOf(id), side = wide() && tab !== id && SPLIT.has(tab) && !sec.dataset.full;
+  if (id !== "s-aprs") apMsgHere(false);      // the one messenger: back in Messages unless the APRS page has it
   document.querySelectorAll("main > section").forEach(s => {
     s.classList.toggle("on", s.id === id || (side && s.id === tab)); s.classList.toggle("side", side && s.id === tab); });
   $("main").classList.toggle("split", side);
@@ -1005,6 +1080,7 @@ function go(id, quiet) {
   if (id === "s-gps") { gpsMap(); loadGps(true).catch(e => toast(e.message)); }
   if (id === "s-pics" || (side && tab === "s-pics")) loadReceived().catch(e => toast(e.message));
   if (id === "s-pkt") pkPoll();
+  if (id === "s-aprs") apShow();
   if (id === "s-msg") mSeg(msgSeg);
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
   if (id === "s-sum") sumLoad();
@@ -1281,6 +1357,7 @@ function drawGpsLink(L) {
   if (fix !== drawGpsLink.fix) {        // the map gets the radio's position once the GPS page has made it
     drawGpsLink.fix = fix; gfix = f ? { lat: f.lat, lon: f.lon } : null;
     if (gmap) gmap.setOverlay({ fix: gfix });
+    if (amap && !(AP && AP.me)) amap.setOverlay({ fix: gfix });
   }
   $("g-pos").textContent = f ? f.lat.toFixed(5) + ", " + f.lon.toFixed(5) + (info.flags.includes("fix") ? "" : " (last fix)") : "–";
   $("g-alt").textContent = f && f.alt !== null ? f.alt + " m" : "–";
@@ -1370,7 +1447,7 @@ function drawProfile(P) {
 // --- Packet ---
 let PK = null, pkTab = "term", pkTerm = 0, pkMon = null, pkRevs = {}, pkConv = null, pkNew = false, pkT = null;
 let pkMailSel = null, pkUnreadSeen = null;
-const pkOn = () => cur === "s-pkt" || aprsOn();
+const pkOn = () => cur === "s-pkt" || cur === "s-aprs" || aprsOn();
 const mhz = hz => (hz / 1e6).toFixed(hz % 1000 ? 4 : 3) + " MHz";
 const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const hm = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -1388,6 +1465,7 @@ async function pkPoll() {
     if (aprsOn() && r.aprs !== pkRevs.aprs) { pkRevs.aprs = r.aprs; await loadConvs(); }
     if (tab === "mail" && r.mail !== pkRevs.mail) { pkRevs.mail = r.mail; await loadMail(); }
     if (tab === "heard" && r.heard !== pkRevs.heard) { pkRevs.heard = r.heard; await loadHeard(); }
+    if (cur === "s-aprs") { drawAprsHead(j); if (r.stations !== pkRevs.stations || Date.now() - apLoaded > 30000) await loadStations(); }
   } catch (e) {}
   pkT = setTimeout(pkPoll, cur === "s-pkt" && (pkTab === "term" || pkTab === "heard") ? 800 : 1500);
 }
@@ -1575,10 +1653,195 @@ function drawPkBadge(u) {
   const n = (u.aprs || 0) + (u.email || 0) + (u.memos || 0);
   const b = $("n-msg"); hid(b, !n); txt(b, n);
   hid($("m-b-aprs"), !u.aprs); txt($("m-b-aprs"), u.aprs || 0);
+  hid($("ap-b-msg"), !u.aprs); txt($("ap-b-msg"), u.aprs || 0);
   hid($("m-b-mail"), !u.email); txt($("m-b-mail"), u.email || 0);
   hid($("mo-pktb"), !u.mailbox); txt($("mo-pktb"), u.mailbox || 0);
   if (pkUnreadSeen !== null && n > pkUnreadSeen && cur !== "s-msg" && cur !== "s-sum") toast("Something new: see Messages");
   pkUnreadSeen = n;
+}
+
+// --- APRS: the stations the radio hears, on the map and in a list, and the messenger beside them ---
+const APRS_HZ = [144575000, 432575000];       // New Zealand's APRS channels (the band plan): 2 m and 70 cm
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+const AMB_M = [0, 185, 1850, 18500, 111000];  // how far off a position can be, by how many digits it leaves out
+let AP = null, apHours = 3, apSel = null, apSeg = "st", apLoaded = 0, apFitted = false, amap = null;
+try { apHours = Number(localStorage.getItem("aprs.hours")) || 3; } catch (e) { /* no storage here */ }
+function aprsMap() {
+  if (!amap && window.TramperMap) {
+    amap = new TramperMap($("ap-mapbox"), { key: "tmap.aprs", bounds: [-800000, -1150000, 450000, 450000],
+      onPick: id => apPick(id), onNoFix: () => toast("No position from the radio yet, and no stations") });
+    if (gfix) amap.setOverlay({ fix: gfix });
+    amap.load("/maps/basemap.bin", "/maps/north-island.topo");
+    apFitted = amap.restored;        // where you left it, if you've been here before; else the stations, once heard
+  }
+  return amap;
+}
+function apShow() {
+  aprsMap(); apMsgHere(true); apSegSet(apSeg);
+  for (const b of $("ap-hours").children) b.classList.toggle("on", Number(b.dataset.h) === apHours);
+  loadStations().catch(e => toast(e.message)); pkPoll();
+}
+// The one messenger (Messages > APRS): brought onto this page while it shows, put back after
+function apMsgHere(here) {
+  const m = $("m-aprs");
+  if (here) { if (m.parentNode !== $("ap-msg")) $("ap-msg").appendChild(m); hid(m, false); }
+  else if (m.parentNode !== $("s-msg")) $("m-mail").before(m);
+}
+function apSegSet(a) {
+  apSeg = a;
+  for (const b of $("ap-seg").children) b.classList.toggle("on", b.dataset.a === a);
+  hid($("ap-st"), a !== "st"); hid($("ap-msg"), a !== "msg");
+  if (a === "msg") { pkRevs.aprs = undefined; pkPoll(); }
+}
+for (const b of $("ap-seg").children) b.onclick = () => apSegSet(b.dataset.a);
+async function loadStations() {
+  apLoaded = Date.now();
+  const j = await api("/api/aprs?hours=" + apHours);
+  AP = j; pkRevs.stations = j.rev; drawStations();
+}
+const apNow = () => Date.now() / 1000;
+const apMe = () => (AP && AP.me) || gfix;
+const apStation = id => AP && id ? AP.stations.find(s => s.id === id) : null;
+const apColor = s => s.mice === "Emergency" || s.sym === "\\!" ? "#ef5350" : s.igate ? "#b388ff" : s.direct ? "#66bb6a" : "#4da3ff";
+const apMoving = s => s.speed >= 2 && apNow() - (s.pos_t || 0) < 1800;
+function apDist(a, b) {
+  const r = Math.PI / 180, dl = (b.lat - a.lat) * r, dn = (b.lon - a.lon) * r;
+  const h = Math.sin(dl / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dn / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function apBearing(a, b) {
+  const r = Math.PI / 180, dn = (b.lon - a.lon) * r;
+  const y = Math.sin(dn) * Math.cos(b.lat * r), x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos(dn);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+const compass = d => COMPASS[Math.round(d / 22.5) % 16];
+function apWhere(s) { const me = apMe(); return s.lat === null || !me ? "" : km(apDist(me, s)) + " " + compass(apBearing(me, s)); }
+const apWhat = s => s.kind === "station" ? s.what : s.what + ", " + (s.kind === "object" ? "an object" : "an item") + " from " + s.by;
+function apIcon(el, s) {
+  el.textContent = s.icon || (s.sym ? s.sym[1] : "•"); el.style.borderColor = apColor(s);
+  if (s.overlay) { const i = document.createElement("i"); i.textContent = s.overlay; el.appendChild(i); }
+}
+function drawStations() {
+  const list = AP ? AP.stations : [], now = apNow(), box = $("ap-list"); box.textContent = "";
+  for (const s of list) {
+    const b = document.createElement("button"); b.dataset.id = s.id;
+    b.className = (s.id === apSel ? "sel" : "") + (now - s.t > 1800 ? " old" : "");
+    b.innerHTML = "<span class='ap-ico'></span><span class='grow'><b></b><small></small></span><span class='ap-r'><b></b><small></small></span>";
+    apIcon(b.firstChild, s);
+    b.querySelector(".grow b").textContent = s.call;
+    const bits = [s.mice === "Emergency" ? "EMERGENCY" : apWhat(s)];
+    if (apMoving(s)) bits.push(Math.round(s.speed) + " km/h");
+    if (s.wx && s.wx.temp_c !== undefined) bits.push(s.wx.temp_c.toFixed(1) + " °C");
+    if (s.comment || s.status) bits.push(s.comment || s.status);
+    b.querySelector(".grow small").textContent = bits.join(" · ");
+    b.querySelector(".ap-r b").textContent = s.lat === null ? "no position" : apWhere(s);
+    b.querySelector(".ap-r small").textContent = ago(now - s.t);
+    b.onclick = () => apPick(s.id, true);
+    box.appendChild(b);
+  }
+  txt($("ap-n"), list.length ? String(list.length) : "");
+  txt($("ap-none"), "None heard in the last " + apHours + (apHours === 1 ? " hour." : " hours.") +
+    (PK && PK.settings && !PK.settings.on ? " Turn on Listen at the top to hear them." : ""));
+  hid($("ap-none"), list.length > 0);
+  if (amap) {
+    amap.setOverlay({ fix: apMe(), sel: apSel, stations: list.map(s => ({ id: s.id, name: s.call, lat: s.lat, lon: s.lon,
+      icon: s.icon, code: s.sym ? s.sym[1] : null, overlay: s.overlay, color: apColor(s), faded: now - s.t > 1800,
+      course: apMoving(s) ? s.course : null, trail: s.trail })) });
+    if (!apFitted && list.some(s => s.lat !== null)) { apFitted = true; amap.fit(); }
+  }
+  if (apSel && !apStation(apSel)) apPick(null); else drawSel();
+}
+function apPick(id, fromList) {
+  apSel = id || null;
+  if (amap) amap.setOverlay({ sel: apSel });
+  for (const b of $("ap-list").children) b.classList.toggle("sel", b.dataset.id === apSel);
+  drawSel();
+  const s = apStation(apSel);
+  if (fromList && s && s.lat !== null) apCentre(s);
+}
+function apCentre(s) {
+  if (amap) { const g = TramperMap.lib.grid(s.lat, s.lon); amap.center(g[0], g[1], Math.min(amap.view.r, 40)); }
+  if (!wide()) apScroll($("ap-mapbox"));
+}
+// Up or down to an element on a phone, clear of the header that stays at the top
+function apScroll(el) {
+  window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - document.querySelector("header").offsetHeight - 10, behavior: "smooth" });
+}
+const ll = (v, p, n) => Math.abs(v).toFixed(5) + "° " + (v < 0 ? n : p);
+function wxText(w) {
+  const out = [];
+  if (w.temp_c !== undefined) out.push(w.temp_c.toFixed(1) + " °C");
+  if (w.humidity !== undefined) out.push(w.humidity + " %");
+  if (w.pressure_hpa !== undefined) out.push(w.pressure_hpa.toFixed(1) + " hPa");
+  if (w.wind_kmh !== undefined) out.push("wind " + w.wind_kmh + " km/h" + (w.wind_dir !== undefined && w.wind_kmh ? " from the " + compass(w.wind_dir) : "") +
+    (w.gust_kmh ? ", gusts " + w.gust_kmh : ""));
+  if (w.rain_1h_mm) out.push("rain " + w.rain_1h_mm + " mm in the last hour");
+  if (w.rain_today_mm) out.push(w.rain_today_mm + " mm since midnight");
+  else if (w.rain_24h_mm) out.push(w.rain_24h_mm + " mm in 24 h");
+  return out.join(", ");
+}
+function drawSel() {
+  const s = apStation(apSel); hid($("ap-sel"), !s); if (!s) return;
+  const now = apNow(), rows = [], where = apWhere(s);
+  apIcon($("ap-sico"), s);
+  txt($("ap-scall"), s.call);
+  txt($("ap-swhat"), (s.mice ? (s.mice === "Emergency" ? "EMERGENCY · " : s.mice + " · ") : "") + apWhat(s));
+  rows.push(["Heard", ago(now - s.t) + (s.igate ? ", from the internet through " + s.igate : s.direct ? ", direct" :
+    s.via ? ", through " + s.via : "")]);
+  rows.push(["Packets", s.count + " since " + when(s.first_t)]);
+  if (s.lat !== null) {
+    if (where) rows.push(["From you", where]);
+    rows.push(["Position", ll(s.lat, "N", "S") + ", " + ll(s.lon, "E", "W") + (s.amb ? " (within " + km(AMB_M[s.amb]) + ")" : "")]);
+    if (apMoving(s)) rows.push(["Moving", Math.round(s.speed) + " km/h" + (s.course ? ", heading " + compass(s.course) + " (" + s.course + "°)" : "")]);
+  } else rows.push(["Position", "none sent"]);
+  if (s.alt !== null && s.alt !== undefined) rows.push(["Height", s.alt + " m"]);
+  if (s.wx) rows.push(["Weather", wxText(s.wx) + (s.wx_t && now - s.wx_t > 900 ? " (" + ago(now - s.wx_t) + ")" : "")]);
+  if (s.phg) rows.push(["Station", s.phg]); else if (s.range_km) rows.push(["Range", s.range_km + " km"]);
+  const kv = $("ap-skv"); kv.textContent = "";
+  for (const [k, v] of rows) { const a = document.createElement("div"), b = document.createElement("div"); a.textContent = k; b.textContent = v; kv.append(a, b); }
+  const said = [s.comment, s.status && s.status !== s.comment ? "Status: " + s.status : ""].filter(Boolean).join("\n");
+  txt($("ap-stext"), said); hid($("ap-stext"), !said);
+  const to = s.kind === "station" ? s.call : s.by;
+  txt($("ap-smsg"), "Message " + to); $("ap-smsg").dataset.to = to;
+  hid($("ap-scentre"), s.lat === null);
+}
+$("ap-sx").onclick = () => apPick(null);
+$("ap-scentre").onclick = () => { const s = apStation(apSel); if (s) apCentre(s); };
+$("ap-smsg").onclick = () => { const to = $("ap-smsg").dataset.to; if (!to) return; apSegSet("msg"); openConv(to).catch(e => toast(e.message));
+  if (!wide()) apScroll($("ap-seg")); };
+for (const b of $("ap-hours").children) b.onclick = () => {
+  apHours = Number(b.dataset.h); try { localStorage.setItem("aprs.hours", apHours); } catch (e) { /* no storage here */ }
+  for (const c of $("ap-hours").children) c.classList.toggle("on", c === b);
+  loadStations().catch(e => toast(e.message)); };
+$("ap-fit").onclick = () => { if (!amap || !AP || !AP.stations.some(s => s.lat !== null) || !amap.fit()) toast("No stations with a position yet");
+  else if (!wide()) apScroll($("ap-mapbox")); };
+$("ap-clear").onclick = async () => {
+  if (!await ask("Clear the stations heard? Your APRS messages stay.", "Clear", true)) return;
+  try { await api("/api/aprs", { method: "DELETE" }); apPick(null); await loadStations(); } catch (e) { toast(e.message); } };
+$("ap-on").onchange = async () => {
+  try { await api("/api/packet/settings", { body: { on: $("ap-on").checked } }); pkPoll(); }
+  catch (e) { toast(e.message); $("ap-on").checked = !$("ap-on").checked; } };
+// Whether it's hearing APRS: the radio on the cable, packet mode on (Listen), on an FM channel, on an APRS frequency
+function drawAprsHead(j) {
+  const st = j.status, on = !!(j.settings && j.settings.on), now = apNow();
+  let state, note = "", tone = "";
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; tone = "warn"; }
+  else if (!st || !st.radio) { state = "Radio not on the cable"; note = "The Pi hears APRS through the radio: plug in its programming cable."; tone = "warn"; }
+  else if (st.supported === false) { state = "Not on this radio"; note = "Update Tramper Nav Basic: this firmware has no packet mode."; tone = "warn"; }
+  else if (!on) { state = "Not listening"; note = "Turn on Listen to hear the stations around you."; }
+  else if (st.kiss) { state = "Can't listen"; note = "Turn off KISS on USB on the radio (Tools > APRS): it holds the cable."; tone = "warn"; }
+  else if (!st.on) state = "Starting…";
+  else if (!st.rx) { state = "Not hearing anything"; note = "Put the radio on an FM channel, with Tools > SSTV closed."; tone = "warn"; }
+  else if (!APRS_HZ.some(h => Math.abs(st.rx_hz - h) <= 2500)) { state = "Listening on " + mhz(st.rx_hz); tone = "warn";
+    note = "APRS in New Zealand is on 144.575 MHz: put the radio on it to hear the stations."; }
+  else {
+    state = "Listening on " + mhz(st.rx_hz); tone = "good";
+    const n = AP ? AP.stations.length : 0, e = AP && AP.echo;
+    note = n + (n === 1 ? " station" : " stations") + " in the last " + apHours + " h." +
+      (e && now - e.t < 7200 ? " Your beacon went out through " + e.via + " " + ago(now - e.t) + "." : "");
+  }
+  txt($("ap-state"), state); txt($("ap-note"), note); cls($("ap-dot"), "dot" + (tone ? " " + tone : ""));
+  if (document.activeElement !== $("ap-on") && $("ap-on").checked !== on) $("ap-on").checked = on;
 }
 
 // --- Radio: NZART's repeater maps and band plan, the firmware, the codeplug ---
@@ -2222,6 +2485,7 @@ function openNews(it) {
 // More: a word on each row about how it stands
 function drawMore(j) {
   txt($("mo-pkt"), j.packet_on ? "On" : "Off");
+  txt($("mo-aprs"), j.aprs_heard ? j.aprs_heard + " heard" : j.packet_on ? "Listening" : "");
   txt($("mo-wx"), j.bridge.service !== "active" ? "Stopped" : j.bridge.state === "connected" ? "Running" : "Running, no DROP");
   txt($("mo-call"), j.settings.callsign || "not set");
   txt($("mo-snd"), j.settings.level + " %");

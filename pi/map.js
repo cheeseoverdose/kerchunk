@@ -1,8 +1,9 @@
-// map.js - the GPS page's map (panel.html): the North Island as the radio's own map draws it, from the same two files
-// the radio has: the firmware's built-in basemap (coast, water, rivers, roads, DOC's tracks and huts, towns, peaks and
-// spot heights) and the height map its contour lines come from. The Pi keeps both in maps/ and only serves them; the
-// phone draws the map. On top: the radio's tracks, waypoints and position. Drag to pan, pinch or scroll to zoom,
-// double-tap to zoom in.
+// map.js - the GPS and APRS pages' map (panel.html): the North Island as the radio's own map draws it, from the same
+// two files the radio has: the firmware's built-in basemap (coast, water, rivers, roads, DOC's tracks and huts, towns,
+// peaks and spot heights) and the height map its contour lines come from. The Pi keeps both in maps/ and only serves
+// them; the phone draws the map, and fetches and reads the files once for both pages. On top: the radio's tracks,
+// waypoints and position; on the APRS page the stations heard, their trails, a tap picking one. Drag to pan, pinch or
+// scroll to zoom, double-tap to zoom in.
 //
 // The files' formats are the firmware's (cheeseoverdose/tramper-nav-basic, docs/spec/navigate.md 7 and 9): the
 // readers here do what its basemap.c and topo.c do, and tests/test_map_js.py checks them against what the radio's
@@ -417,14 +418,24 @@ const COL = {
   fix: "#4da3ff",
 };
 const TILE = 256, RES0 = 0.5, ZMAX = 13;     // a tile's side in CSS pixels; meters a pixel at zoom 0
+const NORTH_ISLAND = [-300000, -500000, 450000, 450000];  // where the view may go (its middle), on the map's grid
+// The two files, fetched and read once for every map on the page (the height map is 6 MB)
+const FILES = new Map();
+function once(key, make) {
+  if (!FILES.has(key)) FILES.set(key, make().catch(e => { FILES.delete(key); throw e; }));
+  return FILES.get(key);
+}
 // What each scale draws (meters a pixel; the radio's scales a little closer in, for a bigger screen)
 const lineClass = r => r <= 40 ? 3 : r <= 200 ? 2 : r <= 1000 ? 1 : 0;     // lines, rings, towns
 const markClass = r => r <= 40 ? 3 : r <= 100 ? 2 : r <= 400 ? 1 : 0;      // peaks, huts, spot heights
 const contourEvery = r => r <= 8 ? 20 : r <= 16 ? 50 : r <= 32 ? 100 : r <= 64 ? 200 : 0;
 
 class TramperMap {
+  // opts: onNoFix() (the ◎ button with nothing to show), onPick(id or null) (a tap on a station, or off them),
+  // key (where the view is kept between visits), bounds ([x0, y0, x1, y1]: where its middle may go)
   constructor(el, opts = {}) {
     this.el = el; this.opts = opts;
+    this.key = opts.key || "tmap.view"; this.bounds = opts.bounds || NORTH_ISLAND;
     el.classList.add("tmap");
     el.innerHTML = '<canvas></canvas><div class="tm-btns"><button data-a="in" aria-label="Zoom in">+</button>' +
       '<button data-a="out" aria-label="Zoom out">−</button><button data-a="me" aria-label="The radio">◎</button>' +
@@ -441,7 +452,7 @@ class TramperMap {
     this.view = this.restore();
     this.restored = !!this.view;
     if (!this.view) this.view = { x: 60000, y: -50000, r: 900 };      // the North Island, near enough
-    this.over = { tracks: [], waypoints: [], fix: null };
+    this.over = { tracks: [], waypoints: [], fix: null, stations: [], sel: null };
     this.ptrs = new Map(); this.widths = new Map();
     this.dirty = true; this.frame = 0;
     this.bind();
@@ -454,10 +465,10 @@ class TramperMap {
   async load(baseUrl, topoUrl) {
     this.say("Loading the map…");
     try {
-      this.base = readBasemap(await (await this.fetchOk(baseUrl)).arrayBuffer());
+      this.base = await once("base " + baseUrl, async () => readBasemap(await (await this.fetchOk(baseUrl)).arrayBuffer()));
       // A first look with no day picked: where the radio is, else the whole North Island
       const o = this.base.rings.find(g => g.outline);
-      if (!this.restored && !this.over.tracks.length) {
+      if (!this.restored && !this.over.tracks.length && !this.fitted) {
         if (this.over.fix) this.center(this.over.fix[0], this.over.fix[1], 32);
         else if (o) this.fitBox(...o.box, 5000);
       }
@@ -465,7 +476,7 @@ class TramperMap {
     } catch (e) { this.say("No map: " + e.message); return; }
     try {
       this.say("Loading the contour lines…");
-      this.topo = new Topo(await (await this.fetchOk(topoUrl)).arrayBuffer());
+      this.topo = await once("topo " + topoUrl, async () => new Topo(await (await this.fetchOk(topoUrl)).arrayBuffer()));
       this.flush(); this.say("");
     } catch (e) { this.say("No contour lines: " + e.message); }
   }
@@ -477,7 +488,9 @@ class TramperMap {
   say(t) { this.note.textContent = t; this.note.hidden = !t; }
 
   // What goes on top: tracks as lists of [lat, lon, new segment] (1e-7 degree), waypoints {lat, lon, name} (1e-7
-  // degree), the radio's fix {lat, lon} (degrees) or null
+  // degree), the radio's fix {lat, lon} (degrees) or null; APRS stations {id, name, lat, lon (degrees), icon (a
+  // picture: an emoji or a character), code (the symbol's, when there's no picture), overlay, color, faded, course
+  // (degrees, while it moves), trail [[lat, lon], ...]} and the one picked (sel: its id)
   setOverlay(o) {
     if (o.tracks) {
       this.over.tracks = o.tracks.map(t => {
@@ -488,6 +501,18 @@ class TramperMap {
     }
     if (o.waypoints) this.over.waypoints = o.waypoints.map(w => { const g = grid(w.lat * 1e-7, w.lon * 1e-7); return { x: g[0], y: g[1], name: w.name }; });
     if ("fix" in o) this.over.fix = o.fix ? grid(o.fix.lat, o.fix.lon) : null;
+    if (o.stations) {
+      const on = g => isFinite(g[0]) && isFinite(g[1]) && Math.abs(g[0]) < 3e6 && Math.abs(g[1]) < 3e6;
+      this.over.stations = [];
+      for (const st of o.stations) {
+        if (st.lat === null || st.lat === undefined) continue;
+        const g = grid(st.lat, st.lon), xy = [];
+        if (!on(g)) continue;           // far off the map (the grid is New Zealand's)
+        for (const p of st.trail || []) { const q = grid(p[0], p[1]); if (on(q)) xy.push(q[0], q[1]); }
+        this.over.stations.push(Object.assign({}, st, { x: g[0], y: g[1], xy }));
+      }
+    }
+    if ("sel" in o) this.over.sel = o.sel;
     this.dirty = true; this.kick();
   }
   // Zoom to the tracks (and waypoints), or to the fix
@@ -496,15 +521,24 @@ class TramperMap {
     const add = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
     for (const t of this.over.tracks) { add(t.box[0], t.box[1]); add(t.box[2], t.box[3]); }
     for (const w of this.over.waypoints) add(w.x, w.y);
-    if (x0 === Infinity && this.over.fix) add(...this.over.fix);
+    const st = this.over.stations;
+    for (const s of st) add(s.x, s.y);
+    if ((x0 === Infinity || st.length) && this.over.fix) add(...this.over.fix);
     if (x0 === Infinity) return false;
-    this.fitBox(x0, y0, x1, y1, 400);
+    if (st.length) {                    // stations: at least 3 km across, so one alone isn't the whole screen
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = Math.max((x1 - x0) / 2, 1500), hy = Math.max((y1 - y0) / 2, 1500);
+      x0 = cx - hx; x1 = cx + hx; y0 = cy - hy; y1 = cy + hy;
+      this.fitBox(x0, y0, x1, y1, 4000, [44, 40, 96, 56]);     // their pictures and names clear of the buttons
+    } else this.fitBox(x0, y0, x1, y1, 400, [30, 30, 80, 44]);  // a track clear of the buttons and the scale
     return true;
   }
-  fitBox(x0, y0, x1, y1, most) {
-    const w = this.w || 360, h = this.h || 400;
-    const r = Math.max((x1 - x0) / Math.max(w - 60, 50), (y1 - y0) / Math.max(h - 60, 50), 2);
-    this.view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: Math.min(r, most) };
+  // The view on a box of the grid, the box within the screen less pad ([left, top, right, bottom] pixels)
+  fitBox(x0, y0, x1, y1, most, pad = [30, 30, 30, 30]) {
+    const w = this.w || 360, h = this.h || 400, fw = Math.max(w - pad[0] - pad[2], 50), fh = Math.max(h - pad[1] - pad[3], 50);
+    const r = Math.min(Math.max((x1 - x0) / fw, (y1 - y0) / fh, 2), most);
+    const dx = (pad[0] + (w - pad[2])) / 2 - w / 2, dy = (pad[1] + (h - pad[3])) / 2 - h / 2;
+    this.view = { x: (x0 + x1) / 2 - dx * r, y: (y0 + y1) / 2 + dy * r, r };
+    this.fitted = true;                 // (the first look, once the basemap is in, leaves this view alone)
     this.moved();
   }
   center(x, y, r) { this.view = { x, y, r: r || this.view.r }; this.moved(); }
@@ -525,13 +559,14 @@ class TramperMap {
   moved() {
     const v = this.view;
     v.r = Math.min(Math.max(v.r, RES0), RES0 * Math.pow(2, ZMAX));
-    v.x = Math.min(Math.max(v.x, -300000), 450000); v.y = Math.min(Math.max(v.y, -500000), 450000);
+    const b = this.bounds;
+    v.x = Math.min(Math.max(v.x, b[0]), b[2]); v.y = Math.min(Math.max(v.y, b[1]), b[3]);
     this.dirty = true; this.kick();
     clearTimeout(this.saveT); this.saveT = setTimeout(() => this.save(), 500);
   }
-  save() { try { localStorage.setItem("tmap.view", JSON.stringify(this.view)); } catch (e) { /* no storage here */ } }
+  save() { try { localStorage.setItem(this.key, JSON.stringify(this.view)); } catch (e) { /* no storage here */ } }
   restore() {
-    try { const v = JSON.parse(localStorage.getItem("tmap.view")); return v && isFinite(v.x) && isFinite(v.r) ? v : null; }
+    try { const v = JSON.parse(localStorage.getItem(this.key)); return v && isFinite(v.x) && isFinite(v.r) ? v : null; }
     catch (e) { return null; }
   }
   // Screen pixels (CSS) of a point on the map, and back
@@ -566,10 +601,12 @@ class TramperMap {
       }
       this.work(z, want);
     }
-    // The radio's tracks, then the map's marks and names over them, then its waypoints and position on top
+    // The radio's tracks and the stations' trails, then the map's marks and names over them (the stations' and the
+    // waypoints' first), then the waypoints, the stations and the radio's position on top
     ctx.setTransform(d, 0, 0, d, 0, 0);
     this.tracks();
-    if (this.base) this.marks();
+    this.trails();
+    if (this.base || this.over.stations.length) this.marks();
     this.pins();
     this.scale();
     this.dirty = false;
@@ -737,7 +774,8 @@ class TramperMap {
     const inView = p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
     // Each name in turn where it fits: beside its mark (a waypoint's to the right or left, a town's and a peak's
     // above or below, a hut's below or above)
-    const tries = { side: [[8, 4, 0], [-8, 4, 1]], above: [[0, -7, 0.5], [0, 15, 0.5]], below: [[0, 15, 0.5], [0, -7, 0.5]] };
+    const tries = { side: [[8, 4, 0], [-8, 4, 1]], above: [[0, -7, 0.5], [0, 15, 0.5]], below: [[0, 15, 0.5], [0, -7, 0.5]],
+      station: [[17, 4, 0], [-17, 4, 1], [0, -19, 0.5], [0, 28, 0.5]] };
     const place = () => {
       ctx.lineJoin = "round";
       for (const n of names) {
@@ -753,7 +791,21 @@ class TramperMap {
       }
       names = [];
     };
-    // The radio's waypoints' names first: they may cover the map's own marks
+    // The map's own marks in view. With stations on it their places are kept first, so no station's name goes over
+    // one (the GPS page's waypoint names may: they come first there)
+    const pts = B ? B.points.filter(p => (p.kind === BM.TOWN ? p.cls <= lc : p.cls <= mc) && inView(p)) : [];
+    const box = p => [this.sx(p.x) - 5, this.sy(p.y) - 5, this.sx(p.x) + 5, this.sy(p.y) + 5];
+    if (this.over.stations.length) for (const p of pts) placed.push(box(p));
+    // The stations' names first (the one picked before the rest), each beside its picture, none over another's
+    const st = this.over.stations.filter(s => { const px = this.sx(s.x), py = this.sy(s.y);
+      return px > -20 && py > -20 && px < W + 20 && py < H + 20; });
+    for (const s of st) placed.push([this.sx(s.x) - 13, this.sy(s.y) - 13, this.sx(s.x) + 13, this.sy(s.y) + 13]);
+    if (this.over.fix) { const fx = this.sx(this.over.fix[0]), fy = this.sy(this.over.fix[1]); placed.push([fx - 10, fy - 10, fx + 10, fy + 10]); }
+    st.sort((a, b) => (b.id === this.over.sel) - (a.id === this.over.sel) || (a.faded ? 1 : 0) - (b.faded ? 1 : 0));
+    for (const s of st) name(s.name, this.sx(s.x), this.sy(s.y), "600 12px system-ui, sans-serif", s.faded ? COL.dim : COL.text, "station");
+    place();
+    if (!B) return;
+    // The radio's waypoints' names next: they may cover the map's own marks
     for (const w of this.over.waypoints) {
       if (!inView(w)) continue;
       placed.push([this.sx(w.x) - 6, this.sy(w.y) - 6, this.sx(w.x) + 6, this.sy(w.y) + 6]);
@@ -761,10 +813,9 @@ class TramperMap {
     }
     place();
     ctx.lineWidth = 1.4;
-    for (const p of B.points) {
-      if ((p.kind === BM.TOWN ? p.cls > lc : p.cls > mc) || !inView(p)) continue;
+    for (const p of pts) {
       const px = this.sx(p.x), py = this.sy(p.y);
-      placed.push([px - 5, py - 5, px + 5, py + 5]);
+      if (!this.over.stations.length) placed.push(box(p));
       if (p.kind === BM.TOWN) {
         ctx.strokeStyle = COL.town; ctx.beginPath(); ctx.arc(px, py, p.cls === 0 ? 4 : 3, 0, 7); ctx.stroke();
         name(p.name, px, py, (p.cls <= 1 ? "600 13px" : "12px") + " system-ui, sans-serif", COL.town, "above");
@@ -814,13 +865,67 @@ class TramperMap {
       }
     }
   }
-  // The radio's waypoints and position
+  // The stations' trails: where each has been in the time shown, dashed, in its colour
+  trails() {
+    const ctx = this.ctx;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const s of this.over.stations) {
+      const n = s.xy.length / 2;
+      if (!n || (n === 1 && Math.hypot(s.xy[0] - s.x, s.xy[1] - s.y) < 1)) continue;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const X = this.sx(s.xy[2 * i]), Y = this.sy(s.xy[2 * i + 1]);
+        if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+      }
+      ctx.lineTo(this.sx(s.x), this.sy(s.y));
+      ctx.globalAlpha = s.faded ? 0.45 : 0.9;
+      ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = 4.5; ctx.stroke();
+      ctx.setLineDash([6, 4]); ctx.strokeStyle = s.color; ctx.lineWidth = 2.2; ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+  }
+  // A station's picture: a dark disc ringed in its colour (how it was heard), its symbol's picture (or code) in it, an
+  // overlay's letter on a tag, an arrow the way it's going, a white ring when it's the one picked
+  station(s) {
+    const ctx = this.ctx, px = this.sx(s.x), py = this.sy(s.y);
+    if (px < -30 || py < -30 || px > this.w + 30 || py > this.h + 30) return;
+    ctx.globalAlpha = s.faded ? 0.6 : 1;
+    if (s.course) {
+      const a = (s.course - 90) * Math.PI / 180, pt = (r, da) => [px + Math.cos(a + da) * r, py + Math.sin(a + da) * r];
+      ctx.beginPath(); ctx.moveTo(...pt(21, 0)); ctx.lineTo(...pt(12, -0.5)); ctx.lineTo(...pt(12, 0.5)); ctx.closePath();
+      ctx.fillStyle = s.color; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,0.7)"; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(px, py, 12, 0, 7); ctx.fillStyle = "rgba(14,19,23,0.93)"; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = s.color; ctx.stroke();
+    if (s.id === this.over.sel) { ctx.beginPath(); ctx.arc(px, py, 16.5, 0, 7); ctx.lineWidth = 2.5; ctx.strokeStyle = "#fff"; ctx.stroke(); }
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff";
+    if (s.icon) { ctx.font = '14px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif'; ctx.fillText(s.icon, px, py + 1); }
+    else { ctx.font = "700 12px system-ui, sans-serif"; ctx.fillText(s.code || "•", px, py + 0.5); }
+    if (s.overlay) {
+      ctx.beginPath(); ctx.arc(px + 9, py + 9, 6.5, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.font = "800 9px system-ui, sans-serif"; ctx.fillStyle = "#0b0f12"; ctx.fillText(s.overlay, px + 9, py + 9.5);
+    }
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1;
+  }
+  // The one nearest a point on the screen, within a finger's reach: a station, or null
+  stationAt(px, py) {
+    let best = null, d0 = 24;
+    for (const s of this.over.stations) {
+      const d = Math.hypot(this.sx(s.x) - px, this.sy(s.y) - py);
+      if (d < d0) { d0 = d; best = s; }
+    }
+    return best;
+  }
+  // The radio's waypoints, the stations (the one picked on top) and the radio's position
   pins() {
     const ctx = this.ctx;
     for (const w of this.over.waypoints) {
       ctx.beginPath(); ctx.arc(this.sx(w.x), this.sy(w.y), 4.5, 0, 7);
       ctx.fillStyle = COL.wpt; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0b0f12"; ctx.stroke();
     }
+    const sel = this.over.sel;
+    for (const s of this.over.stations) if (s.id !== sel) this.station(s);
+    for (const s of this.over.stations) if (s.id === sel) this.station(s);
     if (this.over.fix) {
       const [x, y] = this.over.fix, px = this.sx(x), py = this.sy(y);
       ctx.beginPath(); ctx.arc(px, py, 11, 0, 7); ctx.fillStyle = "rgba(77,163,255,0.22)"; ctx.fill();
@@ -851,7 +956,7 @@ class TramperMap {
     cv.style.touchAction = "none";
     for (const ev of ["gesturestart", "gesturechange"]) this.el.addEventListener(ev, e => e.preventDefault());
     const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
-    let last = null, tap = null;
+    let last = null, tap = null, press = null;
     const pinch = () => {
       const p = [...this.ptrs.values()];
       if (p.length < 2) return null;
@@ -862,13 +967,15 @@ class TramperMap {
       this.ptrs.set(e.pointerId, pos(e));
       last = pinch() || { x: pos(e)[0], y: pos(e)[1], d: 0 };
       const now = performance.now(), [px, py] = pos(e);
+      press = this.ptrs.size === 1 ? { id: e.pointerId, t: now, x: px, y: py } : null;
       if (this.ptrs.size === 1 && tap && now - tap.t < 320 && Math.hypot(px - tap.x, py - tap.y) < 30) {
-        this.zoomAt(px, py, 0.5); tap = null;
+        this.zoomAt(px, py, 0.5); tap = null; press = null;
       } else if (this.ptrs.size === 1) tap = { t: now, x: px, y: py };
     });
     cv.addEventListener("pointermove", e => {
       if (!this.ptrs.has(e.pointerId)) return;
       this.ptrs.set(e.pointerId, pos(e));
+      if (press && Math.hypot(pos(e)[0] - press.x, pos(e)[1] - press.y) > 8) press = null;
       const now = pinch() || { x: pos(e)[0], y: pos(e)[1], d: 0 };
       if (last) {
         const v = this.view;
@@ -885,6 +992,11 @@ class TramperMap {
       last = now;
     });
     const up = e => {
+      if (e.type === "pointerup" && press && press.id === e.pointerId && performance.now() - press.t < 500 && this.opts.onPick) {
+        const s = this.stationAt(press.x, press.y);
+        this.opts.onPick(s ? s.id : null);
+      }
+      press = null;
       this.ptrs.delete(e.pointerId);
       last = pinch() || (this.ptrs.size ? { x: [...this.ptrs.values()][0][0], y: [...this.ptrs.values()][0][1], d: 0 } : null);
     };

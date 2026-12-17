@@ -1386,9 +1386,12 @@ def api_status():
     s = load_settings()
     u = unread()
     packet_on = u.pop("packet_on")
+    with pkt_lock:
+        aprs_heard = pkt().aprs_count(1.0)     # More > APRS: how many with a position in the last hour
     return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
                    path=send_path(s), modes=[{"id": k, "name": MODES[k][1]} for k in SEND_MODES],
                    packet_unread=u["aprs"] + u["mailbox"], memos_unread=u["memos"], unread=u, packet_on=packet_on,
+                   aprs_heard=aprs_heard,
                    radio=radio_panel.status(), **mail_status_kw())
 
 
@@ -1674,6 +1677,31 @@ def api_packet_heard():
 def api_packet_heard_clear():
     with pkt_lock:
         pkt().heard_clear()
+    return ok()
+
+
+@app.route("/api/aprs")
+def api_aprs():
+    """The APRS page: the stations heard in the last ?hours= (24 unless asked, 48 at most), each with its trail; when
+    our own beacon last came back through a digipeater; the radio's position and callsign (the map's "you")"""
+    try:
+        hours = min(max(float(request.args.get("hours") or 24), 0.25), 48.0)
+    except ValueError:
+        hours = 24.0
+    with pkt_lock:
+        db = pkt()
+        stations, echo, rev = db.aprs_stations(hours), db.get("aprs_echo"), db.revs().get("stations", 0)
+    br = bridge_status()
+    info = (br.get("gps") or {}).get("info") or {}
+    fix = info.get("fix")
+    me = {"lat": fix["lat"], "lon": fix["lon"], "now": "fix" in (info.get("flags") or [])} if fix else None
+    return jsonify(stations=stations, echo=echo, rev=rev, me=me, call=(br.get("packet") or {}).get("call"))
+
+
+@app.route("/api/aprs", methods=["DELETE"])
+def api_aprs_clear():
+    with pkt_lock:
+        pkt().aprs_clear()
     return ok()
 
 
