@@ -9,6 +9,9 @@ Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
 > where, and in the way, it is legal in your country or jurisdiction and under
 > your licence. See [DISCLAIMER.md](DISCLAIMER.md).
 
+The code is MIT licensed ([LICENSE](LICENSE)). The map data in `pi/maps` keeps
+its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/README.md)).
+
 - **SSTV both ways**: send a photo or a test pattern from your phone (the radio
   keys and sends it itself through the programming cable, or through a sound
   card and the APRS-K1 cable), and keep every picture the radio hears or

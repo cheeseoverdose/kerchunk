@@ -4,7 +4,8 @@
 
 Tramper Pi (everything in this repository: the Raspberry Pi kit, the panel, the bridges and the tools) is provided
 **"as is", without warranty of any kind**, express or implied, including any warranty that it works, is accurate, is
-safe, is fit for a particular purpose, or doesn't infringe anyone's rights. You use it **entirely at your own risk**.
+safe, is fit for a particular purpose, or doesn't infringe anyone's rights, as its [LICENSE](LICENSE) (MIT) says too.
+You use it **entirely at your own risk**.
 
 To the fullest extent the law allows, the authors and contributors accept **no responsibility or liability** for how
 it is used or misused, or for any loss, damage, injury, fine, penalty, legal action or other harm that comes from
