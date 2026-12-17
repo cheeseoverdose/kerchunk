@@ -1,5 +1,8 @@
 # Raspberry Pi: the radio's companion, run from your phone
 
+> Provided as is and used at your own risk; use it only where, and in the way,
+> it is legal for you and your licence: see [DISCLAIMER.md](../DISCLAIMER.md).
+
 Your Pi 2 sits beside the DM-32UV and makes its own Wi-Fi, so your iPhone joins
 it directly (no router) and runs everything from Safari:
 

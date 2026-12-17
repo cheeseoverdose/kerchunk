@@ -4,6 +4,11 @@ The companion software for a Baofeng DM-32UV running
 [Tramper Nav Basic](https://github.com/cheeseoverdose/tramper-nav-basic): a
 Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
 
+> **Disclaimer:** provided as is, without warranty, and used entirely at your
+> own risk: the authors take no responsibility for how it's used. Use it only
+> where, and in the way, it is legal in your country or jurisdiction and under
+> your licence. See [DISCLAIMER.md](DISCLAIMER.md).
+
 - **SSTV both ways**: send a photo or a test pattern from your phone (the radio
   keys and sends it itself through the programming cable, or through a sound
   card and the APRS-K1 cable), and keep every picture the radio hears or
