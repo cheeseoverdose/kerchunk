@@ -17,6 +17,7 @@ import struct
 import threading
 import time
 
+import mail_link
 import packet
 import voice_memo
 
@@ -40,6 +41,8 @@ READ_S = 0.25               # frames heard, while packet mode is on (the radio k
 CMDS_S = 0.25               # the panel's commands and settings
 FULL_RETRY_S = 0.5          # the radio's queue full: the frame again after this
 REFUSED_SAY_S = 60.0        # a refusal said on the terminal at most this often
+MAIL_START_S = 12.0         # a check-in asked for: packet mode on within this, or it doesn't start
+MAIL_HZ = 2500              # the radio on the mail channel: its frequency within this
 
 
 class Unsupported(Exception):
@@ -191,7 +194,7 @@ class Driver:
     answer (raising its LinkError and NoAnswer); store a packet_store.Store; status(**kw) the bridge's status file"""
 
     def __init__(self, request, store, status, log, now=time.monotonic, link_error=Exception, no_answer=None,
-                 kiss_port=KISS_PORT, wall=time.time, memo_dir=None):
+                 kiss_port=KISS_PORT, wall=time.time, memo_dir=None, mail_dir=None):
         self.request, self.store, self.status, self.log, self.now, self.wall = request, store, status, log, now, wall
         self.link_error, self.no_answer, self.kiss_port = link_error, no_answer, kiss_port
         self.out = collections.deque()      # frames for the air, oldest first: the engine's, a KISS app's, memos'
@@ -200,6 +203,13 @@ class Driver:
         self.memo_dir = memo_dir or os.path.join(os.environ.get("TRAMPER_DATA", "/var/lib/tramper-pi"), "memos")
         self.memos = voice_memo.Service(self.out.append, store, self.memo_dir, now=now, wall=wall, log=log)
         self.engine.memo_rx = self.memos.receive
+        # Mail between the field station and the home station (mail_link.py), kept in mail_dir (mail_store.py) once
+        # the panel has set mail up there
+        self.mail = mail_link.Service(self.out.append, mail_dir or os.path.join(
+            os.path.dirname(os.path.abspath(self.memo_dir)), "mail"), now=now, wall=wall, log=log)
+        self.engine.mail_rx = self.mail.receive
+        self.mail_pending = None            # a check-in asked for: packet mode coming on, the channel to check
+        self.user_want = False              # packet on for the owner (the setting, a KISS app), not only for mail
         self.kiss = None
         self.settings = None
         self.revs = {}
@@ -222,6 +232,8 @@ class Driver:
         if self.radio is not None and radio is None:
             self.engine.drop_all("the radio stopped answering on the cable")
             self.memos.failed("the radio stopped answering on the cable")
+            self.mail.failed("The radio stopped answering on the cable")
+            self._mail_refuse(None)
         self.radio = radio
         self.supported = self.st = self.msgs = self.serial = None
         self.out.clear()
@@ -248,9 +260,14 @@ class Driver:
             self.revs = revs
             for kind, arg in self.store.take_cmds():
                 self._command(kind, arg)
+            for kind, arg in self.mail.take_cmds():
+                self._mail_command(kind, arg)
+            self._want()
         self.engine.tick()
         self.memos.tick()
-        ev = self.engine.events() + self.memos.events()
+        self.mail.tick()
+        self._drop_mail()
+        ev = self.engine.events() + self.memos.events() + self.mail.events()
         if ev:
             self.store.add_events(ev)
             if any(k in ("term", "link") for k, _ in ev):
@@ -284,11 +301,73 @@ class Driver:
         if old.get("on") and not s["on"]:
             e.drop_all("packet was turned off")
             self.memos.failed("packet was turned off")
+            keep = self.mail.queued()       # a check-in under way goes on: packet stays on for it
             self.out.clear()
+            self.out.extend(keep)
         self._report()
 
     def _want(self):
-        self.want = bool(self.settings and (self.settings["on"] or (self.kiss is not None and self.kiss.count())))
+        self.user_want = bool(self.settings and (self.settings["on"] or (self.kiss is not None and self.kiss.count())))
+        self.engine.beacon_on = self.user_want      # no ID beacon when packet is on only for mail
+        self.want = self.user_want or self.mail_pending is not None or self.mail.wants_packet()
+
+    # --- mail: a check-in asked for on the panel ---
+    def _mail_command(self, kind, arg):
+        if kind == "cancel":
+            self.mail_pending = None
+            self.mail.cancel()
+            self._drop_mail()
+            return
+        if kind != "checkin":
+            return
+        try:
+            if self.radio is None:
+                raise ValueError("The radio isn't answering on the programming cable")
+            if self.supported is False:
+                raise ValueError("The radio's firmware has no packet radio: update Tramper Nav Basic")
+            if self.mail.busy() or self.mail_pending is not None:
+                raise ValueError("A check-in is under way")
+            if self.mail.settings()["role"] != "field":
+                raise ValueError("Only the field station checks in (More > Mail)")
+            self.mail.calls()
+            self.mail_pending = self.now()
+            self.next_poll = 0.0
+            self.mail.store.put("checkin", {"role": "field", "state": "starting", "step": "Turning packet on",
+                                            "t0": self.wall(), "tx_s": 0, "budget": self.mail.settings()["checkin_s"]},
+                                bump="checkin")
+        except (ValueError, packet.ax25.FrameError) as ex:
+            self._mail_refuse(str(ex))
+
+    def _mail_refuse(self, why):
+        self.mail_pending = None
+        if why and self.mail.store is not None:
+            self.mail.store.put("checkin", {"role": "field", "state": "failed", "step": why, "error": why,
+                                            "t": self.wall(), "t0": self.wall()}, bump="checkin")
+            self.mail.store.put("last_checkin", {"role": "field", "state": "failed", "error": why, "t": self.wall()})
+
+    def _mail_go(self, st):
+        """Packet mode is on: the radio has to be on the mail channel, and able to send there"""
+        want = round(float(self.mail.settings()["mhz"]) * 1e6)
+        if abs(st["rx_hz"] - want) > MAIL_HZ:
+            return self._mail_refuse("The radio is on %.4f MHz: put it on your mail channel, %.3f MHz" % (
+                st["rx_hz"] / 1e6, want / 1e6))
+        if not st["can_send"]:
+            return self._mail_refuse("This channel can't send packet: it needs FM simplex in the amateur band, "
+                                     "with transmit allowed")
+        self.mail_pending = None
+        try:
+            self.mail.start()
+        except (ValueError, packet.ax25.FrameError) as ex:
+            if not self.mail.busy():
+                self._mail_refuse(str(ex))
+
+    def _drop_mail(self):
+        """Mail frames still queued for a check-in that ended: out of the queue (in place: it's shared)"""
+        d = self.mail.dropped()
+        if d:
+            keep = [f for f in self.out if f not in d]
+            self.out.clear()
+            self.out.extend(keep)
 
     def _say(self, text):
         self.store.add_events([("term", {"kind": "sys", "peer": None, "text": "*** " + text, "t": time.time()})])
@@ -303,7 +382,7 @@ class Driver:
                 raise ValueError("The radio isn't answering on the programming cable")
             if self.supported is False:
                 raise ValueError("The radio's firmware has no packet radio: update Tramper Nav Basic")
-            if not self.want:
+            if not self.user_want:
                 raise ValueError("Packet is off: turn it on first")
             if kind == "connect":
                 e.connect(arg["call"], arg.get("via", ""))
@@ -395,6 +474,7 @@ class Driver:
             self.call = st["call"]
             self.engine.set_call(st["call"] or None)
             self.memos.set_call(st["call"] or None)
+            self.mail.set_call(st["call"] or None)
             base = (st["call"] or "").split("-")[0] or None
             if self.store.get("mycall") != base:
                 self.store.put("mycall", base)
@@ -402,7 +482,21 @@ class Driver:
             self.next_read = now
         if not st["on"] and self.out:
             self.memos.failed("packet mode ended on the radio")
+            self.mail.failed("Packet mode ended on the radio")
+            self.mail.dropped()
             self.out.clear()            # packet mode ended (the KISS setting, the radio's choice): nothing can go
+        if st["on"]:
+            # Mail goes only on the mail channel: a check-in stops if the radio leaves it, the home answers only there
+            self.mail.channel(abs(st["rx_hz"] - round(float(self.mail.settings()["mhz"]) * 1e6)) <= MAIL_HZ)
+            self._drop_mail()
+            if not st["queued"] and not st["sending"]:
+                self.mail.radio_idle()
+        if self.mail_pending is not None:
+            if st["on"]:
+                self._mail_go(st)
+            elif now - self.mail_pending > MAIL_START_S:
+                self._mail_refuse("Packet mode didn't start on the radio" + (
+                    ": turn off KISS on USB (Tools > APRS)" if st["kiss"] else ""))
         self._report()
 
     def _read(self, now):
@@ -428,6 +522,9 @@ class Driver:
         self.next_send = now
         if not result:
             self.memos.sent(data)
+            self.mail.sent(data)
+        elif self.mail.refused(data, SEND_RESULT.get(result, "refused (%d)" % result)):
+            self._drop_mail()
         elif self.memos.refused(data, SEND_RESULT.get(result, "refused (%d)" % result)):
             dropped = self.memos.dropped()      # the memo's other frames: out of the queue (in place: it's shared)
             keep = [f for f in self.out if f not in dropped]

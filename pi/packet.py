@@ -15,6 +15,7 @@ import random
 import time
 
 import ax25
+import mail_link
 import voice_memo
 
 PACLEN = 128                # text bytes in an I frame (N1)
@@ -433,9 +434,11 @@ class Engine:
         self.unproto_to = UNPROTO_TO
         self.unproto_via = []
         self.beacon_text, self.beacon_every, self.next_beacon = "", 0.0, None
+        self.beacon_on = True             # the driver: packet on for the owner (not only for mail)
         self.links = {}                   # (local, remote) -> Link
         self.term = None                  # the terminal's link: one at a time
         self.memo_rx = None               # voice memo frames heard go here (voice_memo.Service.receive), not to chat
+        self.mail_rx = None               # mail frames heard go here (mail_link.Service.receive)
         self._events = []
 
     # --- setup ---
@@ -498,7 +501,15 @@ class Engine:
         except ax25.FrameError:
             return
         memo = f.kind() == "UI" and f.pid == ax25.PID_NONE and voice_memo.is_memo(f.info)
-        self._event("frame", dir="rx", text=voice_memo.describe(f) if memo else ax25.monitor(f), raw=bytes(data).hex())
+        mail = f.kind() == "UI" and f.pid == ax25.PID_NONE and mail_link.is_mail(f.info)
+        self._event("frame", dir="rx", text=voice_memo.describe(f) if memo else mail_link.describe(f) if mail else
+                    ax25.monitor(f), raw=bytes(data).hex())
+        if mail:
+            # Mail between our own stations (the field's and the home's SSIDs of one callsign): before the check for
+            # our own frames, which goes by the callsign alone. Direct only: a check-in is never digipeated
+            if self.mail_rx is not None and not f.digis:
+                self.mail_rx(f)
+            return
         src = ax25.call_text(*f.src)
         mine = self.mycall is not None and f.src[0] == self.mycall
         if mine:
@@ -673,9 +684,10 @@ class Engine:
         now = self.now()
         if self.next_beacon is not None and now >= self.next_beacon and self.mycall:
             self.next_beacon = now + self.beacon_every
-            self.send(ax25.Frame(BEACON_TO, self.term_call(), ax25.u_control(ax25.UI),
-                                 self.beacon_text.encode("latin-1", "replace")[:PACLEN], digis=self.unproto_via,
-                                 command=True))
+            if self.beacon_on:
+                self.send(ax25.Frame(BEACON_TO, self.term_call(), ax25.u_control(ax25.UI),
+                                     self.beacon_text.encode("latin-1", "replace")[:PACLEN], digis=self.unproto_via,
+                                     command=True))
         for link in list(self.links.values()):
             link.tick(now)
             link.push()
