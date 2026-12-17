@@ -58,6 +58,14 @@ class TestPanelPage(unittest.TestCase):
         go = set(re.findall(r'data-go="([^"]+)"', self.html))
         self.assertEqual(sorted(set(more) - go), [])
 
+    def test_questions_in_the_page(self):
+        # The window an iPhone opens as it joins the Pi's Wi-Fi never shows the browser's own pop-ups: confirm()
+        # answers Cancel there unseen, so a button that asked with it did nothing. The page asks with its own sheet
+        for name in ("confirm", "alert", "prompt"):
+            self.assertIsNone(re.search(r"(?<![\w.$])%s\(" % name, self.js), name)
+        self.assertIn("function ask(", self.js)
+        self.assertIn('id="ask"', self.html)
+
     def test_wide_layout(self):
         self.assertIn("@media (min-width: 1000px)", self.page)
         self.assertIn('matchMedia("(min-width: 1000px)")', self.js)

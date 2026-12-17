@@ -169,6 +169,13 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 #v-up { display:none; margin-top:10px; } #v-up.on { display:block; }
 .heard div.h.unread b::after { content:" ●"; color:var(--accent); }
 .heard .inline { margin-top:6px; } .heard .inline button { min-height:36px; padding:6px 14px; font-size:14px; }
+/* A question asked in the page: the phone's own (confirm) never shows in the window joining the Wi-Fi opens */
+#ask { position:fixed; inset:0; z-index:70; background:rgba(0,0,0,.55); display:flex; align-items:flex-end;
+  justify-content:center; padding:14px 14px calc(env(safe-area-inset-bottom) + 14px); }
+#ask .ask-box { width:100%; max-width:440px; background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+  padding:16px; box-shadow:0 10px 40px rgba(0,0,0,.5); }
+#ask p { margin:0 0 14px; white-space:pre-line; font-size:17px; }
+@media (min-width: 1000px) { #ask { align-items:center; } }
 #toast { position:fixed; left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom) + 70px); z-index:9; background:#333c45;
   color:var(--fg); padding:12px 14px; border-radius:12px; display:none; } #toast.on { display:block; }
 .thumbs { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
@@ -694,6 +701,8 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     </div>
     <p class="note" id="f-subject"></p>
     <div class="btns"><button class="primary" id="f-install" hidden>Install the newest</button></div>
+    <p class="note warn" id="f-why" hidden></p>
+    <div class="btns" id="f-cablebox" hidden><button id="f-cable">Give the cable back</button></div>
     <p class="note">Over the programming cable, with the radio on and running Tramper Nav Basic: no keys to hold. Its codeplug, settings and codec stay, and the Pi backs up the codeplug first. The radio restarts at the end.</p>
   </div>
   <div class="card">
@@ -908,6 +917,8 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   <button id="tx-close" style="min-width:200px" hidden>Close</button>
 </div>
 <div id="toast"></div>
+<div id="ask" hidden role="dialog" aria-modal="true" aria-labelledby="ask-t"><div class="ask-box"><p id="ask-t"></p>
+  <div class="row"><button id="ask-no">Cancel</button><button class="primary" id="ask-ok">OK</button></div></div></div>
 <div id="view">
   <div class="vbar"><button id="v-out" aria-label="Zoom out">−</button><button id="v-in" aria-label="Zoom in">+</button>
     <span id="v-title"></span><a class="btn" id="v-open" target="_blank" rel="noopener">Open</a><button id="v-close">Close</button></div>
@@ -946,6 +957,21 @@ async function api(path, opts = {}) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
   return j;
+}
+// A question with Cancel and an answer, in the page itself: the window an iPhone opens as it joins the Pi's Wi-Fi
+// never shows the browser's own: its confirm there answers Cancel at once, unseen. Resolves true for the answer
+function ask(text, okText, danger) {
+  return new Promise(done => {
+    const s = $("ask"), ok = $("ask-ok"), no = $("ask-no"), was = document.activeElement;
+    txt($("ask-t"), text); txt(ok, okText || "OK"); cls(ok, danger ? "danger" : "primary");
+    const key = e => { if (e.key === "Escape") end(false); };
+    const end = v => { s.hidden = true; ok.onclick = no.onclick = s.onclick = null; document.removeEventListener("keydown", key);
+      if (was && was.focus) was.focus(); done(v); };
+    ok.onclick = () => end(true); no.onclick = () => end(false);
+    s.onclick = e => { if (e.target === s) end(false); };
+    document.addEventListener("keydown", key);
+    s.hidden = false; no.focus();
+  });
 }
 function ago(sec) { sec = Math.max(0, Math.round(sec));
   return sec < 60 ? sec + " s ago" : sec < 3600 ? Math.round(sec / 60) + " min ago" : Math.round(sec / 3600) + " h ago"; }
@@ -1071,7 +1097,7 @@ $("send").onclick = async () => {
   try { await api("/api/send", { body: { photo: sel, mode } }); poll(); } catch (e) { toast(e.message); }
 };
 $("del").onclick = async () => {
-  if (!sel || !confirm("Delete this photo from the Pi?")) return;
+  if (!sel || !await ask("Delete this photo from the Pi?", "Delete", true)) return;
   await api("/api/photos/" + sel, { method: "DELETE" }); sel = null; loadPhotos();
 };
 
@@ -1201,7 +1227,7 @@ $("rx-use").onclick = async () => {
   try { const j = await api("/api/received/" + rxSel + "/use", { body: {} });
     go("s-send"); await loadPhotos(j.id); toast("Added to your photos: pick a mode and send"); }
   catch (e) { toast(e.message); } };
-$("rx-del").onclick = async () => { if (!confirm("Delete this picture from the Pi?")) return;
+$("rx-del").onclick = async () => { if (!await ask("Delete this picture from the Pi?", "Delete", true)) return;
   await api("/api/received/" + rxSel, { method: "DELETE" }); rxSel = null; loadReceived(); };
 $("rx-on").onchange = async () => {
   try { await api("/api/rx/" + ($("rx-on").checked ? "start" : "stop"), { body: {} }); poll(); }
@@ -1488,7 +1514,7 @@ $("k-new").onclick = () => { pkConv = null; pkNew = true; $("k-convs").hidden = 
   $("k-tt").textContent = "New message"; $("k-bubs").textContent = ""; $("k-delconv").hidden = true; $("k-to").value = ""; countPk(); $("k-to").focus(); };
 $("k-back").onclick = () => { pkConv = null; pkNew = false; $("k-thread").hidden = true; $("k-convs").hidden = false; hid($("k-pick"), false);
   loadConvs().catch(() => {}); };
-$("k-delconv").onclick = async () => { if (!pkConv || !confirm("Delete the conversation with " + pkConv + "? It goes from the radio's list too.")) return;
+$("k-delconv").onclick = async () => { if (!pkConv || !await ask("Delete the conversation with " + pkConv + "? It goes from the radio's list too.", "Delete", true)) return;
   try { await api("/api/packet/aprs/" + encodeURIComponent(pkConv), { method: "DELETE" }); $("k-back").click(); } catch (e) { toast(e.message); } };
 // Terminal
 $("k-connect").onclick = async () => { try { await api("/api/packet/connect", { body: { call: $("k-call").value, via: $("k-via").value } }); setTimeout(pkPoll, 200); }
@@ -1500,7 +1526,7 @@ async function sendLine() {
   try { await api("/api/packet/line", { body: { text: v } }); $("k-line").value = ""; setTimeout(pkPoll, 200); } catch (e) { toast(e.message); } }
 $("k-lsend").onclick = sendLine;
 $("k-line").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); sendLine(); } };
-$("k-clear").onclick = () => confirm("Clear the terminal?") && api("/api/packet/term", { method: "DELETE" }).then(pkPoll).catch(e => toast(e.message));
+$("k-clear").onclick = async () => await ask("Clear the terminal?", "Clear", true) && api("/api/packet/term", { method: "DELETE" }).then(pkPoll).catch(e => toast(e.message));
 // Mailbox
 async function loadMail() {
   const j = await api("/api/packet/mail"), box = $("k-mlist"), me = (j.owner || "").split("-")[0]; box.textContent = "";
@@ -1517,7 +1543,7 @@ async function showMail(id) {
     $("k-mview").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { toast(e.message); } }
 $("k-mreply").onclick = () => { const m = pkMailSel; if (!m) return; $("k-mto").value = m.from;
   $("k-msub").value = /^re:/i.test(m.subject) ? m.subject : "Re: " + m.subject; $("k-mtext").focus(); };
-$("k-mdel").onclick = async () => { if (!pkMailSel || !confirm("Delete this message from the mailbox?")) return;
+$("k-mdel").onclick = async () => { if (!pkMailSel || !await ask("Delete this message from the mailbox?", "Delete", true)) return;
   await api("/api/packet/mail/" + pkMailSel.id, { method: "DELETE" }).catch(e => toast(e.message)); pkMailSel = null; $("k-mview").hidden = true; };
 $("k-mleave").onclick = async () => { try { await api("/api/packet/mail", { body: { to: $("k-mto").value, subject: $("k-msub").value, body: $("k-mtext").value } });
     toast("Left in your mailbox for " + $("k-mto").value.trim().toUpperCase()); $("k-mtext").value = ""; $("k-msub").value = ""; } catch (e) { toast(e.message); } };
@@ -1531,7 +1557,7 @@ async function loadHeard() {
     box.appendChild(d); }
   $("k-hnone").hidden = h.length > 0;
 }
-$("k-hclear").onclick = () => confirm("Clear the stations heard and the monitor?") && api("/api/packet/heard", { method: "DELETE" })
+$("k-hclear").onclick = async () => await ask("Clear the stations heard and the monitor?", "Clear", true) && api("/api/packet/heard", { method: "DELETE" })
   .then(() => { $("k-mon").textContent = ""; pkMon = 0; pkPoll(); }).catch(e => toast(e.message));
 // Setup
 const pkFields = ["term_ssid", "mailbox_ssid", "mailbox", "unproto_to", "unproto_via", "beacon", "beacon_min", "kiss_tcp"];
@@ -1655,7 +1681,7 @@ $("v-go").onclick = async () => {
     vLoad(true);
   } catch (e) { toast(e.message); }
 };
-$("v-del").onclick = () => V.sel && confirm("Delete this recording from the Pi?") &&
+$("v-del").onclick = async () => V.sel && await ask("Delete this recording from the Pi?", "Delete", true) &&
   api("/api/memos/rec/" + V.sel, { method: "DELETE" }).then(() => { V.sel = null; vLoad(true); }).catch(e => toast(e.message));
 $("v-stop").onclick = () => api("/api/memos/fm/stop", { body: {} }).then(() => toast("Stopping")).catch(e => toast(e.message));
 function drawVoiceBadge(n) { const b = $("m-b-voice"); hid(b, !n); txt(b, n); }
@@ -1732,6 +1758,11 @@ function drawFw() {
   const busy = !!(f.job && f.job.running) || !!f.cable;
   hid($("f-install"), !newest || current); if (newest) txt($("f-install"), "Install " + newest.tag);
   $("f-install").disabled = busy; $("f-selinstall").disabled = busy;
+  // Why it can't install now, said where the button is
+  const why = f.job && f.job.running ? f.job.title + " is running: the install waits until it's done." :
+    f.cable === "editor" ? "RadioFoundry's codeplug editor has the programming cable. Close it, or give the cable back here." :
+    f.cable ? "The programming cable is busy." : newest && !current && !r.connected ? "The radio isn't on the cable: plug it in and switch it on." : "";
+  txt($("f-why"), why); hid($("f-why"), !why); hid($("f-cablebox"), f.cable !== "editor");
   const box = $("f-list"); box.textContent = "";
   for (const b of f.builds) {
     const el = document.createElement("button");
@@ -1758,11 +1789,13 @@ function drawFw() {
 async function install(tag, route) {
   const steps = route === "bootloader" ? "\n\nThen: switch the radio off, hold PTT and SK1, switch it on and let go. The Pi waits two minutes."
     : "\n\nKeep the radio on and the cable in until it restarts.";
-  if (!confirm("Install " + tag + " on the radio" + (route === "bootloader" ? " through update mode?" : "?") + steps)) return;
+  if (!await ask("Install " + tag + " on the radio" + (route === "bootloader" ? " through update mode?" : "?") + steps, "Install")) return;
   try { await api("/api/firmware/install", { body: { tag, route } }); rJobSeen = null; poll(); } catch (e) { toast(e.message); }
 }
 $("f-install").onclick = () => RF.builds[0] && install(RF.builds[0].tag, "auto");
 $("f-selinstall").onclick = () => rBuild && install(rBuild, "auto");
+$("f-cable").onclick = () => api("/api/link/close?any=1", { body: {} }).then(() => { toast("The cable is back with the bridge"); rLoad(); })
+  .catch(e => toast(e.message));
 $("f-boot").onclick = () => RF.builds[0] && install(RF.builds[0].tag, "bootloader");
 $("f-check").onclick = async () => {
   try { await api("/api/firmware/check", { body: {} }); RF.check = { running: true }; drawFw();
@@ -1779,7 +1812,7 @@ $("f-stockfile").onchange = () => {
     toast("Stock file kept: " + (j.stock.name || j.stock.file)); rLoad();
   }).catch(e => toast(e.message));
 };
-$("f-stockdel").onclick = () => confirm("Remove your stock file from the Pi?") &&
+$("f-stockdel").onclick = async () => await ask("Remove your stock file from the Pi?", "Remove", true) &&
   api("/api/firmware/stock", { method: "DELETE" }).then(rLoad).catch(e => toast(e.message));
 // Codeplug
 const REASON = { "automatic": "automatic", "by hand": "by hand", "before a restore": "before a restore",
@@ -1816,14 +1849,14 @@ function drawCp() {
   }
 }
 $("c-backup").onclick = () => api("/api/codeplug/backup", { body: {} }).then(() => { rJobSeen = null; poll(); }).catch(e => toast(e.message));
-$("c-selrestore").onclick = () => {
+$("c-selrestore").onclick = async () => {
   const b = RC.backups.find(x => x.id === rBackup); if (!b) return;
-  if (!confirm("Write the backup of " + new Date(b.time * 1000).toLocaleString() + " to the radio? The Pi backs up what's on the radio first, so you can go back.")) return;
+  if (!await ask("Write the backup of " + new Date(b.time * 1000).toLocaleString() + " to the radio? The Pi backs up what's on the radio first, so you can go back.", "Write it")) return;
   api("/api/codeplug/" + encodeURIComponent(b.uid) + "/" + encodeURIComponent(b.id) + "/restore", { body: {} })
     .then(() => { rJobSeen = null; poll(); }).catch(e => toast(e.message));
 };
-$("c-seldel").onclick = () => {
-  const b = RC.backups.find(x => x.id === rBackup); if (!b || !confirm("Delete this backup from the Pi?")) return;
+$("c-seldel").onclick = async () => {
+  const b = RC.backups.find(x => x.id === rBackup); if (!b || !await ask("Delete this backup from the Pi?", "Delete", true)) return;
   api("/api/codeplug/" + encodeURIComponent(b.uid) + "/" + encodeURIComponent(b.id), { method: "DELETE" })
     .then(() => { rBackup = null; rLoad(); }).catch(e => toast(e.message));
 };
@@ -1932,7 +1965,7 @@ async function ceSave(kind, body, what) {
   } catch (e) { toast(e.message); }
 }
 async function ceDelete(kind, key, what) {
-  if (!confirm("Delete " + what + "?")) return;
+  if (!await ask("Delete " + what + "?", "Delete", true)) return;
   try { CE.j = await api("/api/cpedit/" + kind + "/" + key, { method: "DELETE" }); CE.form = null; ceDraw(); } catch (e) { toast(e.message); }
 }
 function ceWire(isNew, kind, key, what, body) {
@@ -2081,15 +2114,15 @@ $("ce-add").onclick = () => { CE.form = { kind: CE.kind, key: null }; $("ce-form
 function ceShowForm() { if (!wide()) $("ce-pane").scrollIntoView({ block: "start" }); }
 $("ce-write").onclick = async () => {
   const n = CE.j.changes ? CE.j.changes.total : 0;
-  if (!confirm("Write your " + n + (n === 1 ? " change" : " changes") + " to the radio? The Pi backs up what's on the radio first, so you can go back. Keep the radio on and the cable in.")) return;
+  if (!await ask("Write your " + n + (n === 1 ? " change" : " changes") + " to the radio? The Pi backs up what's on the radio first, so you can go back. Keep the radio on and the cable in.", "Write")) return;
   try { await api("/api/cpedit/write", { body: {} }); rJobSeen = null; poll(); } catch (e) { toast(e.message); }
 };
 $("ce-force").onclick = async () => {
-  if (!confirm("The radio's codeplug changed since your edits began. Write yours over it anyway? What's on the radio now is backed up first.")) return;
+  if (!await ask("The radio's codeplug changed since your edits began. Write yours over it anyway? What's on the radio now is backed up first.", "Write anyway", true)) return;
   try { await api("/api/cpedit/write", { body: { force: true } }); rJobSeen = null; poll(); } catch (e) { toast(e.message); }
 };
 $("ce-discard").onclick = async () => {
-  if (!confirm("Discard your changes? The codeplug here goes back to the radio's newest backup.")) return;
+  if (!await ask("Discard your changes? The codeplug here goes back to the radio's newest backup.", "Discard", true)) return;
   try { CE.j = await api("/api/cpedit/discard", { body: {} }); CE.form = null; $("ce-form").dataset.k = ""; ceDraw(); } catch (e) { toast(e.message); }
 };
 
@@ -2097,7 +2130,7 @@ $("ce-discard").onclick = async () => {
 function drawRadioJob(rs) {
   const j = rs && rs.job, owner = rs && rs.cable;
   // Every tab says when the programming cable is busy: weather, the GPS copy, packet and SSTV through it wait
-  txt($("cablenote"), owner === "editor" ? "The Codeplug Editor has the programming cable: weather, the GPS copy and packet carry on when it's done (Radio > Codeplug gives it back at once)."
+  txt($("cablenote"), owner === "editor" ? "The Codeplug Editor has the programming cable: weather, the GPS copy and packet carry on when it's done (More > Codeplug backups gives it back at once)."
     : owner === "job" && j ? j.title + ": keep the radio on and the cable in. Weather, the GPS copy and packet carry on when it's done." : "");
   hid($("cablenote"), !owner);
   const show = !!j && (j.running || (j.finished && rJobSeen !== j.id && Date.now() / 1000 - j.finished < 3600));
@@ -2133,8 +2166,8 @@ function drawPi(p) {
   $("p-ip").textContent = (p.addresses || []).join(" ");
   if (p.name) document.querySelectorAll(".pname").forEach(e => { e.textContent = p.name; });
 }
-$("reboot").onclick = () => confirm("Restart the Pi? This page comes back in about a minute.") && api("/api/system/reboot", { body: {} }).then(() => toast("Restarting…"));
-$("poweroff").onclick = () => confirm("Shut the Pi down? Wait for its green light to stop before pulling the power.") && api("/api/system/poweroff", { body: {} }).then(() => toast("Shutting down…"));
+$("reboot").onclick = async () => await ask("Restart the Pi? This page comes back in about a minute.", "Restart") && api("/api/system/reboot", { body: {} }).then(() => toast("Restarting…"));
+$("poweroff").onclick = async () => await ask("Shut the Pi down? Wait for its green light to stop before pulling the power.", "Shut down", true) && api("/api/system/poweroff", { body: {} }).then(() => toast("Shutting down…"));
 
 // --- Summary: the radio, the GPS, the weather and packet at a glance, and what's new ---
 let sumT = 0;
@@ -2434,8 +2467,8 @@ async function mailOpen(id) {
 $("ml-rback").onclick = () => { ML.open = null; mlPane("list"); };
 $("ml-rdel").onclick = async () => {
   const m = ML.open; if (!m) return;
-  const ask = m.box === "out" ? "Don't send this email?" : m.box === "wait" || m.box === "held" ? "Delete it from this Pi? It stays in Gmail." : "Delete this email?";
-  if (!confirm(ask)) return;
+  const q = m.box === "out" ? "Don't send this email?" : m.box === "wait" || m.box === "held" ? "Delete it from this Pi? It stays in Gmail." : "Delete this email?";
+  if (!await ask(q, m.box === "out" ? "Don't send" : "Delete", true)) return;
   try { await api("/api/mail/" + m.id, { method: "DELETE" }); ML.open = null; mlPane("list"); mailLoad(true); } catch (e) { toast(e.message); }
 };
 $("ml-rrest").onclick = async () => {
@@ -2446,7 +2479,7 @@ $("ml-rapprove").onclick = async () => {
     toast(r.addr + " approved" + (r.let ? ": " + r.let + (r.let === 1 ? " email goes" : " emails go") + " to the field" : ""));
     ML.open = null; mlPane("list"); mailLoad(true); } catch (e) { toast(e.message); } };
 $("ml-reply").onclick = async () => {
-  if (ML.j && ML.j.draft && !confirm("Replace the email you were writing?")) return;
+  if (ML.j && ML.j.draft && !await ask("Replace the email you were writing?", "Replace", true)) return;
   try { ML.d = await api("/api/mail/" + ML.open.id + "/reply", { body: {} }); mlPane("write"); fillCompose(); $("ml-text").focus(); }
   catch (e) { toast(e.message); } };
 
@@ -2526,7 +2559,7 @@ async function flushDraft() {
     text: $("ml-text").value, approve: $("ml-approve").checked } }); } catch (e) {}
 }
 $("ml-discard").onclick = async () => {
-  if (!confirm("Throw this email away?")) return;
+  if (!await ask("Throw this email away?", "Throw away", true)) return;
   clearTimeout(ML.saveT);
   try { await api("/api/mail/draft", { method: "DELETE" }); mlPane("list"); mailLoad(true); } catch (e) { toast(e.message); } };
 $("ml-queue").onclick = async () => {
@@ -2620,7 +2653,7 @@ function drawMailSet() {
     d.innerHTML = '<span class="grow"><b></b><small class="sub2"></small></span><button class="x" style="flex:none;width:44px;min-height:40px;padding:0;background:none;color:var(--dim);font-size:22px">×</button>';
     d.querySelector("b").textContent = a.name || a.addr; d.querySelector("small").textContent = a.name ? a.addr : a.how === "you wrote to them" ? "you wrote to them" : "";
     d.querySelector("button").onclick = async () => {
-      if (!confirm("Take " + a.addr + " off the approved list? Their mail then stays in Gmail.")) return;
+      if (!await ask("Take " + a.addr + " off the approved list? Their mail then stays in Gmail.", "Take off", true)) return;
       try { MS.approved = (await api("/api/mail/approved?addr=" + encodeURIComponent(a.addr), { method: "DELETE" })).approved; drawMailSet(); } catch (e) { toast(e.message); } };
     box.appendChild(d);
   }
@@ -2629,10 +2662,10 @@ async function mailSave(body) {
   try { const j = await api("/api/mail/settings", { body }); MS.st = j.settings; drawMailSet(); poll(); return true; }
   catch (e) { toast(e.message); mailSetLoad(); return false; }
 }
-for (const b of $("ms-role").children) b.onclick = () => {
+for (const b of $("ms-role").children) b.onclick = async () => {
   if (b.dataset.r === MS.st.role) return;
-  if (b.dataset.r === "home" && !confirm("Make this Pi the home station? Its radio then stays on the mail channel, listening, and answers your field station's check-ins.")) return;
-  if (b.dataset.r === "relay" && !confirm("Make this Pi a relay? Its radio then stays on the mail channel, listening, and passes your field station's check-ins on to your home station and back.")) return;
+  if (b.dataset.r === "home" && !await ask("Make this Pi the home station? Its radio then stays on the mail channel, listening, and answers your field station's check-ins.", "Make it home")) return;
+  if (b.dataset.r === "relay" && !await ask("Make this Pi a relay? Its radio then stays on the mail channel, listening, and passes your field station's check-ins on to your home station and back.", "Make it a relay")) return;
   mailSave({ role: b.dataset.r });
 };
 const MS_FIELDS = { "ms-homecall": "home_call", "ms-fssid": "field_ssid", "ms-fmhz": "mhz", "ms-addr": "address", "ms-name": "name",
