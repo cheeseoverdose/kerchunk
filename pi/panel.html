@@ -1937,8 +1937,8 @@ function drawMail() {
     mlRow(ib, { who: x.from, subject: x.subject, sub: bits.join(" · "), click: () => wantFirst(x.num, !first) });
   }
   hid($("ml-innone"), j.inbox.length || w.list.length);
-  txt($("ml-next"), w.held ? "Next time: " + w.held + (w.held === 1 ? " more waits" : " more wait") +
-    " at home, held: not on your approved list, or not for the radio (newsletters, sign-in codes)." : "");
+  txt($("ml-next"), w.held ? w.held + (w.held === 1 ? " email is" : " emails are") + " held at home and stay in Gmail: not " +
+    "from your approved list, or not for the radio (newsletters, sign-in codes)." : "");
   hid($("ml-next"), !w.held);
   // Outbox: the draft, what goes next time, what went
   const ob = $("ml-outbox"); ob.textContent = "";
