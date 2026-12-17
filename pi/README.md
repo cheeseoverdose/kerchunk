@@ -33,7 +33,7 @@ it directly (no router) and runs everything from Safari:
   Pi for the field. The radio's firmware: each new Tramper Nav Basic build
   fetched from GitHub by itself, installed from your phone over the
   programming cable. Its codeplug: backed up by itself, written back, and
-  edited on your phone in RadioFoundry's Codeplug Editor.
+  edited on your phone in the Pi's own codeplug editor (or RadioFoundry's).
 - **Pi:** clock, temperature, storage, restart and shut down.
 
 The page has five tabs: **Summary** (the radio, the GPS, the weather and packet
@@ -517,9 +517,34 @@ isn't kept twice, and the newest 30 are kept. **Back up now**, **Download** (a
 it to the radio** (the Pi backs up what the radio has first, so you can go
 back; only to the radio the backup is from).
 
-**Codeplug Editor** opens RadioFoundry's editor from the newest build, in a new
-tab. It reads and writes the radio through the Pi's cable, so it works in
-Safari on the phone (no Web Serial needed). While it reads or writes, the
+**Codeplug** (More) is the Pi's own editor. It opens the radio's newest
+backup, so it works with the radio off the cable too: **Channels**,
+**Zones**, **Contacts** (talkgroups and people for DMR), **Groups** (RX group
+lists: the talkgroups a DMR channel hears) and **Radio** (its name and DMR
+ID). Tap one to change it, **Add** for a new one. A channel has its name, its
+receive and transmit frequencies (**Simplex**, **−0.6**, **+0.6**, **−5** and
+**+5** set the offset), power, time-out, and for FM its tones, bandwidth and
+1750 Hz tone burst, for DMR its colour code, timeslot, contact and RX group
+list; and Receive only, Skip in scans and VOX. A zone holds up to 80
+channels in the order you give it; a group list up to 32 contacts. Deleting a
+channel takes it out of its zones; deleting a contact or a group list, out of
+the channels and lists that used it. Names are 16 letters (8 for the radio's):
+a macron is written without it, as the radio can't show one. A channel
+transmitting outside the 2 m and 70 cm amateur bands gets a warning.
+
+Each change is kept on the Pi at once; the page counts them. **Write to the
+radio** backs up what the radio has, then writes yours and compares, block by
+block. If the radio's codeplug changed since you began (on its keypad, or in
+another editor), the Pi stops and asks: **Write anyway**, or **Discard
+changes** and start again from the radio's. Everything the editor doesn't
+show (APRS settings, locations, talker alias, the radio's own settings) stays
+as it was. The format is RadioFoundry's open-firmware codeplug, as Tramper
+Nav Basic's `docs/spec/open-firmware-cps.md` describes it.
+
+**RadioFoundry's editor** opens RadioFoundry's Codeplug Editor from the newest
+build, in a new tab, for what the Pi's doesn't do (CSV and CHIRP files, other
+settings). It reads and writes the radio through the Pi's cable, so it works
+in Safari on the phone (no Web Serial needed). While it reads or writes, the
 cable is the editor's: weather, the GPS copy and packet pause, and carry on
 a minute and a half after its last read or write, or when its tab closes
 (**Give the cable back** does it at once).
@@ -547,10 +572,13 @@ The weather sentences and the GPS copy share the cable: the Pi takes turns.
 - **Tests:** `python3 -m unittest discover -s tests` from the repository's top
   folder: packet radio against a stand-in for the radio, two Pis talking, the
   firmware builds and NZART's maps against stand-ins for GitHub and
-  nzart.org.nz, the codeplug backups and the Radio tab. With node installed
+  nzart.org.nz, the codeplug backups, the codeplug editor and the Radio tab.
+  With node installed
   they also check the map reads the radio's map files as the radio does. With a Tramper Nav
   Basic checkout beside it (`RFOUNDRY_CHECKOUT=../tramper-nav-basic`, cpsSim
-  built) they also drive RadioFoundry's tools against a simulated radio, and
+  built) they also drive RadioFoundry's tools against a simulated radio (and
+  check the codeplug editor's reading and writing against the radio's own
+  reader), and
   with `RFOUNDRY_EDITOR` (the site's build) the Codeplug Editor in a headless
   browser through the Pi.
 - **Anyone on the Pi's Wi-Fi can use the panel,** so keep the password to yourself.

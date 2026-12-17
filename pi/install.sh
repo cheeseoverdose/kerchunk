@@ -54,7 +54,7 @@ install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nza
 	mail_home.py /opt/tramper-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
-	mail_format.py mail_filter.py map.js /opt/tramper-pi/
+	mail_format.py mail_filter.py map.js codeplug_edit.py /opt/tramper-pi/
 install -d /opt/tramper-pi/maps             # the GPS page's map: the radio's own basemap and height map
 install -m 644 maps/basemap.bin maps/north-island.topo /opt/tramper-pi/maps/
 rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge

@@ -2,7 +2,8 @@
 # test_radio_panel.py - the panel's Radio tab (pi/radio_panel.py) through Flask's test client, with the radio jobs'
 # tool (radio_tools.py) and systemd stood in for: a backup, a restore (backed up first, the same radio only), a
 # firmware install, one job at a time, the stock file, the Codeplug Editor's link over a loopback port (bytes both
-# ways, closed, closed when idle), the editor's page with pi_link.js, NZART's files.
+# ways, closed, closed when idle), the editor's page with pi_link.js, NZART's files, and the Pi's own codeplug editor
+# (its edits kept, checked and written: not over a codeplug that changed on the radio, unless asked).
 #
 #   python3 -m unittest discover -s tests
 
@@ -21,6 +22,7 @@ os.environ.setdefault("TRAMPER_PI_DATA", TMP.name)
 os.environ.setdefault("TRAMPER_PI_RUN", os.path.join(TMP.name, "run"))
 os.environ.setdefault("KESTREL_STATUS", os.path.join(TMP.name, "status.json"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
+import codeplug_edit   # noqa: E402
 import codeplug_store  # noqa: E402
 import fw_store        # noqa: E402
 import nzart_store     # noqa: E402
@@ -187,6 +189,75 @@ class TestRadioPanel(unittest.TestCase):
         self.assertIn("isn't the one", j["error"])
         self.assertEqual(self.radio.codeplug, image(5))
         self.assertEqual(self.bridge["active"], True)
+
+    def delete(self, path):
+        return self.c.delete(path, base_url="http://localhost", headers={"X-Tramper": "1"})
+
+    def test_cpedit(self):
+        self.assertIsNone(self.get("/api/cpedit").get_json()["model"])         # nothing backed up yet
+        r = self.post("/api/cpedit/channel", {"name": "X", "rx_hz": 146500000})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("No codeplug to edit yet", r.get_json()["error"])
+        ed = codeplug_edit.Editor(b"\xff" * codeplug_store.IMAGE_SIZE)
+        ed.channel({"name": "Hamilton", "rx_hz": 146625000, "tx_hz": 146025000, "mode": "fm"})
+        ed.channel({"name": "Simplex", "rx_hz": 146500000, "mode": "fm"})
+        self.radio.codeplug = bytes(ed.img)
+        codeplug_store.add(UID, self.radio.codeplug, "automatic", now=1000)
+        j = self.get("/api/cpedit").get_json()
+        self.assertEqual((j["radio"], j["editing"], j["connected"]), (UID, False, True))
+        self.assertEqual([c["name"] for c in j["model"]["channels"]], ["Hamilton", "Simplex"])
+        # Edits: each kept on the Pi at once, checked, and counted
+        j = self.post("/api/cpedit/channel", {"name": "Pirongia", "rx_hz": 147250000, "tx_hz": 147850000,
+                                              "mode": "fm", "tx_tone": "123.0"}).get_json()
+        self.assertEqual((j["ok"], j["at"], j["editing"], j["changes"]["total"]), (True, 3, True, 1))
+        r = self.post("/api/cpedit/channel", {"name": "", "rx_hz": 146500000})
+        self.assertEqual((r.status_code, r.get_json()["error"]), (400, "The channel's name can't be empty"))
+        self.assertEqual(self.post("/api/cpedit/zone", {"name": "Waikato", "channels": [3, 1]}).get_json()["at"], 0)
+        tg = self.post("/api/cpedit/contact", {"name": "NZ Wide", "id": 530, "type": "group"}).get_json()["at"]
+        self.post("/api/cpedit/list", {"name": "NZ", "contacts": [tg]})
+        self.post("/api/cpedit/general", {"name": "ZL1ABC", "dmr_id": 5300123})
+        j = self.delete("/api/cpedit/channel/1").get_json()
+        self.assertEqual(j["model"]["zones"][0]["channels"], [3])
+        self.assertEqual(j["changes"]["total"], 6)       # a channel, a zone, a contact, a list, the name; one gone
+        self.assertEqual(self.post("/api/cpedit/zone-move", {"slot": 0, "by": 1}).status_code, 200)
+        self.assertEqual(self.delete("/api/cpedit/thing/1").status_code, 404)
+        edited = codeplug_edit.working(UID)[1]
+        self.assertEqual(self.radio.codeplug, bytes(ed.img))                   # nothing on the radio yet
+        # Written: a backup first, then the edits, which become the newest backup and are done with
+        self.assertEqual(self.post("/api/cpedit/write").status_code, 200)
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertEqual(self.radio.codeplug, edited)
+        # (the backup first found what the newest backup already held: not kept twice)
+        self.assertEqual([b["reason"] for b in codeplug_store.backups(UID)], ["written by the editor", "automatic"])
+        self.assertEqual(j["result"]["undo"], codeplug_store.backups(UID)[1]["id"])
+        self.assertEqual(self.bridge["calls"], ["stop", "start"])
+        j = self.get("/api/cpedit").get_json()
+        self.assertFalse(j["editing"])
+        self.assertEqual(j["model"]["general"]["name"], "ZL1ABC")
+        self.assertEqual(self.post("/api/cpedit/write").status_code, 400)       # nothing to write
+        # The radio's codeplug changed while edits waited (on its keypad, say): not written over unless asked
+        self.post("/api/cpedit/channel", {"n": 2, "name": "Simplex 2", "rx_hz": 146500000, "mode": "fm"})
+        other = codeplug_edit.Editor(self.radio.codeplug)
+        other.channel({"n": 3, "name": "Changed here", "rx_hz": 147250000, "mode": "fm"})
+        self.radio.codeplug = bytes(other.img)
+        self.post("/api/cpedit/write")
+        j = self.finish()
+        self.assertEqual(j["code"], "changed", j)
+        self.assertEqual(self.radio.codeplug, bytes(other.img))
+        self.assertTrue(self.get("/api/cpedit").get_json()["editing"])         # the edits wait still
+        self.post("/api/cpedit/write", {"force": True})
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertEqual(codeplug_edit.read_channel(self.radio.codeplug, 2)["name"], "Simplex 2")
+        # Discarded: back to the radio's newest backup
+        self.post("/api/cpedit/channel", {"n": 2, "name": "Gone", "rx_hz": 146500000, "mode": "fm"})
+        j = self.post("/api/cpedit/discard").get_json()
+        self.assertFalse(j["editing"])
+        self.assertEqual({c["n"]: c["name"] for c in j["model"]["channels"]}[2], "Simplex 2")
+        # Only from the panel
+        r = self.c.post("/api/cpedit/channel", json={"name": "X", "rx_hz": 146500000}, base_url="http://localhost")
+        self.assertEqual(r.status_code, 403)
 
     def test_install(self):
         tag = self.make_build()

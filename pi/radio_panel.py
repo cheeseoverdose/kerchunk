@@ -6,6 +6,8 @@
 #             (PTT and SK1 at power-on) with the codec made from your stock firmware file, which stays on the Pi
 #   Codeplug  the backups (codeplug_store.py; the bridge makes them by itself, radio_link.py), Back up now, Download and
 #             Restore
+#   Editing   the Pi's own codeplug editor (codeplug_edit.py, /api/cpedit): a working copy of the newest backup,
+#             edited record by record, then written to the radio after a backup
 #   Editor    RadioFoundry's Codeplug Editor from the newest build, at /editor/codeplug/, with pi_link.js: its link to
 #             the radio is the Pi's programming cable (/api/link/*), so it runs in Safari on a phone
 #   Repeaters NZART's repeater maps, and Band plans its 2 m / 70 cm band plan (nzart_store.py keeps them on the Pi)
@@ -28,6 +30,7 @@ from flask import Blueprint, Response, abort, jsonify, redirect, request, send_f
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import codeplug_edit   # noqa: E402
 import codeplug_store  # noqa: E402
 import fw_store        # noqa: E402
 import nzart_store     # noqa: E402
@@ -62,7 +65,9 @@ class Busy(Exception):
 
 
 class JobError(Exception):
-    pass
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code        # for the page: what it can offer ("changed": Write anyway)
 
 
 def ok(**kw):
@@ -154,6 +159,7 @@ class Job:
         self.progress = None
         self.result = None
         self.error = None
+        self.code = None
         self.started = time.time()
         self.finished = None
 
@@ -164,7 +170,8 @@ class Job:
 
     def as_dict(self):
         return {"id": self.id, "kind": self.kind, "title": self.title, "step": self.step, "log": self.lines[-40:],
-                "progress": self.progress, "result": self.result, "error": self.error, "started": self.started,
+                "progress": self.progress, "result": self.result, "error": self.error, "code": self.code,
+                "started": self.started,
                 "finished": self.finished, "running": self.finished is None}
 
 
@@ -192,6 +199,7 @@ class Jobs:
             job.step = "Done"
         except (JobError, Busy, OSError) as e:
             job.error = str(e)
+            job.code = getattr(e, "code", None)
             job.step = "Stopped"
             job.log("Error: %s" % e)
         except Exception as e:        # a bug here: shown, not hidden
@@ -634,6 +642,163 @@ def api_codeplug_delete(uid, bid):
     except codeplug_store.StoreError as e:
         raise ValueError(str(e))
     return ok()
+
+
+# --- The Pi's own codeplug editor (codeplug_edit.py) ---------------------------------------------------------------
+# A working copy of the radio's newest backup, changed record by record from the panel, then written to the radio as
+# a restore is, after a backup: unless asked to, not over a codeplug that changed on the radio since the edits began
+cpedit_lock = threading.Lock()
+
+
+def cpedit_radio():
+    """The radio being edited: the one on the cable, else one with edits waiting, else the newest backup's"""
+    seen = radio_seen() or {}
+    if seen.get("id"):
+        return seen["id"]
+    radios = codeplug_store.radios()
+    for u in radios:
+        if codeplug_edit.working(u)[0] is not None:
+            return u
+    newest = codeplug_store.backups()
+    return newest[0]["uid"] if newest else None
+
+
+def cpedit_load(uid):
+    """(working copy's meta or None, its image, the base backup's meta, the base's image)"""
+    meta, img = codeplug_edit.working(uid)
+    if meta is not None:
+        try:
+            base_meta, base_img = codeplug_store.read(uid, meta["base"])
+        except codeplug_store.StoreError:
+            base_meta, base_img = None, None        # the backup it began from is gone: compared with nothing
+        return meta, img, base_meta, base_img
+    for b in codeplug_store.backups(uid):
+        try:
+            base_meta, base_img = codeplug_store.read(uid, b["id"])
+        except codeplug_store.StoreError:
+            continue
+        return None, base_img, base_meta, base_img
+    return None, None, None, None
+
+
+def cpedit_state(uid):
+    out = {"radio": uid, "connected": radio_seen() is not None, "job": jobs.status(), "cable": cable.owner,
+           "editing": False, "base": None, "model": None, "changes": None}
+    if uid is None:
+        return out
+    meta, img, base_meta, base_img = cpedit_load(uid)
+    if img is None:
+        return out
+    model = codeplug_edit.decode(img)
+    out.update(editing=meta is not None, edited=meta and meta["time"], base=base_meta, model=model,
+               changes=codeplug_edit.changes(codeplug_edit.decode(base_img), model) if meta and base_img else None)
+    return out
+
+
+@bp.route("/api/cpedit")
+def api_cpedit_state():
+    with cpedit_lock:
+        return jsonify(cpedit_state(cpedit_radio()))
+
+
+def cpedit_change(work):
+    """An edit on the working copy (begun from the newest backup if there's none yet): work(editor) -> a number"""
+    if jobs.running() and jobs.job.kind == "cpwrite":
+        raise ValueError("Your edits are being written to the radio: wait till it's done")
+    with cpedit_lock:
+        uid = cpedit_radio()
+        meta, img, base_meta, _ = cpedit_load(uid) if uid else (None, None, None, None)
+        if img is None:
+            raise ValueError("No codeplug to edit yet: plug the radio in with the programming cable, and the Pi backs "
+                             "it up by itself (or Back up now)")
+        ed = codeplug_edit.Editor(img)
+        at = work(ed)
+        codeplug_edit.save(uid, ed.img, meta["base"] if meta else base_meta["id"])
+        return ok(at=at, **cpedit_state(uid))
+
+
+@bp.route("/api/cpedit/<kind>", methods=["POST"])
+def api_cpedit_set(kind):
+    j = request.get_json(force=True) or {}
+    ops = {"general": lambda ed: ed.general(j), "channel": lambda ed: ed.channel(j), "zone": lambda ed: ed.zone(j),
+           "contact": lambda ed: ed.contact(j), "list": lambda ed: ed.group_list(j),
+           "zone-move": lambda ed: ed.move_zone(int(j.get("slot", -1)), int(j.get("by") or 0))}
+    if kind not in ops:
+        abort(404)
+    return cpedit_change(ops[kind])
+
+
+@bp.route("/api/cpedit/<kind>/<int:n>", methods=["DELETE"])
+def api_cpedit_delete(kind, n):
+    ops = {"channel": "delete_channel", "zone": "delete_zone", "contact": "delete_contact", "list": "delete_list"}
+    if kind not in ops:
+        abort(404)
+    return cpedit_change(lambda ed: getattr(ed, ops[kind])(n))
+
+
+@bp.route("/api/cpedit/discard", methods=["POST"])
+def api_cpedit_discard():
+    with cpedit_lock:
+        uid = cpedit_radio()
+        if uid:
+            codeplug_edit.discard(uid)
+        return ok(**cpedit_state(uid))
+
+
+def job_cpwrite(uid, force):
+    def work(job):
+        meta, img = codeplug_edit.working(uid)
+        if meta is None:
+            raise JobError("No edits to write")
+        try:
+            _, base_img = codeplug_store.read(uid, meta["base"])
+        except codeplug_store.StoreError:
+            base_img = None
+        port = cable.take("job")
+        try:
+            job.step = "Backing up the codeplug first"
+            before, _ = backup(job, port, "before the editor's write")
+            if before["uid"] != uid:
+                raise JobError("The radio on the cable isn't the one these edits are for")
+            _, now_img = codeplug_store.read(uid, before["id"])
+            if not force and (base_img is None or not codeplug_store.same(now_img, base_img)):
+                raise JobError("The codeplug on the radio changed since your edits began (on the radio itself, or in "
+                               "another editor). Write anyway to put yours on it, or discard your edits and start "
+                               "again from the radio's", code="changed")
+            job.step = "Writing your edits"
+            with tempfile.TemporaryDirectory(prefix="tramper-cp-") as tmp:
+                path = os.path.join(tmp, "edited.bin")
+                with open(path, "wb") as f:
+                    f.write(img)
+                r = tool(job, "--port", port, "restore", "--image", path)
+            # The radio has it now, compared block by block: a backup of it, and the edits are done with
+            codeplug_store.add(uid, img, "written by the editor", firmware=before.get("firmware"),
+                               board=before.get("board"))
+            with cpedit_lock:
+                codeplug_edit.discard(uid)
+            job.log("Wrote your edits: %d block(s)" % r.get("written", 0))
+            return {"written": r.get("written", 0), "undo": before["id"],
+                    "note": "Written: the radio has your edits. What it had before is the backup before this one, "
+                            "if you want it back."}
+        finally:
+            cable.give_back()
+    return work
+
+
+@bp.route("/api/cpedit/write", methods=["POST"])
+def api_cpedit_write():
+    j = request.get_json(force=True) or {}
+    with cpedit_lock:
+        uid = cpedit_radio()
+        if uid is None or codeplug_edit.working(uid)[0] is None:
+            raise ValueError("No edits to write")
+    if radio_seen() is None:
+        raise ValueError("The radio isn't on the cable: plug it in and switch it on")
+    try:
+        job = jobs.start("cpwrite", "Writing your codeplug edits", job_cpwrite(uid, bool(j.get("force"))))
+    except Busy as e:
+        return jsonify(ok=False, error=str(e)), 409
+    return ok(job=job.id)
 
 
 @bp.route("/api/radio/job")

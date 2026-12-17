@@ -54,6 +54,10 @@ button:disabled { opacity:.45; }
 .seg button small { color:var(--dim); font-weight:400; font-size:13px; }
 .seg button.on { background:#2f4a31; outline:2px solid var(--accent); }
 .seg.three { grid-template-columns:repeat(3, 1fr); }
+.seg.five { grid-template-columns:repeat(5, 1fr); gap:6px; } .seg.five button { font-size:14px; padding:9px 2px; }
+.ce-members > div { align-items:center; padding:7px 0; } .ce-mv { flex:none; display:flex; gap:4px; }
+.ce-mv button { min-height:34px; width:38px; padding:0; font-size:16px; }
+@media (max-width:999px) { #s-ce.ce-open #ce-side, #s-ce:not(.ce-open) #ce-pane { display:none; } }
 .seg.four { grid-template-columns:repeat(2, 1fr); } @media (min-width:600px) { .seg.four { grid-template-columns:repeat(4, 1fr); } }
 .seg3 { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); gap:4px; padding:4px; border-radius:12px;
   background:var(--card); margin:0 0 14px; }
@@ -68,7 +72,7 @@ button:disabled { opacity:.45; }
 .wx div b { font-size:26px; }
 label.field { display:block; margin-bottom:12px; }
 label.field span { display:block; color:var(--dim); font-size:14px; margin-bottom:5px; }
-input[type=text], input[type=email], input[type=password] { width:100%; font:inherit; font-size:18px; padding:12px;
+input[type=text], input[type=email], input[type=password], input[type=search] { width:100%; font:inherit; font-size:18px; padding:12px;
   border-radius:10px; border:1px solid var(--line); background:#0d1115; color:var(--fg); }
 input[type=range] { width:100%; accent-color:var(--accent); }
 .check { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--line); }
@@ -543,6 +547,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   <h3 class="grp">Radio</h3>
   <div class="card rows">
     <a href="#" data-go="s-fw"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="grow">Firmware</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-ce"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13 7l4 4"/></svg><span class="grow">Codeplug</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-cp"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><span class="grow">Codeplug backups</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
   <h3 class="grp">Settings</h3>
@@ -712,6 +717,35 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   </details>
 </section>
 
+<!-- The Pi's own codeplug editor (codeplug_edit.py): a working copy of the newest backup, written after a backup -->
+<section id="s-ce" data-tab="s-more" data-title="Codeplug" data-full="1">
+  <div class="card" id="ce-head">
+    <div class="hd"><h2 id="ce-title" style="margin:0">Codeplug</h2><span class="note" id="ce-id" style="margin:0"></span></div>
+    <p class="note" id="ce-from" style="margin:6px 0 0"></p>
+    <div class="big" id="ce-changes" style="font-size:19px;margin-top:8px"></div>
+    <div class="btns" id="ce-acts"><button class="primary" id="ce-write">Write to the radio</button><button class="danger" id="ce-discard">Discard changes</button></div>
+    <div class="btns" id="ce-forcebox" hidden><button class="danger" id="ce-force">Write anyway</button></div>
+    <div class="btns"><button data-go="s-cp">Backups</button><a class="btn" id="ce-rf" href="/editor/codeplug/" target="_blank" rel="noopener">RadioFoundry's editor</a></div>
+    <p class="note" id="ce-none" hidden>No codeplug on the Pi yet: plug the radio in with the programming cable and switch it on. The Pi backs it up by itself, and it opens here.</p>
+    <p class="note" id="ce-how">Your changes stay on the Pi until you write them. The Pi backs up what's on the radio first, so you can go back.</p>
+  </div>
+  <div id="ce-body" hidden>
+    <div class="seg five" id="ce-seg"><button data-k="channels">Channels</button><button data-k="zones">Zones</button><button data-k="contacts">Contacts</button><button data-k="lists">Groups</button><button data-k="radio">Radio</button></div>
+    <div class="msplit">
+      <div id="ce-side">
+        <div class="card" style="padding:14px 14px 4px">
+          <div class="inline" style="margin-bottom:6px"><input id="ce-q" type="search" placeholder="Search" autocomplete="off"><button id="ce-add">Add</button></div>
+          <div class="mlist" id="ce-list"></div>
+          <p class="note" id="ce-empty" hidden style="margin:6px 0 12px"></p>
+        </div>
+      </div>
+      <div id="ce-pane">
+        <div class="card" id="ce-form"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="s-cp" data-tab="s-more" data-title="Codeplug backups">
   <div class="card">
     <h2>The radio's codeplug</h2>
@@ -720,7 +754,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
       <div>Last checked</div><div id="c-checked">–</div>
       <div>Backups</div><div id="c-count">–</div>
     </div>
-    <div class="btns"><button id="c-backup">Back up now</button><a class="btn primary" id="c-editor" href="/editor/codeplug/" target="_blank" rel="noopener">Codeplug Editor</a></div>
+    <div class="btns"><button id="c-backup">Back up now</button><button class="primary" data-go="s-ce">Edit on the Pi</button><a class="btn" id="c-editor" href="/editor/codeplug/" target="_blank" rel="noopener">RadioFoundry's editor</a></div>
     <div class="btns" id="c-cablebox" hidden><button class="danger" id="c-cable">Give the cable back</button></div>
     <p class="note" id="c-note">The Pi backs the codeplug up by itself whenever the radio comes onto the cable, and checks it every 10 minutes. A backup the same as the last one isn't kept twice; the newest 30 are kept.</p>
     <p class="note">The editor has the programming cable while it reads or writes: weather, the GPS copy and packet pause, and carry on a minute and a half after its last read or write.</p>
@@ -928,10 +962,10 @@ const on = id => cur === id;
 const aprsOn = () => cur === "s-msg" && msgSeg === "aprs";
 const voiceOn = () => cur === "s-msg" && msgSeg === "voice";
 const mailOn = () => cur === "s-msg" && msgSeg === "mail";
-const R_PAGE = { "s-rep": "rep", "s-plan": "plan", "s-fw": "fw", "s-cp": "cp" };
+const R_PAGE = { "s-rep": "rep", "s-plan": "plan", "s-fw": "fw", "s-cp": "cp", "s-ce": "ce" };
 function go(id, quiet) {
   const sec = $(id); if (!sec) return;
-  cur = id; const tab = tabOf(id), side = wide() && tab !== id && SPLIT.has(tab);
+  cur = id; const tab = tabOf(id), side = wide() && tab !== id && SPLIT.has(tab) && !sec.dataset.full;
   document.querySelectorAll("main > section").forEach(s => {
     s.classList.toggle("on", s.id === id || (side && s.id === tab)); s.classList.toggle("side", side && s.id === tab); });
   $("main").classList.toggle("split", side);
@@ -1631,6 +1665,7 @@ async function rLoad() {
   try {
     if (rSub === "rep" || rSub === "plan") { NZ = await api("/api/nzart"); drawNz(); }
     else if (rSub === "fw") { RF = await api("/api/firmware"); drawFw(); }
+    else if (rSub === "ce") { CE.j = await api("/api/cpedit"); ceDraw(); }
     else { RC = await api("/api/codeplug"); drawCp(); }
   } catch (e) { toast(e.message); }
 }
@@ -1793,6 +1828,271 @@ $("c-seldel").onclick = () => {
     .then(() => { rBackup = null; rLoad(); }).catch(e => toast(e.message));
 };
 $("c-cable").onclick = () => api("/api/link/close?any=1", { body: {} }).then(() => { toast("The cable is back with the bridge"); rLoad(); }).catch(e => toast(e.message));
+// --- The codeplug editor: the Pi keeps the working copy (codeplug_edit.py), each save changes it there ---
+const CE = { j: null, kind: "channels", form: null, q: "" };
+const cf = id => document.getElementById(id);       // the editor's form fields: its script makes them, not the page
+const fmtMhz = hz => { const t = (hz / 1e6).toFixed(5); return t.endsWith("0") ? t.slice(0, -1) : t; };
+function ceOffset(c) {
+  if (c.tx_hz === c.rx_hz) return "";
+  const d = (c.tx_hz - c.rx_hz) / 1e6;
+  return Math.abs(d) <= 10 ? (d > 0 ? " +" : " −") + +Math.abs(d).toFixed(4) : " → " + fmtMhz(c.tx_hz);
+}
+function ceSub(c) {
+  const m = CE.j.model, R = m.radio, bits = [fmtMhz(c.rx_hz) + ceOffset(c)];
+  if (c.mode === "dmr") {
+    const ct = m.contacts.find(x => x.n === c.contact);
+    bits.push("DMR CC" + c.cc + " TS" + c.ts + (ct ? " · " + ct.name : ""));
+  } else bits.push("FM" + (c.tx_tone ? " " + c.tx_tone : "") + (c.wide ? " wide" : ""));
+  bits.push(c.power === null ? "radio's power" : R.power[c.power]);
+  if (c.rx_only) bits.push("receive only");
+  if (c.skip) bits.push("skipped in scans");
+  return bits.join(" · ");
+}
+async function ceLoad() {
+  try { CE.j = await api("/api/cpedit"); ceDraw(); } catch (e) { toast(e.message); }
+}
+function ceDraw() {
+  if (!ceHead()) return;
+  for (const b of $("ce-seg").children) b.classList.toggle("on", b.dataset.k === CE.kind);
+  hid($("ce-add").parentNode, CE.kind === "radio");
+  ceList();
+  ceForm();
+}
+// The head: what's being edited, the changes, and the buttons (with the write's job: each poll)
+function ceHead() {
+  const j = CE.j; if (!j) return false;
+  const m = j.model, have = !!m, job = S && S.radio && S.radio.job;
+  hid($("ce-none"), have); hid($("ce-body"), !have); hid($("ce-how"), !have);
+  txt($("ce-title"), have && m.general.name ? m.general.name : "Codeplug");
+  txt($("ce-id"), have && m.general.dmr_id ? "DMR ID " + m.general.dmr_id : "");
+  txt($("ce-from"), j.base ? (j.editing ? "Edited from the backup of " : "The radio's codeplug, backed up ") + when(j.base.time) +
+    (j.connected ? " · radio on the cable" : " · radio not on the cable") : "");
+  const ch = j.changes, n = ch ? ch.total : 0;
+  const parts = ch ? [["channels", "channel"], ["zones", "zone"], ["contacts", "contact"], ["lists", "group"]].map(([k, w]) => {
+    const t = ch[k][0] + ch[k][1] + ch[k][2]; return t ? t + " " + w + (t === 1 ? "" : "s") : ""; }).filter(x => x) : [];
+  if (ch && ch.general) parts.push("the radio's name or ID");
+  txt($("ce-changes"), !have ? "" : j.editing ? (n ? n + (n === 1 ? " change" : " changes") + " not on the radio yet: " + parts.join(", ") :
+    "Edited, but the same as the radio's") : "No changes");
+  const busy = !!(job && job.running);
+  hid($("ce-acts"), !j.editing);
+  $("ce-write").disabled = !j.connected || busy || !n;
+  $("ce-discard").disabled = busy;
+  hid($("ce-forcebox"), !(j.editing && job && !job.running && job.kind === "cpwrite" && job.code === "changed"));
+  return have;
+}
+function ceRows() {
+  const m = CE.j.model, q = CE.q.trim().toLowerCase(), k = CE.kind;
+  const rows = k === "channels" ? m.channels.map(c => ({ key: c.n, who: c.n + " · " + c.name, sub: ceSub(c), find: c.name + " " + c.n + " " + fmtMhz(c.rx_hz) })) :
+    k === "zones" ? m.zones.map(z => ({ key: z.slot, who: z.name, sub: z.channels.length + (z.channels.length === 1 ? " channel" : " channels"), find: z.name })) :
+    k === "contacts" ? m.contacts.map(c => ({ key: c.n, who: c.name, sub: (c.type === "all" ? "All call" : (c.type === "group" ? "Talkgroup " : "Private ") + c.id) +
+      (c.ts ? " · TS" + c.ts : ""), find: c.name + " " + c.id })) :
+    k === "lists" ? m.lists.map(g => ({ key: g.n, who: g.name, sub: g.contacts.length + (g.contacts.length === 1 ? " contact" : " contacts"), find: g.name })) : [];
+  return q ? rows.filter(r => r.find.toLowerCase().includes(q)) : rows;
+}
+function ceList() {
+  const box = $("ce-list"); box.textContent = "";
+  if (CE.kind === "radio") { hid($("ce-empty"), true); return; }
+  const rows = ceRows(), f = CE.form;
+  for (const r of rows)
+    mlRow(box, { who: r.who, subject: "", sub: r.sub, sel: f && f.kind === CE.kind && f.key === r.key,
+      click: () => { CE.form = { kind: CE.kind, key: r.key }; ceDraw(); ceShowForm(); } });
+  for (const a of box.querySelectorAll(".s1")) a.remove();
+  const total = CE.kind === "channels" ? CE.j.model.channels.length : CE.kind === "zones" ? CE.j.model.zones.length :
+    CE.kind === "contacts" ? CE.j.model.contacts.length : CE.j.model.lists.length;
+  txt($("ce-empty"), total ? (rows.length ? "" : "None match.") : ({ channels: "No channels yet.", zones: "No zones yet: a zone is a list of channels the radio steps through.",
+    contacts: "No contacts yet: talkgroups and people for DMR.", lists: "No RX group lists yet: the talkgroups a DMR channel listens to." })[CE.kind]);
+  hid($("ce-empty"), !$("ce-empty").textContent);
+}
+const ceOpt = (v, label, sel) => '<option value="' + esc(v) + '"' + (String(v) === String(sel) ? " selected" : "") + ">" + esc(label) + "</option>";
+const ceField = (label, html, id) => '<label class="field"' + (id ? ' id="' + id + '"' : "") + "><span>" + label + "</span>" + html + "</label>";
+const ceCheck = (id, label, on) => '<div class="check"><span>' + label + '</span><input type="checkbox" id="' + id + '"' + (on ? " checked" : "") + "></div>";
+function ceTones(sel) {
+  const R = CE.j.model.radio;
+  return ceOpt("", "None", sel) + R.ctcss.map(t => ceOpt(t.toFixed(1), t.toFixed(1) + " Hz", sel)).join("") +
+    R.dcs.map(d => { const c = "D" + String(d).padStart(3, "0"); return ceOpt(c + "N", c + "N", sel) + ceOpt(c + "I", c + "I", sel); }).join("");
+}
+function ceForm() {
+  const f = CE.form, box = $("ce-form"), sec = $("s-ce");
+  if (CE.kind === "radio") CE.form = { kind: "radio", key: 0 };
+  const g = CE.form;
+  sec.classList.toggle("ce-open", !!g && g.kind !== "radio");
+  if (!g || g.kind !== CE.kind) { box.innerHTML = '<p class="note" style="margin:0">Choose one, or Add a new one.</p>'; return; }
+  if (f && box.dataset.k === JSON.stringify([g.kind, g.key, CE.j.edited])) return;     // drawn already: keep what's typed
+  box.dataset.k = JSON.stringify([g.kind, g.key, CE.j.edited]);
+  ({ channels: ceChannelForm, zones: ceZoneForm, contacts: ceContactForm, lists: ceListForm, radio: ceRadioForm })[g.kind](box, g.key);
+}
+function ceButtons(isNew, del) {
+  return '<div class="btns"><button class="primary" id="cf-save">' + (isNew ? "Add" : "Save") + "</button>" +
+    (isNew || !del ? "" : '<button class="danger" id="cf-del">Delete</button>') + '<button id="cf-close">Close</button></div><p class="note" id="cf-warn" hidden></p>';
+}
+async function ceSave(kind, body, what) {
+  try {
+    const r = await api("/api/cpedit/" + kind, { body });
+    CE.j = r; CE.form = { kind: CE.kind, key: r.at }; $("ce-form").dataset.k = ""; toast(what + " saved on the Pi: Write to the radio when you're ready"); ceDraw();
+  } catch (e) { toast(e.message); }
+}
+async function ceDelete(kind, key, what) {
+  if (!confirm("Delete " + what + "?")) return;
+  try { CE.j = await api("/api/cpedit/" + kind + "/" + key, { method: "DELETE" }); CE.form = null; ceDraw(); } catch (e) { toast(e.message); }
+}
+function ceWire(isNew, kind, key, what, body) {
+  cf("cf-save").onclick = () => { let b; try { b = body(); } catch (e) { return toast(e.message); } ceSave(kind, b, what); };
+  if (cf("cf-del")) cf("cf-del").onclick = () => ceDelete(kind, key, what);
+  cf("cf-close").onclick = () => { CE.form = null; ceDraw(); };
+}
+function ceMhz(id, what) {
+  const v = parseFloat(String($(id).value).replace(",", "."));
+  if (!(v > 0)) throw new Error(what + ": a frequency in MHz, like 146.625");
+  return Math.round(v * 1e5) * 10;
+}
+function ceChannelForm(box, key) {
+  const m = CE.j.model, R = m.radio, c = m.channels.find(x => x.n === key) ||
+    { n: null, name: "", rx_hz: 146500000, tx_hz: 146500000, mode: "fm", power: null, tot: 0, rx_tone: "", tx_tone: "", wide: false, cc: 1, ts: 1, contact: 0, list: 0, rx_only: false, skip: false, vox: false, dmo: false, burst: false };
+  const isNew = c.n === null;
+  box.innerHTML = '<h2 style="margin-top:0">' + (isNew ? "New channel" : "Channel " + c.n) + "</h2>" +
+    ceField("Name, 16 letters at most", '<input id="cf-name" type="text" maxlength="16" autocomplete="off" value="' + esc(c.name) + '">') +
+    '<div class="seg" id="cf-mode"><button data-v="fm">FM</button><button data-v="dmr">DMR</button></div>' +
+    '<div class="row">' + ceField("Receive, MHz", '<input id="cf-rx" type="text" inputmode="decimal" value="' + fmtMhz(c.rx_hz) + '">') +
+    ceField("Transmit, MHz", '<input id="cf-tx" type="text" inputmode="decimal" value="' + fmtMhz(c.tx_hz) + '">') + "</div>" +
+    '<div class="inline" id="cf-offs" style="margin:-4px 0 12px;gap:6px">' + ["0", "-0.6", "+0.6", "-5", "+5"].map(o =>
+      '<button data-o="' + o + '" style="flex:1;min-height:38px;padding:4px">' + (o === "0" ? "Simplex" : o.replace("-", "−")) + "</button>").join("") + "</div>" +
+    '<div class="row">' + ceField("Power", '<select id="cf-power">' + ceOpt("", "The radio's setting", c.power === null ? "" : c.power) +
+      R.power.map((p, i) => ceOpt(i, p, c.power === null ? "" : c.power)).join("") + "</select>") +
+    ceField("Time-out", '<select id="cf-tot">' + [0, 30, 60, 90, 120, 180, 240, 300, 600].map(s => ceOpt(s, s ? s + " s" : "The radio's", c.tot)).join("") +
+      (![0, 30, 60, 90, 120, 180, 240, 300, 600].includes(c.tot) ? ceOpt(c.tot, c.tot + " s", c.tot) : "") + "</select>") + "</div>" +
+    '<div id="cf-fm"><div class="row">' + ceField("Receive tone", '<select id="cf-rxtone">' + ceTones(c.rx_tone) + "</select>") +
+      ceField("Transmit tone", '<select id="cf-txtone">' + ceTones(c.tx_tone) + "</select>") + "</div>" +
+      '<div class="seg" id="cf-bw"><button data-v="0">12.5 kHz</button><button data-v="1">25 kHz</button></div>' +
+      ceCheck("cf-burst", "1750 Hz tone burst at each key-up", c.burst) + "</div>" +
+    '<div id="cf-dmr"><div class="row">' + ceField("Colour code", '<select id="cf-cc">' + [...Array(16).keys()].map(k => ceOpt(k, k, c.cc)).join("") + "</select>") +
+      ceField("Timeslot", '<select id="cf-ts">' + ceOpt(1, "1", c.ts) + ceOpt(2, "2", c.ts) + "</select>") + "</div>" +
+      ceField("Contact (who you call)", '<select id="cf-contact">' + ceOpt(0, "None", c.contact) + m.contacts.map(x => ceOpt(x.n, x.name + (x.type === "all" ? "" : " (" + x.id + ")"), c.contact)).join("") + "</select>") +
+      ceField("RX group list (what you hear)", '<select id="cf-list">' + ceOpt(0, "None", c.list) + m.lists.map(x => ceOpt(x.n, x.name, c.list)).join("") + "</select>") +
+      ceCheck("cf-dmo", "Direct mode (talk around the repeater)", c.dmo) + "</div>" +
+    ceCheck("cf-rxonly", "Receive only", c.rx_only) + ceCheck("cf-skip", "Skip in scans", c.skip) + ceCheck("cf-vox", "VOX", c.vox) +
+    ceButtons(isNew, true);
+  let mode = c.mode, bw = c.wide ? "1" : "0";
+  const seg = (id, v) => { for (const b of $(id).children) b.classList.toggle("on", b.dataset.v === v); };
+  const show = () => { seg("cf-mode", mode); seg("cf-bw", bw); hid(cf("cf-fm"), mode !== "fm"); hid(cf("cf-dmr"), mode !== "dmr"); warn(); };
+  const warn = () => {
+    let t = "";
+    try { const tx = ceMhz("cf-tx", "Transmit"); if (!cf("cf-rxonly").checked && !R.ham.some(([lo, hi]) => tx >= lo && tx <= hi))
+      t = "Transmit is outside New Zealand's 2 m and 70 cm amateur bands: an amateur licence doesn't cover sending there. Tick Receive only unless you're licensed for it."; } catch (e) {}
+    txt(cf("cf-warn"), t); hid(cf("cf-warn"), !t); cls(cf("cf-warn"), "note warn");
+  };
+  for (const b of cf("cf-mode").children) b.onclick = () => { mode = b.dataset.v; show(); };
+  for (const b of cf("cf-bw").children) b.onclick = () => { bw = b.dataset.v; show(); };
+  for (const b of cf("cf-offs").children) b.onclick = () => {
+    try { cf("cf-tx").value = fmtMhz(ceMhz("cf-rx", "Receive") + Math.round(parseFloat(b.dataset.o) * 1e6)); warn(); } catch (e) { toast(e.message); } };
+  cf("cf-rx").oninput = cf("cf-tx").oninput = cf("cf-rxonly").onchange = warn;
+  show();
+  ceWire(isNew, "channel", c.n, "Channel " + (c.n || ""), () => ({
+    n: c.n, name: cf("cf-name").value, mode, rx_hz: ceMhz("cf-rx", "Receive"), tx_hz: ceMhz("cf-tx", "Transmit"),
+    power: cf("cf-power").value === "" ? null : +cf("cf-power").value, tot: +cf("cf-tot").value,
+    rx_tone: cf("cf-rxtone").value, tx_tone: cf("cf-txtone").value, wide: bw === "1", burst: cf("cf-burst").checked,
+    cc: +cf("cf-cc").value, ts: +cf("cf-ts").value, contact: +cf("cf-contact").value, list: +cf("cf-list").value, dmo: cf("cf-dmo").checked,
+    rx_only: cf("cf-rxonly").checked, skip: cf("cf-skip").checked, vox: cf("cf-vox").checked }));
+}
+// A list of members (a zone's channels, a group's contacts): in order, each can go up, down or out
+function ceMembers(box, items, label, all, onChange) {
+  const draw = () => {
+    box.textContent = "";
+    items.forEach((k, i) => {
+      const it = all.find(x => x.key === k), d = document.createElement("div");
+      d.innerHTML = '<span class="grow"></span><span class="ce-mv"><button>↑</button><button>↓</button><button>×</button></span>';
+      d.firstChild.textContent = it ? it.label : "#" + k;
+      const [up, dn, x] = d.querySelectorAll("button");
+      up.disabled = i === 0; dn.disabled = i === items.length - 1;
+      up.onclick = () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); draw(); };
+      dn.onclick = () => { items.splice(i + 1, 0, items.splice(i, 1)[0]); draw(); };
+      x.onclick = () => { items.splice(i, 1); draw(); };
+      box.appendChild(d);
+    });
+    if (!items.length) box.innerHTML = '<p class="note" style="margin:4px 0">' + label + "</p>";
+    onChange();
+  };
+  draw();
+  return draw;
+}
+function ceZoneForm(box, key) {
+  const m = CE.j.model, z = m.zones.find(x => x.slot === key) || { slot: null, name: "", channels: [] };
+  const isNew = z.slot === null, items = z.channels.slice();
+  const all = m.channels.map(c => ({ key: c.n, label: c.n + " · " + c.name + " · " + fmtMhz(c.rx_hz) }));
+  box.innerHTML = '<h2 style="margin-top:0">' + (isNew ? "New zone" : esc(z.name)) + "</h2>" +
+    ceField("Name, 16 letters at most", '<input id="cf-name" type="text" maxlength="16" autocomplete="off" value="' + esc(z.name) + '">') +
+    '<div class="hd"><b>Channels</b><span class="note" id="cf-count" style="margin:0"></span></div><div class="mlist ce-members" id="cf-items"></div>' +
+    ceField("Add a channel", '<select id="cf-addone"></select>') +
+    (isNew ? "" : '<div class="row" style="margin-top:4px"><button id="cf-up">Move up the list</button><button id="cf-down">Move down</button></div>') +
+    ceButtons(isNew, true);
+  const fill = () => {
+    cf("cf-addone").innerHTML = ceOpt("", "Choose…", "") + all.filter(c => !items.includes(c.key)).map(c => ceOpt(c.key, c.label, "")).join("");
+    txt(cf("cf-count"), items.length + " of " + m.radio.zone_len);
+  };
+  const draw = ceMembers(cf("cf-items"), items, "No channels yet.", all, fill);
+  cf("cf-addone").onchange = () => { const v = +cf("cf-addone").value; if (v && items.length < m.radio.zone_len) { items.push(v); draw(); } };
+  if (!isNew) for (const [id, by] of [["cf-up", -1], ["cf-down", 1]]) $(id).onclick = async () => {
+    try { const r = await api("/api/cpedit/zone-move", { body: { slot: z.slot, by } }); CE.j = r; CE.form = { kind: "zones", key: r.at }; $("ce-form").dataset.k = ""; ceDraw(); }
+    catch (e) { toast(e.message); } };
+  ceWire(isNew, "zone", z.slot, "The zone", () => ({ slot: z.slot, name: cf("cf-name").value, channels: items }));
+}
+function ceContactForm(box, key) {
+  const m = CE.j.model, c = m.contacts.find(x => x.n === key) || { n: null, name: "", id: "", type: "group", ts: 0 };
+  const isNew = c.n === null;
+  box.innerHTML = '<h2 style="margin-top:0">' + (isNew ? "New contact" : esc(c.name)) + "</h2>" +
+    ceField("Name, 16 letters at most", '<input id="cf-name" type="text" maxlength="16" autocomplete="off" value="' + esc(c.name) + '">') +
+    '<div class="seg three" id="cf-type"><button data-v="group">Talkgroup</button><button data-v="private">Private</button><button data-v="all">All call</button></div>' +
+    ceField("Talkgroup or DMR ID", '<input id="cf-id" type="text" inputmode="numeric" autocomplete="off" value="' + esc(c.type === "all" ? "" : c.id) + '">', "cf-idbox") +
+    ceField("Timeslot", '<select id="cf-ts">' + ceOpt(0, "The channel's", c.ts) + ceOpt(1, "1", c.ts) + ceOpt(2, "2", c.ts) + "</select>") +
+    ceButtons(isNew, true);
+  let type = c.type;
+  const show = () => { for (const b of cf("cf-type").children) b.classList.toggle("on", b.dataset.v === type); hid(cf("cf-idbox"), type === "all"); };
+  for (const b of cf("cf-type").children) b.onclick = () => { type = b.dataset.v; show(); };
+  show();
+  ceWire(isNew, "contact", c.n, "The contact", () => ({ n: c.n, name: cf("cf-name").value, type, id: type === "all" ? 0 : +cf("cf-id").value, ts: +cf("cf-ts").value }));
+}
+function ceListForm(box, key) {
+  const m = CE.j.model, g = m.lists.find(x => x.n === key) || { n: null, name: "", contacts: [] };
+  const isNew = g.n === null, items = g.contacts.slice();
+  const all = m.contacts.map(c => ({ key: c.n, label: c.name + (c.type === "all" ? "" : " · " + c.id) }));
+  box.innerHTML = '<h2 style="margin-top:0">' + (isNew ? "New RX group list" : esc(g.name)) + "</h2>" +
+    ceField("Name, 16 letters at most", '<input id="cf-name" type="text" maxlength="16" autocomplete="off" value="' + esc(g.name) + '">') +
+    '<div class="hd"><b>Talkgroups it hears</b><span class="note" id="cf-count" style="margin:0"></span></div><div class="mlist ce-members" id="cf-items"></div>' +
+    ceField("Add a contact", '<select id="cf-addone"></select>') + ceButtons(isNew, true);
+  const fill = () => {
+    cf("cf-addone").innerHTML = ceOpt("", "Choose…", "") + all.filter(c => !items.includes(c.key)).map(c => ceOpt(c.key, c.label, "")).join("");
+    txt(cf("cf-count"), items.length + " of " + m.radio.list_len);
+  };
+  const draw = ceMembers(cf("cf-items"), items, "None yet.", all, fill);
+  cf("cf-addone").onchange = () => { const v = +cf("cf-addone").value; if (v && items.length < m.radio.list_len) { items.push(v); draw(); } };
+  ceWire(isNew, "list", g.n, "The list", () => ({ n: g.n, name: cf("cf-name").value, contacts: items }));
+}
+function ceRadioForm(box) {
+  const g = CE.j.model.general;
+  box.innerHTML = '<h2 style="margin-top:0">The radio</h2>' +
+    ceField("Radio name: your callsign, 8 letters at most", '<input id="cf-name" type="text" maxlength="8" autocapitalize="characters" autocomplete="off" value="' + esc(g.name) + '">') +
+    ceField("Your DMR ID", '<input id="cf-id" type="text" inputmode="numeric" autocomplete="off" value="' + esc(g.dmr_id || "") + '">') +
+    '<div class="btns"><button class="primary" id="cf-save">Save</button></div>';
+  cf("cf-save").onclick = () => ceSave("general", { name: cf("cf-name").value, dmr_id: +cf("cf-id").value || 0 }, "The radio's name and ID");
+}
+for (const b of $("ce-seg").children) b.onclick = () => { CE.kind = b.dataset.k; CE.form = null; CE.q = ""; $("ce-q").value = ""; $("ce-form").dataset.k = ""; ceDraw(); };
+$("ce-q").oninput = () => { CE.q = $("ce-q").value; ceList(); };
+$("ce-add").onclick = () => { CE.form = { kind: CE.kind, key: null }; $("ce-form").dataset.k = ""; ceDraw(); ceShowForm(); };
+// On a phone the form takes the list's place: brought into view, under the head
+function ceShowForm() { if (!wide()) $("ce-pane").scrollIntoView({ block: "start" }); }
+$("ce-write").onclick = async () => {
+  const n = CE.j.changes ? CE.j.changes.total : 0;
+  if (!confirm("Write your " + n + (n === 1 ? " change" : " changes") + " to the radio? The Pi backs up what's on the radio first, so you can go back. Keep the radio on and the cable in.")) return;
+  try { await api("/api/cpedit/write", { body: {} }); rJobSeen = null; poll(); } catch (e) { toast(e.message); }
+};
+$("ce-force").onclick = async () => {
+  if (!confirm("The radio's codeplug changed since your edits began. Write yours over it anyway? What's on the radio now is backed up first.")) return;
+  try { await api("/api/cpedit/write", { body: { force: true } }); rJobSeen = null; poll(); } catch (e) { toast(e.message); }
+};
+$("ce-discard").onclick = async () => {
+  if (!confirm("Discard your changes? The codeplug here goes back to the radio's newest backup.")) return;
+  try { CE.j = await api("/api/cpedit/discard", { body: {} }); CE.form = null; $("ce-form").dataset.k = ""; ceDraw(); } catch (e) { toast(e.message); }
+};
+
 // A job on the cable (an install, a backup, a restore): its card on every Radio page while it runs, and once after
 function drawRadioJob(rs) {
   const j = rs && rs.job, owner = rs && rs.cable;
@@ -2370,7 +2670,8 @@ async function poll() {
     drawVoiceBadge(u.memos || 0); drawSum(j); drawMore(j);
     if (window.mailStatus) mailStatus(j.mail);
     if (voiceOn() && Date.now() - V.last > 2000) vLoad().catch(() => {});
-    if (rOn() && rSub !== "rep" && rSub !== "plan" && Date.now() - rLoadedAt > 5000) rLoad();
+    if (rOn() && rSub !== "rep" && rSub !== "plan" && rSub !== "ce" && Date.now() - rLoadedAt > 5000) rLoad();
+    else if (rSub === "ce" && cur === "s-ce" && CE.j) ceHead();       // the write's job: its buttons
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
     if (cur === "s-gps") loadGps();
     if (cur === "s-sum" && Date.now() - sumT > 4000) sumLoad();
