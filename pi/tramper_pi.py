@@ -48,6 +48,10 @@ from pysstv.sstv import FREQ_BLACK, FREQ_SYNC, byte_to_freq
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gps_store    # noqa: E402
+import mail_filter  # noqa: E402
+import mail_format as mf  # noqa: E402
+import mail_home    # noqa: E402
+import mail_store   # noqa: E402
 import packet_store  # noqa: E402
 import radio_panel  # noqa: E402
 import voice_memo   # noqa: E402
@@ -653,10 +657,6 @@ def unread():
     return out
 
 
-def mail_unread():
-    return 0
-
-
 def summary_items(limit=5):
     """The newest things not read yet, for the Summary: APRS conversations, voice memos heard, the packet mailbox's
     messages for us"""
@@ -682,8 +682,475 @@ def summary_items(limit=5):
     return items[:limit]
 
 
+# --- Email by radio (mail_store.py's file, shared with the bridge, whose mail_link.py checks in over the radio, and at
+# home with mail_home.py, which reads and sends the Gmail) --------------------------------------------------------
+
+MAIL_DIR = os.path.join(DATA, "mail")
+_mail = {"db": None}
+mail_lock = threading.Lock()    # one connection, shared by the server's threads in turn
+LIVE = ("asked", "starting", "calling", "exchanging", "hello")
+
+
+def mail():
+    if _mail["db"] is None:
+        _mail["db"] = mail_store.Store(MAIL_DIR)
+    return _mail["db"]
+
+
+def mail_mycall():
+    """The radio's callsign as the bridge last read it, without its SSID"""
+    with pkt_lock:
+        return pkt().get("mycall")
+
+
+def mail_unread():
+    with mail_lock:
+        return mail().unread()
+
+
 def mail_summary_items():
-    return []
+    with mail_lock:
+        return [{"kind": "email", "who": m["name"] or m["frm"] or "?", "t": m["t"], "ref": m["id"],
+                 "text": "Email · " + (m["subject"] or "(no subject)")}
+                for m in mail().box("in", limit=20) if not m["read"]]
+
+
+def mail_public(st, db):
+    """The settings for the page: never the password, only whether there is one"""
+    out = dict(st)
+    out.update(has_password=bool(db.secret()), mycall=mail_mycall(), text_max=mf.TEXT_MAX, file_max=mf.FILE_MAX)
+    return out
+
+
+def mail_status_kw():
+    """For /api/status: how mail stands, in a few words"""
+    with mail_lock:
+        db = mail()
+        st = db.settings()
+        out = {"role": st["role"], "home_call": st["home_call"], "unread": db.unread(), "checkin": db.get("checkin"),
+               "last": db.get("last_checkin"), "revs": db.revs(), "outbox": len(db.box("out")),
+               "ready": st["role"] == "field" and bool(st["home_call"])}
+        if st["role"] == "home":
+            out.update(ready=bool(st["address"]) and bool(db.secret()), answer=st["answer"],
+                       mailbox=db.get("mailbox"), waiting=len(db.box("wait")))
+    return {"mail": out}
+
+
+def mail_book(db):
+    """Addresses for the To field: those written to and heard from, the newest first"""
+    seen = []
+    for m in db.box("in", "out", "sent", limit=200):
+        for a in ([m["frm"]] if m["box"] == "in" else m["rcpt"]):
+            if a and "@" in a and a not in seen:
+                seen.append(a)
+    return seen[:40]
+
+
+def field_call(db):
+    me = mail_mycall()
+    return "%s-%d" % (me, db.settings()["field_ssid"]) if me else ""
+
+
+def draft_view(db, d):
+    st = db.settings()
+    blob = db.draft_blob(d, field_call(db))
+    return {"draft": d, "bytes": len(blob), "air_s": round(mf.air_s(len(blob)), 1), "max_s": st["email_s"],
+            "room": max(0, mf.bytes_for(st["email_s"]) - len(blob))}
+
+
+@app.route("/api/mail")
+def api_mail():
+    """What the Mail screen shows. In the field: the inbox, what waits at home, the outbox, the check-in. At home: the
+    mailbox, what waits for the field, what's held, what the field sent"""
+    with mail_lock:
+        db = mail()
+        st = db.settings()
+        out = {"settings": mail_public(st, db), "revs": db.revs(), "checkin": db.get("checkin"),
+               "last": db.get("last_checkin")}
+        if st["role"] == "home":
+            out["home"] = {"mailbox": db.get("mailbox"), "wait": db.box("wait", limit=50),
+                           "held": db.box("held", limit=50), "sent": db.box("send", "mailed", "failed", limit=50),
+                           "approved": len(db.approved())}
+        else:
+            d = db.draft(create=False)
+            out.update(inbox=db.box("in", limit=100), outbox=list(reversed(db.box("out", limit=50))),
+                       sent=db.box("sent", limit=30), waiting=db.waiting(), want=db.get("want", []),
+                       rest=db.get("rest", []), book=mail_book(db),
+                       draft=bool(d and (d["subject"] or d["body"] or d["rcpt"] or d["atts"])))
+    return jsonify(out)
+
+
+@app.route("/api/mail/<int:mid>")
+def api_mail_get(mid):
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid)
+        if m is None:
+            abort(404)
+        if m["box"] == "in" and not m["read"]:
+            db.mark_read(mid)
+    return jsonify(msg=m)
+
+
+@app.route("/api/mail/<int:mid>", methods=["DELETE"])
+def api_mail_delete(mid):
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid, full=False)
+        if m is not None and m["box"] == "send":
+            raise ValueError("It's on its way to the mailbox")
+        if m is not None:
+            db.delete(mid)
+    return ok()
+
+
+@app.route("/mail/files/<int:mid>/<name>")
+def mail_file(mid, name):
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid, full=False)
+        folder = db.folder_of(mid)
+    a = m and next((a for a in m["atts"] if name in (a.get("file"), a.get("sent_file"))), None)
+    if a is None or (m["box"] == "draft" and a["kind"] != "photo"):
+        abort(404)
+    path = os.path.join(folder, os.path.basename(name))
+    if a["kind"] == "photo":
+        return send_file(path, mimetype="image/webp", max_age=0)
+    return send_file(path, as_attachment=True, download_name=a["name"], max_age=0)
+
+
+# The email being written (one at a time): its text, then photos shrunk to fit its minute on the air and files of
+# 5 KB at most, packed; queued for the next check-in when it's done
+
+@app.route("/api/mail/draft")
+def api_mail_draft():
+    with mail_lock:
+        db = mail()
+        return jsonify(ok=True, **draft_view(db, db.draft()))
+
+
+@app.route("/api/mail/draft", methods=["POST"])
+def api_mail_draft_save():
+    j = request.get_json(force=True) or {}
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        kw = {}
+        if "to" in j:
+            kw["rcpt"] = [a for a in re.split(r"[,;\s]+", str(j["to"]).strip()) if a][:10]
+        if "subject" in j:
+            kw["subject"] = re.sub(r"[\r\n]+", " ", str(j["subject"]))[:120]
+        if "text" in j:
+            kw["body"] = str(j["text"]).replace("\r\n", "\n")[:mf.TEXT_MAX]
+        if "approve" in j:
+            kw["approve"] = 1 if j["approve"] else 0
+        db.set(d["id"], **kw)
+        return jsonify(ok=True, **draft_view(db, db.msg(d["id"])))
+
+
+PHOTO_SIZES = (("small", 2600), ("medium", 4200), ("large", 6000))  # a photo's bytes at most, by the size picked:
+                                                                      # about 24, 38 and 54 s on the air
+
+
+def draft_add(kind, name, data, extra, orig=None):
+    """An attachment into the draft: its file (and for a photo, the photo as it came, for another size), its entry"""
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        folder = db.folder_of(d["id"])
+        os.makedirs(folder, exist_ok=True)
+        k = max([int(a["sent_file"].split("-")[0]) for a in d["atts"]] + [-1]) + 1
+        fn = "%d-%s" % (k, name) + (".z" if kind == "file" else "")
+        with open(os.path.join(folder, fn), "wb") as f:
+            f.write(data)
+        a = {"name": name, "kind": kind, "sent_file": fn, "bytes": len(data)}
+        if orig is not None:
+            a["file"], a["orig_file"] = fn, "%d-orig" % k
+            with open(os.path.join(folder, a["orig_file"]), "wb") as f:
+                f.write(orig)
+        a.update(extra)
+        db.set(d["id"], atts=d["atts"] + [a])
+        v = draft_view(db, db.msg(d["id"]))
+        if v["air_s"] > v["max_s"] + 0.05:          # written meanwhile: too much now
+            db.set(d["id"], atts=d["atts"])
+            for x in (fn, a.get("orig_file")):
+                if x:
+                    os.remove(os.path.join(folder, x))
+            raise ValueError("No room for it in this email's %.0f s on the air" % v["max_s"])
+        return v
+
+
+def photo_sizes(data, room):
+    """The photo at each size that fits in room bytes, as WebP: {size: (bytes, width, height)}"""
+    im = mail_filter.open_image(data)
+    out = {}
+    for name, most in PHOTO_SIZES:
+        got = mail_filter.fit_photo(im, min(most, room))
+        if got is not None and (not out or got[1] > list(out.values())[-1][1]):
+            out[name] = got             # a size only if it's bigger than the one before
+        if most >= room:
+            break
+    return out
+
+
+@app.route("/api/mail/draft/photo", methods=["POST"])
+def api_mail_draft_photo():
+    """A photo: shrunk to the biggest of three sizes that fits what's left of the email's minute (smaller still if
+    none does). The page shrinks a camera's photo to 1280 px before it comes"""
+    f = request.files.get("photo")
+    if f is None:
+        raise ValueError("No photo came")
+    data = f.read()
+    oname = mf.clean_name(request.form.get("name") or f.filename or "photo")
+    stem = os.path.splitext(oname)[0][:40] or "photo"
+    with mail_lock:
+        db = mail()
+        v = draft_view(db, db.draft())
+    budget = v["room"] - len(stem) - 12
+    if budget < 900:
+        raise ValueError("No room for a photo: this email takes %.0f s of its %.0f on the air already" % (
+            v["air_s"], v["max_s"]))
+    try:
+        sizes = photo_sizes(data, budget)
+    except ValueError as ex:
+        raise ValueError("That photo: %s" % ex)
+    if not sizes:
+        raise ValueError("Even shrunk, the photo doesn't fit what's left of this email's %.0f s" % v["max_s"])
+    pick = list(sizes)[-1]
+    webp, w, h = sizes[pick]
+    extra = {"w": w, "h": h, "orig": int(request.form.get("orig_bytes") or len(data)), "orig_name": oname,
+             "size": pick, "sizes": {n: len(b[0]) for n, b in sizes.items()}}
+    return ok(**draft_add("photo", stem + ".webp", webp, extra, orig=data))
+
+
+@app.route("/api/mail/draft/att/<int:k>/size", methods=["POST"])
+def api_mail_draft_photo_size(k):
+    """A photo in the draft at another size"""
+    size = (request.get_json(force=True) or {}).get("size")
+    most = dict(PHOTO_SIZES).get(size)
+    if most is None:
+        raise ValueError("Smaller, medium or larger")
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        if not 0 <= k < len(d["atts"]) or not d["atts"][k].get("orig_file"):
+            raise ValueError("That photo has gone")
+        a = dict(d["atts"][k])
+        folder = db.folder_of(d["id"])
+        with open(os.path.join(folder, a["orig_file"]), "rb") as f:
+            data = f.read()
+        room = draft_view(db, d)["room"] + a["bytes"]
+    got = mail_filter.fit_photo(mail_filter.open_image(data), min(most, room))
+    if got is None:
+        raise ValueError("At that size it doesn't fit this email's minute on the air")
+    webp, w, h = got
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        with open(os.path.join(folder, a["sent_file"]), "wb") as f:
+            f.write(webp)
+        a.update(bytes=len(webp), w=w, h=h, size=size)
+        db.set(d["id"], atts=d["atts"][:k] + [a] + d["atts"][k + 1:])
+        return ok(**draft_view(db, db.msg(d["id"])))
+
+
+@app.route("/api/mail/draft/file", methods=["POST"])
+def api_mail_draft_file():
+    f = request.files.get("file")
+    if f is None:
+        raise ValueError("No file came")
+    data = f.read()
+    name = mf.clean_name(f.filename or "file")
+    packed = mf.pack_file(data)
+    if len(packed) > mf.FILE_MAX:
+        raise ValueError("%s is %s packed: a file can be %d KB at most by radio (photos are shrunk instead)" % (
+            name, mail_filter.size_text(len(packed)), mf.FILE_MAX // 1024))
+    return ok(**draft_add("file", name, packed, {"orig": len(data)}))
+
+
+@app.route("/api/mail/draft/att/<int:k>", methods=["DELETE"])
+def api_mail_draft_att(k):
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        if 0 <= k < len(d["atts"]):
+            for x in (d["atts"][k]["sent_file"], d["atts"][k].get("orig_file")):
+                try:
+                    if x:
+                        os.remove(os.path.join(db.folder_of(d["id"]), x))
+                except OSError:
+                    pass
+            db.set(d["id"], atts=d["atts"][:k] + d["atts"][k + 1:])
+        return jsonify(ok=True, **draft_view(db, db.msg(d["id"])))
+
+
+@app.route("/api/mail/draft", methods=["DELETE"])
+def api_mail_draft_discard():
+    with mail_lock:
+        db = mail()
+        d = db.draft(create=False)
+        if d is not None:
+            db.delete(d["id"])
+    return ok()
+
+
+@app.route("/api/mail/draft/send", methods=["POST"])
+def api_mail_draft_send():
+    """The draft into the outbox: it goes at the next check-in"""
+    with mail_lock:
+        db = mail()
+        st = db.settings()
+        if st["role"] != "field":
+            raise ValueError("Make this Pi the field station first (More > Mail)")
+        d = db.draft(create=False)
+        if d is None:
+            raise ValueError("Nothing to send")
+        rcpt = mf.parse_addrs(",".join(d["rcpt"]))
+        if not (d["subject"].strip() or d["body"].strip() or d["atts"]):
+            raise ValueError("Write something first")
+        v = draft_view(db, d)
+        if v["air_s"] > v["max_s"] + 0.05:
+            raise ValueError("It takes %.0f s on the air, %.0f at most: take out a photo or some text" % (
+                v["air_s"], v["max_s"]))
+        blob = db.draft_blob(dict(d, rcpt=rcpt), field_call(db))
+        db.set(d["id"], box="out", rcpt=rcpt, blob=blob, bytes=len(blob), air_s=round(mf.air_s(len(blob)), 1),
+               state="out", t=time.time())
+    return ok(id=d["id"])
+
+
+@app.route("/api/mail/<int:mid>/reply", methods=["POST"])
+def api_mail_reply(mid):
+    """A new draft, to whoever sent this one"""
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid)
+        if m is None or m["box"] != "in" or "@" not in (m["frm"] or ""):
+            raise ValueError("There's no address to reply to")
+        old = db.draft(create=False)
+        if old is not None:
+            db.delete(old["id"])
+        subject = m["subject"] or ""
+        d = db.draft()
+        db.set(d["id"], rcpt=[m["frm"]], subject=subject if subject.lower().startswith("re:") else "Re: " + subject)
+        return jsonify(ok=True, **draft_view(db, db.msg(d["id"])))
+
+
+@app.route("/api/mail/<int:mid>/rest", methods=["POST"])
+def api_mail_rest(mid):
+    """The rest of a long email, at the next check-in"""
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid, full=False)
+        if m is None or m["box"] != "in" or not m["more"]:
+            raise ValueError("There's no more of it at home")
+        rest = db.get("rest", [])
+        if m["num"] not in rest:
+            db.put("rest", (rest + [m["num"]])[-5:], bump="waiting")
+    return ok()
+
+
+@app.route("/api/mail/want", methods=["POST"])
+def api_mail_want():
+    """An email waiting at home: get it first at the next check-in, or not"""
+    j = request.get_json(force=True) or {}
+    num = int(j.get("num", -1))
+    with mail_lock:
+        db = mail()
+        want = [n for n in db.get("want", []) if n != num]
+        if j.get("on"):
+            want.append(num)
+        db.put("want", want[-20:], bump="waiting")
+    return ok(want=want)
+
+
+@app.route("/api/mail/checkin", methods=["POST"])
+def api_mail_checkin():
+    with mail_lock:
+        db = mail()
+        st = db.settings()
+        if st["role"] != "field" or not st["home_call"]:
+            raise ValueError("Set mail up first (More > Mail)")
+        if (db.get("checkin") or {}).get("state") in LIVE:
+            raise ValueError("A check-in is under way")
+        db.put("checkin", {"role": "field", "state": "asked", "step": "Asking the radio", "t0": time.time(),
+                           "tx_s": 0, "budget": st["checkin_s"]}, bump="checkin")
+        db.add_cmd("checkin")
+    return ok()
+
+
+@app.route("/api/mail/cancel", methods=["POST"])
+def api_mail_cancel():
+    with mail_lock:
+        db = mail()
+        db.add_cmd("cancel")
+        c = db.get("checkin") or {}
+        if c.get("state") == "asked":
+            db.put("checkin", dict(c, state="stopped", step="Stopped", t=time.time()), bump="checkin")
+    return ok()
+
+
+@app.route("/api/mail/settings")
+def api_mail_settings():
+    with mail_lock:
+        db = mail()
+        return jsonify(settings=mail_public(db.settings(), db), approved=db.approved())
+
+
+@app.route("/api/mail/settings", methods=["POST"])
+def api_mail_settings_save():
+    j = request.get_json(force=True) or {}
+    with mail_lock:
+        db = mail()
+        if "password" in j:
+            pw = re.sub(r"\s+", "", str(j.pop("password") or ""))
+            if pw and not 8 <= len(pw) <= 64:
+                raise ValueError("That isn't an app password: Gmail's are 16 letters")
+            db.set_secret(pw)
+        st = db.set_settings({k: v for k, v in j.items() if k in mail_store.DEFAULTS})
+        return ok(settings=mail_public(st, db))
+
+
+@app.route("/api/mail/approved", methods=["POST"])
+def api_mail_approve():
+    """A sender approved: their emails go to the field, and those held for want of it go now"""
+    j = request.get_json(force=True) or {}
+    with mail_lock:
+        db = mail()
+        if j.get("id"):
+            m = db.msg(int(j["id"]), full=False)
+            if m is None or m["box"] != "held":
+                raise ValueError("It's no longer held")
+            addr = db.approve(m["frm"], m["name"] or "", how="by hand")
+        else:
+            addr = db.approve(j.get("addr", ""), j.get("name", ""), how="by hand")
+        n = mail_home.let_through(db, addr)
+        return ok(addr=addr, let=n, approved=db.approved())
+
+
+@app.route("/api/mail/approved", methods=["DELETE"])
+def api_mail_unapprove():
+    with mail_lock:
+        db = mail()
+        db.unapprove(request.args.get("addr", ""))
+        return ok(approved=db.approved())
+
+
+@app.route("/api/mail/home/check", methods=["POST"])
+def api_mail_home_check():
+    """Sign in to the mailbox now, to see the address and app password work"""
+    with mail_lock:
+        db = mail()
+        st, pw = db.settings(), db.secret()
+    good, text = mail_home.check_login(st, pw)
+    return ok(good=good, text=text)
+
+
+@app.route("/api/mail/home/now", methods=["POST"])
+def api_mail_home_now():
+    """Read the mailbox now, not at its next turn"""
+    with mail_lock:
+        mail().put("mailbox_now", time.time(), bump="mailbox_now")
+    return ok()
 
 
 # --- Voice memos (voice_memo.py): recordings from the phone, sent as packet data (the bridge's packet radio) or on FM
@@ -887,10 +1354,6 @@ def api_status():
                    path=send_path(s), modes=[{"id": k, "name": MODES[k][1]} for k in SEND_MODES],
                    packet_unread=u["aprs"] + u["mailbox"], memos_unread=u["memos"], unread=u, packet_on=packet_on,
                    radio=radio_panel.status(), **mail_status_kw())
-
-
-def mail_status_kw():
-    return {}
 
 
 @app.route("/api/summary")

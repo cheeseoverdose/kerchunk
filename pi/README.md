@@ -21,6 +21,8 @@ it directly (no router) and runs everything from Safari:
 - **Voice:** a recording from your phone sent over the radio: as packet data
   for another Tramper Pi (which plays it back), or on FM for anyone listening,
   with your callsign in Morse after it.
+- **Mail:** email by radio from the field, photos and small files included,
+  through a second Tramper Pi at home that fetches and sends it with Gmail.
 - **Radio:** NZART's repeater maps and its 2 m / 70 cm band plan, kept on the
   Pi for the field. The radio's firmware: each new Tramper Nav Basic build
   fetched from GitHub by itself, installed from your phone over the
@@ -29,8 +31,8 @@ it directly (no router) and runs everything from Safari:
 - **Pi:** clock, temperature, storage, restart and shut down.
 
 The page has five tabs: **Summary** (the radio, the GPS, the weather and packet
-at a glance, and what's new), **Messages** (APRS, voice memos, and mail once it
-is set up), **Pictures** (sent and heard, and **Send a picture**), **GPS** and
+at a glance, what's new, and **Check in now** for mail), **Messages** (APRS,
+mail and voice memos), **Pictures** (sent and heard, and **Send a picture**), **GPS** and
 **More** (repeater maps, band plans, packet radio, the weather station,
 firmware, codeplug backups, your settings and the Pi). A page under More or
 Pictures has a back button at the top.
@@ -309,6 +311,115 @@ chunks (16 bits). Then:
 The Codec2 frames are the codec's own (`c2enc` from codec2 1.2 makes them),
 with nothing around them. A missing chunk plays as silence.
 
+## Mail
+
+Email over the radio, between two Tramper Pis, each with its DM-32UV: one goes
+tramping with you (the **field station**), the other stays at home on the
+internet (the **home station**). In the field, Messages > **Mail** has your
+inbox and outbox, and **Check in now** (there or on the Summary) has the radio
+call home on the mail channel: what you wrote goes home and out through Gmail,
+and what came for you comes back. At home the Pi reads the radio's Gmail every
+few minutes and keeps what's for you until you check in.
+
+### Setting it up
+
+At home, with the Pi on the internet by Ethernet:
+
+1. Make a Gmail address just for the radio (yourcall.radio@gmail.com, say).
+   Turn on 2-Step Verification for it, then make an app password
+   (Google Account > Security > App passwords) called Tramper Pi.
+2. More > Mail: **At home**. Put in the Gmail address, the app password and
+   your name, then **Check the mailbox**. The password stays on this Pi
+   (`secret.json` beside the mail, readable by root alone) and nowhere else.
+3. Under **On the air**: your field station's callsign with its SSID
+   (ZL1ABC-7 when left empty), this station's SSID (10) and the mail channel
+   (144.650 MHz). Put the home radio on that channel, an FM simplex channel in
+   the 2 m band it may transmit on, and leave it there: it listens with packet
+   on, and answers only your field station.
+4. **Approved senders**: the people whose mail may go on the air. Anyone you
+   write to from the field joins the list by itself.
+
+Don't make the home Pi's SD card read-only (`--readonly`): its mail would go
+at each restart.
+
+In the field: More > Mail, **In the field**, with your home station's callsign
+and SSID (ZL1ABC-10), this station's SSID (7) and the mail channel. To check
+in, put the radio on the mail channel with the programming cable in.
+
+### Writing, and what comes
+
+**Write**: to anyone (commas between addresses), a subject and up to 1,500
+characters. **Add photo**: the Pi shrinks it to WebP, **Smaller**, **Medium**
+or **Larger**, each with its time on the air. **Add file**: any file of up to
+5 KB once packed. The meter shows the email's time on the air, 60 s at most.
+**Send at next check-in** puts it in the outbox. Leave **Add them to approved**
+ticked so their replies come.
+
+What comes from home: the text (the web version turned into text when that's
+all there is), without quoted earlier emails, signatures and footers, 1,500
+characters at a time (**Get the rest next check-in** for the rest); photos
+shrunk to fit the email's minute; other files up to 5 KB. The inbox also lists
+what still waits at home: tap one to have it come first next time.
+
+What stays at home and never goes on the air: mail from anyone not approved;
+mail Gmail couldn't confirm came from its sender; newsletters and automatic
+mail; anything that looks like a sign-in code, a password reset or a bank
+notice; encrypted mail. The home Pi's Mail page lists it, and approving a
+sender there lets their held mail through.
+
+### A check-in
+
+Each station is on the air 2.5 minutes at most in a check-in. The field
+station calls with a list of what it sends, the home station answers with its
+list, then they take turns of 20 s or less: pieces of the emails, then a report
+of what came, so lost pieces go again. A minute on the air carries about
+6.5 KB, so a check-in takes a few ordinary emails each way; what didn't fit
+waits for the next one. **Stop the check-in** stops it at any time. When the
+home station doesn't answer, the field station calls three more times, then
+gives up.
+
+### The law (New Zealand)
+
+The General User Radio Licence for Amateur Radio Operators (Notice 2025,
+section 6) is what applies. How mail stays inside it:
+
+| Condition | How |
+|---|---|
+| 2: your callsign at least every 15 minutes | Every frame carries your callsign as its sender (the radio refuses any other); the first frames of a check-in and of its answer say in plain text what they are, from whom, and where this page is |
+| 3: amateur purposes, nothing for money | Your own personal email only: nothing for business, no selling |
+| 4: nothing encoded to hide its meaning | The packing (deflate, WebP) is published and described below; nothing is encrypted, and encrypted emails never go on the air |
+| 7: no beacons, repeaters or fixed links | The home station transmits only to answer a check-in you start from the field, on the mail channel, and stops when it ends: your own station under your remote control. It relays no one else's traffic and never transmits on its own |
+
+Mail goes on the air in the open: anyone listening can read it. Tell the
+people who write to you, and use the band plan's packet channel (144.650, the
+default) or another simplex data frequency it allows, not the APRS one
+(144.575).
+
+### The mail format
+
+Version 1, for anyone who wants to read the mail. An email is one block of
+bytes (`mail_format.py`): `M1`, a 16-bit length, then that many bytes of raw
+DEFLATE (with `DICT` in `mail_format.py` as its preset dictionary) of the
+header lines (`From:`, `To:`, `Subject:`, `Date:` in Unix seconds, `More:`
+the characters still at home, `Approve: 1`, `Note:` an attachment that didn't
+come), an empty line and the text; then the number of attachments (8 bits)
+and each one: its kind (`P` a WebP photo, `F` a file, raw DEFLATE), its
+name's length (8 bits) and name, its length (16 bits) and bytes. Numbers are
+big endian.
+
+A check-in (`mail_link.py`) is AX.25 UI frames (PID F0) between the two
+stations only, never through a digipeater. The information field starts with
+`MAIL`, then the version (1), the kind, the check-in's number (16 bits), the
+turn (8 bits) and how many more frames of this turn follow (8 bits). Then:
+
+| Kind | What follows |
+|---|---|
+| H | field station: a part's number and the number of parts (8 bits each), then that part of: a line of plain text, a zero byte and raw DEFLATE of JSON `{"out": [[number, bytes, crc32], ...], "want": [numbers], "rest": [numbers], "got": [[number, crc32], ...], "budget": seconds}` |
+| L | home station: in parts as H, of JSON `{"send": [[number, bytes, crc32, from, subject], ...], "have": [numbers], "wait": [[number, from, subject, bytes, seconds, flags], ...], "held": count, "results": [[number, "mailed" or "failed", why], ...], "budget": seconds}` |
+| P | an email's number and the piece's (16 bits each), then up to 232 bytes of the email |
+| O | the end of a turn: flags (8 bits: 1 nothing more to send, 2 no time left for pieces, 4 the last frame), then a report on the other side's emails: a count (8 bits), and for each its number (16 bits), its state (8 bits: 0 all here and its CRC-32 good, 1 these pieces missing, 2 nothing yet) and the count and numbers (16 bits each) of the missing pieces |
+| B | field station, the end: raw DEFLATE of JSON `{"got": [numbers]}` |
+
 ## Maps, band plans, firmware and codeplug (More)
 
 **Repeater maps** shows NZART's ten repeater maps (VHF and UHF for each island,
@@ -373,7 +484,7 @@ The weather sentences and the GPS copy share the cable: the Pi takes turns.
 - **Hum in pictures heard or sent:** the Pi and the radio joined by two cables
   can make a ground loop. A USB isolator (an ADUM3160 board) between the Pi and
   the sound card breaks it.
-- **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -f`.
+- **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -u tramper-mail -f`.
 - **Tests:** `python3 -m unittest discover -s tests` from the repository's top
   folder: packet radio against a stand-in for the radio, two Pis talking, the
   firmware builds and NZART's maps against stand-ins for GitHub and

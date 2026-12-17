@@ -81,7 +81,7 @@ pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--di
 .rows { padding:0 14px; }
 .rows > a, .rows > label, .rows > div.r { display:flex; align-items:center; gap:12px; min-height:52px; color:var(--fg);
   text-decoration:none; border-top:1px solid var(--line); }
-.rows > :first-child { border-top:0; }
+.rows > :first-child, .rows > div.r:first-child { border-top:0; }
 .rows input[type=checkbox] { width:24px; height:24px; margin:0; flex:none; accent-color:var(--accent); }
 svg.ic { width:20px; height:20px; flex:none; stroke:var(--dim); fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 svg.chev { width:16px; height:16px; flex:none; stroke:var(--dim); fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
@@ -299,45 +299,74 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 
   <div id="m-mail" hidden>
     <div id="ml-off" class="card" hidden>
-      <p style="margin:0 0 10px">Mail isn't set up on this Pi yet.</p>
+      <p style="margin:0 0 10px">Email by radio isn't set up on this Pi yet. In the field, this Pi checks in with your home station over the radio; at home, it answers and fetches and sends your mail through Gmail.</p>
       <button class="primary wide" data-go="s-mailset">Set up mail</button>
     </div>
-    <div id="ml-on" class="msplit">
+    <div id="ml-on" class="msplit" hidden>
       <div id="ml-list">
-        <div class="row"><button class="primary" id="ml-checkin">Check in now</button><button id="ml-write">Write</button></div>
-        <p class="note center" id="ml-last" style="margin:6px 0 14px"></p>
-        <div class="card" id="ml-progress" hidden>
-          <h2 id="ml-pt">Check-in</h2>
-          <div class="big" id="ml-pstep" style="font-size:20px"></div>
-          <div class="meter" style="margin:10px 0 4px"><i id="ml-pbar" style="width:0"></i></div>
-          <p class="note" id="ml-pnote"></p>
-          <button class="danger wide" id="ml-cancel" style="margin-top:10px">Stop the check-in</button>
+        <div id="ml-field">
+          <div class="row"><button class="primary" id="ml-checkin">Check in now</button><button id="ml-write">Write</button></div>
+          <p class="note center" id="ml-last" style="margin:6px 0 14px"></p>
+          <div class="card" id="ml-progress" hidden>
+            <div class="hd"><h2 id="ml-pt" style="margin:0">Check-in</h2><span><b id="ml-pclock" style="font-size:20px"></b> <span class="note" style="margin:0">on the air so far</span></span></div>
+            <div class="big" id="ml-pstep" style="font-size:19px;margin-top:6px"></div>
+            <div id="ml-pair" style="margin:10px 0 4px"></div>
+            <div class="mlist" id="ml-pitems"></div>
+            <p class="note">Every frame carries your callsign. Stop at any time: what didn't come waits for the next check-in.</p>
+            <button class="danger wide" id="ml-cancel" style="margin-top:10px">Stop the check-in</button>
+          </div>
+          <div class="card" style="padding:14px 14px 4px"><h2 style="margin-bottom:4px">Inbox</h2><div class="mlist" id="ml-inbox"></div>
+            <p class="note" id="ml-innone" style="margin:0 0 12px">Nothing yet. Mail comes at a check-in.</p>
+            <p class="note" id="ml-next" style="margin:0 0 12px" hidden></p></div>
+          <div class="card" id="ml-outcard" style="padding:14px 14px 4px" hidden><h2 style="margin-bottom:4px">Outbox</h2><div class="mlist" id="ml-outbox"></div></div>
         </div>
-        <div class="card" style="padding:14px 14px 4px"><h2 style="margin-bottom:4px">Inbox</h2><div class="mlist" id="ml-inbox"></div>
-          <p class="note" id="ml-innone" style="margin:0 0 12px">Nothing yet. Mail comes at a check-in.</p></div>
-        <div class="card" id="ml-outcard" style="padding:14px 14px 4px" hidden><h2 style="margin-bottom:4px">Outbox</h2><div class="mlist" id="ml-outbox"></div></div>
+        <div id="ml-home" hidden>
+          <div class="card">
+            <h2>Mailbox</h2>
+            <div style="font-size:18px;font-weight:600;word-break:break-all" id="mh-addr"></div>
+            <p class="note" id="mh-state"></p>
+            <div class="row" style="margin-top:10px"><button id="mh-now">Read it now</button><button data-go="s-mailset">Settings</button></div>
+          </div>
+          <div class="card">
+            <h2>On the air</h2>
+            <div class="rows" style="padding:0">
+              <div class="r"><span class="grow">This station</span><span class="val" id="mh-call"></span></div>
+              <div class="r"><span class="grow">Mail channel</span><span class="val" id="mh-mhz"></span></div>
+              <div class="r"><span class="grow">Last check-in</span><span class="val" id="mh-heard"></span></div>
+              <label><span class="grow" style="padding:8px 0">Answer check-ins<small class="note" style="display:block;margin:2px 0 0" id="mh-anote"></small></span><input type="checkbox" id="mh-answer"></label>
+            </div>
+          </div>
+          <div class="card" style="padding:14px 14px 4px"><h2 style="margin-bottom:4px">Waiting for the field</h2><div class="mlist" id="mh-wait"></div>
+            <p class="note" id="mh-waitnone" style="margin:0 0 12px">Nothing waiting.</p></div>
+          <div class="card" style="padding:14px 14px 4px" id="mh-heldcard" hidden><h2 style="margin-bottom:4px">Held at home</h2>
+            <p class="note" style="margin:0 0 6px">These stay in Gmail and never go on the air.</p><div class="mlist" id="mh-held"></div></div>
+          <div class="card" style="padding:14px 14px 4px" id="mh-sentcard" hidden><h2 style="margin-bottom:4px">From the field</h2><div class="mlist" id="mh-sent"></div></div>
+        </div>
       </div>
       <div class="card pickone" id="ml-pick"><p class="note" style="margin:0">Pick an email to read it here.</p></div>
       <div class="card" id="ml-read" hidden>
         <div class="row" style="align-items:center;margin-bottom:8px"><button id="ml-rback" style="flex:none">‹ Mail</button><span class="note" id="ml-rcame" style="margin:0;text-align:right"></span></div>
         <h2 id="ml-rsubj" style="text-transform:none;letter-spacing:0;font-size:21px;color:var(--fg);margin:0 0 6px"></h2>
         <p style="margin:0;font-size:15px"><b id="ml-rfrom"></b> <span class="note" id="ml-raddr" style="margin:0"></span></p>
+        <p class="note" id="ml-rwhen" style="margin:2px 0 0"></p>
         <div class="msgbody" id="ml-rbody"></div>
         <div id="ml-ratts"></div>
-        <p class="note" id="ml-rmore" hidden></p>
-        <div class="row" style="margin-top:12px"><button class="primary" id="ml-reply">Reply</button><button class="danger" id="ml-rdel">Delete</button></div>
+        <div id="ml-rmore" hidden style="margin-top:10px"><p class="note" id="ml-rmoret" style="margin:0 0 8px"></p><button class="wide" id="ml-rrest"></button></div>
+        <div class="row" style="margin-top:12px"><button class="primary" id="ml-reply">Reply</button><button id="ml-rapprove" hidden>Approve the sender</button><button class="danger" id="ml-rdel">Delete</button></div>
       </div>
       <div class="card" id="ml-compose" hidden>
         <div class="row" style="align-items:center;margin-bottom:10px"><button id="ml-cback" style="flex:none">‹ Mail</button><b style="text-align:right">New email</b></div>
-        <label class="field"><span>To: anyone</span><input id="ml-to" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="name@example.com" list="ml-book"></label>
+        <label class="field"><span>To: anyone (more than one: commas between)</span><input id="ml-to" type="email" multiple autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="name@example.com" list="ml-book"></label>
         <datalist id="ml-book"></datalist>
-        <div class="check" style="border-top:0;padding-top:0"><span>Add new addresses to approved</span><input id="ml-approve" type="checkbox" checked></div>
+        <div class="check" style="border-top:0;padding-top:0"><span>Add them to approved, so their replies come</span><input id="ml-approve" type="checkbox" checked></div>
         <label class="field"><span>Subject</span><input id="ml-subj" type="text" maxlength="120"></label>
-        <label class="field"><span>Message</span><textarea id="ml-text" rows="6"></textarea></label>
+        <label class="field"><span>Message</span><textarea id="ml-text" rows="6" maxlength="1500"></textarea></label>
         <p class="note" id="ml-count" style="text-align:right;margin-top:-6px"></p>
         <h2 style="margin-top:6px">Attached</h2>
         <div id="ml-atts"></div>
+        <p class="note bad" id="ml-atterr" hidden></p>
         <div class="row" style="margin-top:8px"><label class="btn">Add photo<input id="ml-addphoto" type="file" accept="image/*" hidden></label><label class="btn">Add file<input id="ml-addfile" type="file" hidden></label></div>
+        <div class="bar" id="ml-up" hidden style="margin:10px 0 0"><i></i></div>
         <div style="margin-top:14px"><div class="hd"><b style="font-size:15px">On the air</b><span id="ml-air" style="font-size:15px"></span></div>
           <div class="meter" id="ml-meter" style="margin-top:8px"><i id="ml-airbar" style="width:0"></i></div>
           <p class="note" id="ml-airnote"></p></div>
@@ -702,12 +731,53 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 </section>
 
 <section id="s-mailset" data-tab="s-more" data-title="Mail">
-  <div class="card" id="ms-card">
-    <p class="note" style="margin-top:0">Mail goes over the radio to your home station, which sends and fetches it from your Gmail. Set the home station up on its own page, at home.</p>
-    <label class="field"><span>Your home station: your callsign with its SSID</span><input id="ms-home" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-10"></label>
-    <label class="field"><span>This station's SSID, sending mail</span><select id="ms-ssid"></select></label>
-    <label class="field"><span>Mail channel (MHz): the radio has to be on it for a check-in</span><input id="ms-mhz" type="text" inputmode="decimal" placeholder="144.650"></label>
-    <p class="note" id="ms-note"></p>
+  <div class="card">
+    <p class="note" style="margin-top:0">Email by radio takes two Pis, each with its DM-32UV: this one in the field checks in over the radio with the one at home, which fetches and sends your mail through Gmail. Mail goes on the air in the open, readable by anyone listening: keep it personal, nothing for business, nothing secret.</p>
+    <div class="seg three" id="ms-role"><button data-r="off">Off</button><button data-r="field">In the field</button><button data-r="home">At home</button></div>
+  </div>
+  <div id="ms-field" hidden>
+    <div class="card">
+      <h2>Your home station</h2>
+      <label class="field"><span>Its callsign with its SSID</span><input id="ms-homecall" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-10"></label>
+      <label class="field"><span>This station's SSID, for mail</span><select id="ms-fssid"></select></label>
+      <label class="field"><span>Mail channel, MHz: the radio has to be on it to check in</span><input id="ms-fmhz" type="text" inputmode="decimal" placeholder="144.650"></label>
+      <p class="note" id="ms-fnote"></p>
+    </div>
+  </div>
+  <div id="ms-home" hidden>
+    <div class="card">
+      <h2>Mailbox</h2>
+      <label class="field"><span>Its Gmail address: one just for the radio is best</span><input id="ms-addr" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="yourcall.radio@gmail.com"></label>
+      <label class="field"><span>Its app password: kept on this Pi only</span><input id="ms-pw" type="password" autocomplete="off" spellcheck="false" placeholder="16 letters from Google"></label>
+      <p class="note" style="margin-top:-4px">Google Account &gt; Security &gt; 2-Step Verification (on) &gt; App passwords: make one for "Tramper Pi".</p>
+      <label class="field"><span>Your name, on the emails the field sends</span><input id="ms-name" type="text" autocomplete="off" maxlength="60"></label>
+      <label class="field"><span>Read the mailbox every</span><select id="ms-every"><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
+      <button class="wide" id="ms-check">Check the mailbox</button>
+      <p class="note" id="ms-checknote" hidden></p>
+    </div>
+    <div class="card">
+      <h2>On the air</h2>
+      <label class="field"><span>Your field station: its callsign with its SSID</span><input id="ms-fieldcall" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-7"></label>
+      <label class="field"><span>This station's SSID, for mail</span><select id="ms-hssid"></select></label>
+      <label class="field"><span>Mail channel, MHz: the radio stays on it, listening</span><input id="ms-hmhz" type="text" inputmode="decimal" placeholder="144.650"></label>
+      <div class="check"><span>Answer check-ins</span><input id="ms-answer" type="checkbox"></div>
+      <p class="note" id="ms-hnote"></p>
+    </div>
+    <div class="card" style="padding:14px 14px 4px">
+      <h2 style="margin-bottom:4px">Approved senders</h2>
+      <div class="mlist" id="ms-approved"></div>
+      <div class="inline" style="margin:8px 0 6px"><input id="ms-addapp" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="name@example.com"><button id="ms-addappb">Add</button></div>
+      <p class="note" style="margin:0 0 12px">Anyone you email from the field is added here. Newsletters, sign-in codes, encrypted mail, and mail from anyone else stay in Gmail and never go on the air.</p>
+    </div>
+  </div>
+  <div class="card" id="ms-limits">
+    <h2>Limits</h2>
+    <div class="rows" style="padding:0">
+      <div class="r"><span class="grow">Text of one email</span><span class="val">1,500 characters</span></div>
+      <div class="r"><span class="grow">One email on the air</span><span class="val">60 s</span></div>
+      <div class="r"><span class="grow">One check-in, each way</span><span class="val">2 min 30 s</span></div>
+      <div class="r"><span class="grow">A file other than a photo</span><span class="val">5 KB, packed</span></div>
+    </div>
   </div>
 </section>
 
@@ -1780,8 +1850,436 @@ function drawMore(j) {
   txt($("mo-snd"), j.settings.level + " %");
   txt($("mo-pi"), j.pi.cpu_c ? j.pi.cpu_c.toFixed(0) + " °C" : "");
   const m = j.mail; hid($("mo-mailrow"), !m); hid($("m-mailbtn"), !m);
-  if (m) txt($("mo-mail"), m.role === "home" ? "Home station" : m.home_call || "not set up");
+  if (m) txt($("mo-mail"), m.role === "home" ? "Home station" : m.role === "field" ? (m.home_call ? "In the field" : "Not set up") : "Off");
 }
+
+// --- Mail: email by radio. In the field: the inbox, what waits at home, the outbox, writing, the check-in. At home:
+// the mailbox, what waits for the field, what's held, what the field sent. Settings in More > Mail
+const ML = { j: null, revs: {}, pane: "list", open: null, d: null, saveT: 0, saving: 0, busy: false };
+const ML_LIVE = ["asked", "starting", "calling", "exchanging", "hello"];
+const kb = n => n >= 10240 ? Math.round(n / 1024) + " KB" : (n / 1024).toFixed(1) + " KB";
+const mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const BPS = 112;            // an email's bytes on the air a second, in full pieces at 1200 baud
+function attsText(atts) {
+  const p = atts.filter(a => a.kind === "photo").length, f = atts.filter(a => a.kind !== "photo");
+  const out = [];
+  if (p) out.push(p === 1 ? "1 photo" : p + " photos");
+  if (f.length === 1) out.push(f[0].name); else if (f.length) out.push(f.length + " files");
+  return out;
+}
+function mailLast(m) {
+  const c = m.checkin, l = m.last;
+  if (c && ML_LIVE.includes(c.state)) return "Checking in: " + (c.step || "");
+  if (!l) return m.outbox ? m.outbox + " to send at your first check-in" : "Not checked in yet";
+  if (l.state === "failed") return "The last check-in didn't work (" + when(l.t) + "): " + (l.error || "");
+  return "Last check-in " + when(l.t) + " with " + (l.peer || m.home_call) +
+    (l.state === "stopped" ? ", stopped" : "") + (m.outbox ? " · " + m.outbox + " to send" : "");
+}
+function mailStatus(m) {
+  if (!m) return;
+  const b = $("m-b-mail"); hid(b, !m.unread); txt(b, m.unread || "");
+  const r = m.revs || {}, live = !!(m.checkin && ML_LIVE.includes(m.checkin.state));
+  hid($("u-checkin"), live);
+  if (!mailOn()) return;
+  if (["msgs", "waiting", "settings", "mailbox", "approved"].some(k => r[k] !== ML.revs[k])) mailLoad().catch(() => {});
+  else if (ML.j && r.checkin !== ML.revs.checkin) {
+    // Only the check-in moved: its card, not the lists
+    ML.revs.checkin = r.checkin; ML.j.checkin = m.checkin; ML.j.last = m.last;
+    if (ML.j.settings.role === "home") drawHomeMail(ML.j);
+    else { drawProgress(m.checkin); txt($("ml-last"), mailLast(m)); $("ml-checkin").disabled = live; }
+  }
+}
+async function mailLoad(force) {
+  if (ML.busy && !force) return;
+  ML.busy = true;
+  try { ML.j = await api("/api/mail"); ML.revs = ML.j.revs || {}; drawMail(); } finally { ML.busy = false; }
+}
+function mlRow(box, o) {
+  const a = document.createElement("a"); a.href = "#";
+  a.innerHTML = '<span class="dot"><i></i></span><span class="grow"><span class="hd"><b></b><span class="note t" style="margin:0;flex:none"></span></span>' +
+    '<span class="s1" style="display:block"></span><small class="sub2"></small></span>';
+  a.querySelector("i").style.visibility = o.unread ? "visible" : "hidden";
+  a.querySelector("b").textContent = o.who || "";
+  a.querySelector(".t").textContent = o.t ? when(o.t) : "";
+  a.querySelector(".s1").textContent = o.subject || "(no subject)";
+  a.querySelector("small").textContent = o.sub || "";
+  if (o.sel) a.classList.add("sel");
+  if (o.bad) a.querySelector("small").classList.add("warn");
+  a.onclick = e => { e.preventDefault(); o.click(); };
+  box.appendChild(a);
+}
+const SENT_STATE = { "at home": "At home, going out", mailed: "Mailed ✓", failed: "Didn't go" };
+function drawMail() {
+  const j = ML.j, st = j.settings, role = st.role, home = role === "home";
+  const ready = role === "field" ? !!st.home_call : home;
+  hid($("ml-off"), ready); hid($("ml-on"), !ready);
+  hid($("ml-field"), home); hid($("ml-home"), !home);
+  if (!ready) return;
+  if (home) return drawHomeMail(j);
+  const last = { checkin: j.checkin, last: j.last, home_call: st.home_call, outbox: j.outbox.length };
+  txt($("ml-last"), mailLast(last));
+  drawProgress(j.checkin);
+  const live = j.checkin && ML_LIVE.includes(j.checkin.state);
+  $("ml-checkin").disabled = live;
+  // Inbox: what came, and what waits at home (as the last check-in heard it: tap one to have it come first)
+  const ib = $("ml-inbox"); ib.textContent = "";
+  for (const m of j.inbox) {
+    const bits = ["Fetched", ...attsText(m.atts), kb(m.bytes), Math.round(m.air_s) + " s"];
+    if (m.more) bits.push((j.rest.includes(m.num) ? "the rest comes next time" : "more at home"));
+    mlRow(ib, { who: m.name || m.frm, t: m.t, subject: m.subject, sub: bits.join(" · "), unread: !m.read,
+      sel: ML.open && ML.open.id === m.id && ML.pane === "read", click: () => mailOpen(m.id) });
+  }
+  const w = j.waiting || { list: [], held: 0 };
+  for (const x of w.list) {
+    const first = j.want.includes(x.num);
+    const bits = [first ? "Comes first next time ✓" : "Waits in Gmail", ...(x.photo ? ["photo"] : []), ...(x.file ? ["file"] : []),
+      kb(x.bytes), x.air_s + " s"];
+    mlRow(ib, { who: x.from, subject: x.subject, sub: bits.join(" · "), click: () => wantFirst(x.num, !first) });
+  }
+  hid($("ml-innone"), j.inbox.length || w.list.length);
+  txt($("ml-next"), w.held ? "Next time: " + w.held + (w.held === 1 ? " more waits" : " more wait") +
+    " at home, held: not on your approved list, or not for the radio (newsletters, sign-in codes)." : "");
+  hid($("ml-next"), !w.held);
+  // Outbox: the draft, what goes next time, what went
+  const ob = $("ml-outbox"); ob.textContent = "";
+  if (j.draft) mlRow(ob, { who: "Draft", subject: "The email you're writing", sub: "Not sent yet", click: () => mailWrite() });
+  for (const m of j.outbox)
+    mlRow(ob, { who: "To " + (m.rcpt[0] || "") + (m.rcpt.length > 1 ? " +" + (m.rcpt.length - 1) : ""), t: m.t, subject: m.subject,
+      sub: ["Goes at the next check-in", ...attsText(m.atts), Math.round(m.air_s) + " s"].join(" · "),
+      sel: ML.open && ML.open.id === m.id && ML.pane === "read", click: () => mailOpen(m.id) });
+  for (const m of j.sent.slice(0, 8))
+    mlRow(ob, { who: "To " + (m.rcpt[0] || "") + (m.rcpt.length > 1 ? " +" + (m.rcpt.length - 1) : ""), t: m.t, subject: m.subject,
+      sub: (SENT_STATE[m.state] || m.state) + (m.error ? ": " + m.error : ""), bad: m.state === "failed",
+      sel: ML.open && ML.open.id === m.id && ML.pane === "read", click: () => mailOpen(m.id) });
+  hid($("ml-outcard"), !ob.children.length);
+  const bk = $("ml-book"); bk.textContent = "";
+  for (const a of j.book || []) { const o = document.createElement("option"); o.value = a; bk.appendChild(o); }
+}
+function drawProgress(c) {
+  const live = c && ML_LIVE.includes(c.state);
+  hid($("ml-progress"), !live);
+  if (!live) return;
+  txt($("ml-pclock"), mmss((c.tx_s || 0) + (c.rx_s || 0)));
+  txt($("ml-pstep"), c.step || "");
+  const pair = $("ml-pair"), key = JSON.stringify([c.tx_s, c.rx_s, c.peer, c.items]);
+  if (pair.dataset.k === key) return; pair.dataset.k = key;
+  const max = c.budget || 150;
+  pair.innerHTML = "";
+  for (const [who, s] of [["You", c.tx_s || 0], [c.peer || "Home", c.rx_s || 0]]) {
+    const d = document.createElement("div"); d.style.margin = "6px 0";
+    d.innerHTML = '<div class="hd" style="font-size:14px"><span></span><span class="note" style="margin:0"></span></div><div class="meter" style="margin-top:4px"><i></i></div>';
+    d.querySelector("span").textContent = who; d.querySelector(".note").textContent = mmss(s) + " of " + mmss(max);
+    d.querySelector("i").style.width = Math.min(100, 100 * s / max) + "%";
+    pair.appendChild(d);
+  }
+  const box = $("ml-pitems"); box.textContent = "";
+  for (const x of c.items || []) {
+    const d = document.createElement("div");
+    d.innerHTML = '<span class="grow"><b style="font-weight:500"></b><small class="sub2"></small></span>';
+    d.querySelector("b").textContent = (x.dir === "in" ? (x.who || "From home") : "Yours to " + (x.who || "")) + ": " + (x.subject || "(no subject)");
+    d.querySelector("small").textContent = x.done ? (x.dir === "in" ? "Here ✓" : "At home ✓") :
+      x.pieces ? "Piece " + x.pieces + " of " + x.of : "Waiting its turn · about " + Math.round(x.of * 2.1) + " s";
+    box.appendChild(d);
+  }
+}
+async function wantFirst(num, on) {
+  try { await api("/api/mail/want", { body: { num, on } }); toast(on ? "It comes first at the next check-in (tap again: in its turn)" : "It comes in its turn"); mailLoad(true); }
+  catch (e) { toast(e.message); }
+}
+function drawHomeMail(j) {
+  const st = j.settings, h = j.home, mb = h.mailbox;
+  txt($("mh-addr"), st.address || "No Gmail address yet");
+  txt($("mh-state"), !st.address || !st.has_password ? "Put in the mailbox's address and app password: Settings." :
+    !mb ? "Not read yet: it's read every " + st.every_min + " minutes" :
+    mb.ok ? "Signed in · read " + ago(Date.now() / 1000 - mb.t) + (mb.sent ? " · sent " + mb.sent : "") : "Didn't work " + ago(Date.now() / 1000 - mb.t) + ": " + mb.error);
+  cls($("mh-state"), "note" + (mb && !mb.ok ? " warn" : ""));
+  txt($("mh-call"), st.mycall ? st.mycall + "-" + st.home_ssid : "SSID " + st.home_ssid);
+  txt($("mh-mhz"), (+st.mhz).toFixed(3) + " MHz");
+  const lc = j.checkin;
+  txt($("mh-heard"), lc && lc.t ? when(lc.t) + " · " + (lc.peer || "") : lc && ML_LIVE.includes(lc.state) ? "Now" : "None yet");
+  if (document.activeElement !== $("mh-answer")) $("mh-answer").checked = !!st.answer;
+  const field = st.field_call || (st.mycall ? st.mycall + "-7" : "your field station");
+  txt($("mh-anote"), st.answer ? "On: answers " + field + " only, on the mail channel" : "Off: check-ins get no answer");
+  const wb = $("mh-wait"); wb.textContent = "";
+  for (const m of h.wait)
+    mlRow(wb, { who: m.name || m.frm, t: m.t, subject: m.subject, sub: [...attsText(m.atts), kb(m.bytes), Math.round(m.air_s) + " s on the air"].join(" · "),
+      click: () => mailOpen(m.id) });
+  hid($("mh-waitnone"), h.wait.length);
+  const hb = $("mh-held"); hb.textContent = "";
+  for (const m of h.held)
+    mlRow(hb, { who: m.name || m.frm || "?", t: m.t, subject: m.subject, sub: "Held: " + (m.why || ""), click: () => mailOpen(m.id) });
+  hid($("mh-heldcard"), !h.held.length);
+  const sb = $("mh-sent"); sb.textContent = "";
+  for (const m of h.sent)
+    mlRow(sb, { who: "To " + (m.rcpt[0] || "") + (m.rcpt.length > 1 ? " +" + (m.rcpt.length - 1) : ""), t: m.t, subject: m.subject,
+      sub: (m.box === "send" ? "Going out" : m.box === "mailed" ? "Mailed ✓" : "Didn't go") + (m.error ? ": " + m.error : ""),
+      bad: m.box === "failed", click: () => mailOpen(m.id) });
+  hid($("mh-sentcard"), !h.sent.length);
+}
+$("mh-now").onclick = async () => { try { await api("/api/mail/home/now", { body: {} }); toast("Reading the mailbox now"); } catch (e) { toast(e.message); } };
+$("mh-answer").onchange = async () => {
+  try { await api("/api/mail/settings", { body: { answer: $("mh-answer").checked } }); mailLoad(true); }
+  catch (e) { toast(e.message); $("mh-answer").checked = !$("mh-answer").checked; } };
+
+// The panes: the lists, an email, writing. On a phone one at a time; on an iPad the lists stay at the side
+function mlPane(p) {
+  ML.pane = p;
+  hid($("ml-list"), p !== "list"); hid($("ml-read"), p !== "read"); hid($("ml-compose"), p !== "write");
+  hid($("ml-pick"), p !== "list");
+  if (p !== "list") window.scrollTo(0, 0);
+  if (ML.j) drawMail();
+}
+async function mailOpen(id) {
+  let m;
+  try { m = (await api("/api/mail/" + id)).msg; } catch (e) { toast("It's gone"); return; }
+  ML.open = m; mlPane("read");
+  const field = m.box === "in" || m.box === "out" || m.box === "sent", to = m.rcpt.join(", ");
+  txt($("ml-rsubj"), m.subject || "(no subject)");
+  txt($("ml-rfrom"), m.box === "in" || m.box === "wait" || m.box === "held" ? (m.name || m.frm) : "To " + to);
+  txt($("ml-raddr"), m.box === "in" || m.box === "wait" || m.box === "held" ? (m.name && m.name !== m.frm ? m.frm : "") : "");
+  txt($("ml-rcame"), m.box === "in" ? "Came " + when(m.t_box) + " in " + Math.round(m.air_s) + " s" :
+    m.box === "out" ? "Goes at the next check-in" : m.box === "sent" ? (SENT_STATE[m.state] || m.state) :
+    m.box === "wait" ? "Waits for the field" : m.box === "held" ? "Held at home" : m.box === "send" ? "Going out" :
+    m.box === "mailed" ? "Mailed ✓" : m.box === "failed" ? "Didn't go" : m.box === "gone" ? "Went to the field" : "");
+  txt($("ml-rwhen"), (m.box === "in" ? "To you · sent " : m.box === "send" || m.box === "mailed" || m.box === "failed" ? "From " + m.frm + " to " + to + " · written " : "") +
+    when(m.t) + (m.error ? " · " + m.error : "") + (m.why && m.box === "held" ? " · " + m.why : ""));
+  $("ml-rbody").textContent = m.body || "";
+  const box = $("ml-ratts"); box.textContent = "";
+  for (const a of m.atts) {
+    const d = document.createElement("div"); d.className = "att";
+    const url = a.file ? "/mail/files/" + m.id + "/" + encodeURIComponent(a.file) : null;
+    if (a.kind === "photo" && url) {
+      d.style.display = "block";
+      d.innerHTML = '<img alt="" style="width:100%;height:auto;max-width:480px;border-radius:8px;display:block"><p class="note"></p>';
+      d.querySelector("img").src = url;
+      d.querySelector("p").textContent = a.name + (a.w ? " · " + a.w + " × " + a.h : "") + " · " + kb(a.bytes) + (a.orig ? ", from " + kb(a.orig) : "");
+    } else {
+      d.innerHTML = '<span class="fi">📄</span><span class="grow"><b></b><small class="sub2"></small></span>';
+      d.querySelector("b").textContent = a.name; d.querySelector("small").textContent = kb(a.bytes) + (url ? " · tap to save" : "");
+      if (url) d.onclick = () => { location.href = url; };
+    }
+    box.appendChild(d);
+  }
+  for (const n of m.notes || []) { const p = document.createElement("p"); p.className = "note"; p.textContent = n; box.appendChild(p); }
+  hid($("ml-rmore"), !(m.box === "in" && m.more));
+  if (m.box === "in" && m.more) {
+    const asked = ML.j && ML.j.rest.includes(m.num);
+    txt($("ml-rmoret"), "The rest of this email, " + m.more.toLocaleString() + " more characters, is still at home.");
+    txt($("ml-rrest"), asked ? "It comes at the next check-in" : "Get the rest next check-in · about " + Math.max(3, Math.round(Math.min(m.more, 1500) * 0.6 / BPS + 1)) + " s");
+    $("ml-rrest").disabled = asked;
+  }
+  hid($("ml-reply"), !(m.box === "in" && (m.frm || "").includes("@")));
+  hid($("ml-rapprove"), !(m.box === "held" && /approved list/.test(m.why || "")));
+  txt($("ml-rdel"), m.box === "out" ? "Don't send" : m.box === "wait" || m.box === "held" ? "Delete here" : "Delete");
+  hid($("ml-rdel"), m.box === "send");
+}
+$("ml-rback").onclick = () => { ML.open = null; mlPane("list"); };
+$("ml-rdel").onclick = async () => {
+  const m = ML.open; if (!m) return;
+  const ask = m.box === "out" ? "Don't send this email?" : m.box === "wait" || m.box === "held" ? "Delete it from this Pi? It stays in Gmail." : "Delete this email?";
+  if (!confirm(ask)) return;
+  try { await api("/api/mail/" + m.id, { method: "DELETE" }); ML.open = null; mlPane("list"); mailLoad(true); } catch (e) { toast(e.message); }
+};
+$("ml-rrest").onclick = async () => {
+  try { await api("/api/mail/" + ML.open.id + "/rest", { body: {} }); toast("The rest comes at the next check-in"); await mailLoad(true); mailOpen(ML.open.id); }
+  catch (e) { toast(e.message); } };
+$("ml-rapprove").onclick = async () => {
+  try { const r = await api("/api/mail/approved", { body: { id: ML.open.id } });
+    toast(r.addr + " approved" + (r.let ? ": " + r.let + (r.let === 1 ? " email goes" : " emails go") + " to the field" : ""));
+    ML.open = null; mlPane("list"); mailLoad(true); } catch (e) { toast(e.message); } };
+$("ml-reply").onclick = async () => {
+  if (ML.j && ML.j.draft && !confirm("Replace the email you were writing?")) return;
+  try { ML.d = await api("/api/mail/" + ML.open.id + "/reply", { body: {} }); mlPane("write"); fillCompose(); $("ml-text").focus(); }
+  catch (e) { toast(e.message); } };
+
+// Writing: the draft is kept on the Pi as it's typed; photos and files go to the Pi as they're added, shrunk and
+// packed there, and the meter says how much of the email's minute on the air they take
+async function mailWrite() {
+  try { ML.d = await api("/api/mail/draft"); } catch (e) { toast(e.message); return; }
+  mlPane("write"); fillCompose();
+}
+function fillCompose() {
+  const d = ML.d.draft;
+  if (document.activeElement !== $("ml-to")) $("ml-to").value = d.rcpt.join(", ");
+  if (document.activeElement !== $("ml-subj")) $("ml-subj").value = d.subject || "";
+  if (document.activeElement !== $("ml-text")) $("ml-text").value = d.body || "";
+  $("ml-approve").checked = !!d.approve;
+  drawCompose();
+}
+function drawCompose() {
+  const v = ML.d, d = v.draft;
+  const n = $("ml-text").value.length;
+  txt($("ml-count"), n.toLocaleString() + " of 1,500 characters");
+  const box = $("ml-atts"); box.textContent = "";
+  let attS = 0;
+  d.atts.forEach((a, k) => {
+    const s = (a.bytes + a.name.length + 4) / BPS; attS += s;
+    const row = document.createElement("div"); row.className = "att"; row.style.flexWrap = "wrap";
+    row.innerHTML = (a.kind === "photo" ? '<img alt="">' : '<span class="fi">📄</span>') +
+      '<span class="grow"><b style="display:block;overflow-wrap:anywhere"></b><small class="note" style="display:block;margin:0"></small></span><button class="x" aria-label="Take it out">×</button>';
+    if (a.kind === "photo") row.querySelector("img").src = "/mail/files/" + d.id + "/" + encodeURIComponent(a.file) + "?v=" + a.bytes;
+    row.querySelector("b").textContent = a.orig_name || a.name;
+    row.querySelector("small").textContent = a.kind === "photo" ?
+      "Shrunk to " + a.w + " px · " + kb(a.bytes) + " · " + Math.round(s) + " s" :
+      kb(a.orig) + ", packed to " + kb(a.bytes) + " · " + Math.round(s) + " s";
+    row.querySelector(".x").onclick = async () => {
+      try { ML.d = await api("/api/mail/draft/att/" + k, { method: "DELETE" }); drawCompose(); } catch (e) { toast(e.message); } };
+    const sizes = [["small", "Smaller"], ["medium", "Medium"], ["large", "Larger"]].filter(([n]) => a.sizes && a.sizes[n]);
+    if (a.kind === "photo" && sizes.length > 1) {
+      const seg = document.createElement("div"); seg.className = "seg" + (sizes.length === 3 ? " three" : ""); seg.style.cssText = "width:100%;margin:8px 0 4px";
+      for (const [name, label] of sizes) {
+        const b = document.createElement("button"); b.innerHTML = label + "<small></small>";
+        b.querySelector("small").textContent = Math.round((a.sizes[name] + a.name.length + 4) / BPS) + " s";
+        if (a.size === name) b.classList.add("on");
+        b.onclick = async () => {
+          if (a.size === name) return;
+          try { ML.d = await api("/api/mail/draft/att/" + k + "/size", { body: { size: name } }); drawCompose(); } catch (e) { toast(e.message); } };
+        seg.appendChild(b);
+      }
+      row.appendChild(seg);
+    }
+    box.appendChild(row);
+  });
+  const max = v.max_s, air = v.air_s, over = air > max;
+  txt($("ml-air"), Math.round(air) + " s of " + Math.round(max) + " s");
+  $("ml-airbar").style.width = Math.min(100, 100 * air / max) + "%";
+  $("ml-meter").classList.toggle("over", over);
+  const parts = ["Text " + Math.max(1, Math.round(air - attS)) + " s"];
+  for (const a of d.atts) parts.push((a.kind === "photo" ? "photo " : "file ") + Math.round((a.bytes + a.name.length + 4) / BPS) + " s");
+  txt($("ml-airnote"), parts.join(", ") + ". " + (over ? "Too much for one email: take something out." : "Fits your next check-in."));
+  $("ml-queue").disabled = over;
+}
+function draftSave() {
+  clearTimeout(ML.saveT);
+  txt($("ml-count"), $("ml-text").value.length.toLocaleString() + " of 1,500 characters");
+  ML.saveT = setTimeout(async () => {
+    const n = ++ML.saving;
+    try { const v = await api("/api/mail/draft", { body: { to: $("ml-to").value, subject: $("ml-subj").value,
+        text: $("ml-text").value, approve: $("ml-approve").checked } });
+      if (n === ML.saving) { ML.d = v; drawCompose(); } } catch (e) { toast(e.message); }
+  }, 600);
+}
+for (const id of ["ml-to", "ml-subj", "ml-text"]) $(id).oninput = draftSave;
+$("ml-approve").onchange = draftSave;
+$("ml-write").onclick = mailWrite;
+$("ml-cback").onclick = async () => { clearTimeout(ML.saveT); await flushDraft(); mlPane("list"); mailLoad(true); };
+async function flushDraft() {
+  try { ML.d = await api("/api/mail/draft", { body: { to: $("ml-to").value, subject: $("ml-subj").value,
+    text: $("ml-text").value, approve: $("ml-approve").checked } }); } catch (e) {}
+}
+$("ml-discard").onclick = async () => {
+  if (!confirm("Throw this email away?")) return;
+  clearTimeout(ML.saveT);
+  try { await api("/api/mail/draft", { method: "DELETE" }); mlPane("list"); mailLoad(true); } catch (e) { toast(e.message); } };
+$("ml-queue").onclick = async () => {
+  clearTimeout(ML.saveT); await flushDraft();
+  try { await api("/api/mail/draft/send", { body: {} }); toast("It goes at the next check-in"); mlPane("list"); mailLoad(true); }
+  catch (e) { toast(e.message); } };
+// A camera's photo made smaller on the phone first (to 1280 px): quicker over the Pi's Wi-Fi, and lighter on the Pi
+async function smaller(f) {
+  try {
+    const url = URL.createObjectURL(f), img = new Image();
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; });
+    const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    return await new Promise(ok => c.toBlob(b => ok(b || f), "image/jpeg", 0.88));
+  } catch (e) { return f; }
+}
+function upload(path, field, blob, name, extra) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData(); fd.append(field, blob, name);
+    for (const k in extra || {}) fd.append(k, extra[k]);
+    const x = new XMLHttpRequest(); x.open("POST", path); x.setRequestHeader("X-Tramper", "1");
+    hid($("ml-up"), false); $("ml-up").firstChild.style.width = "0";
+    x.upload.onprogress = e => { if (e.lengthComputable) $("ml-up").firstChild.style.width = (90 * e.loaded / e.total) + "%"; };
+    x.onload = () => { hid($("ml-up"), true); let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 200 && j.ok) resolve(j); else reject(new Error(j.error || "It didn't go to the Pi")); };
+    x.onerror = () => { hid($("ml-up"), true); reject(new Error("It didn't go to the Pi: is the phone still on its Wi-Fi?")); };
+    x.send(fd);
+  });
+}
+$("ml-addphoto").onchange = async () => {
+  const f = $("ml-addphoto").files[0]; $("ml-addphoto").value = ""; if (!f) return;
+  hid($("ml-atterr"), true); await flushDraft();
+  try { ML.d = await upload("/api/mail/draft/photo", "photo", await smaller(f), "photo.jpg", { name: f.name, orig_bytes: f.size }); drawCompose(); }
+  catch (e) { txt($("ml-atterr"), e.message); hid($("ml-atterr"), false); }
+};
+$("ml-addfile").onchange = async () => {
+  const f = $("ml-addfile").files[0]; $("ml-addfile").value = ""; if (!f) return;
+  hid($("ml-atterr"), true); await flushDraft();
+  if (f.size > 2 << 20) { txt($("ml-atterr"), f.name + " is " + kb(f.size) + ": files by radio are 5 KB packed at most."); hid($("ml-atterr"), false); return; }
+  try { ML.d = await upload("/api/mail/draft/file", "file", f, f.name); drawCompose(); }
+  catch (e) { txt($("ml-atterr"), e.message); hid($("ml-atterr"), false); }
+};
+
+// The check-in: the field station calls home on the mail channel (the radio has to be on it)
+async function checkIn() {
+  try { await api("/api/mail/checkin", { body: {} }); toast("Checking in: the radio calls home"); poll(); if (mailOn()) mailLoad(true); }
+  catch (e) { toast(e.message); } }
+$("ml-checkin").onclick = checkIn;
+$("u-checkin").onclick = checkIn;
+$("ml-cancel").onclick = async () => { try { await api("/api/mail/cancel", { body: {} }); toast("Stopping"); } catch (e) { toast(e.message); } };
+
+// More > Mail: this Pi in the field, at home, or neither; and each one's settings
+const MS = { st: null, approved: [] };
+function ssidOptions(sel) { if (sel.options.length) return; for (let k = 0; k <= 15; k++) { const o = document.createElement("option"); o.value = k; o.textContent = k; sel.appendChild(o); } }
+async function mailSetLoad() {
+  ssidOptions($("ms-fssid")); ssidOptions($("ms-hssid"));
+  try { const j = await api("/api/mail/settings"); MS.st = j.settings; MS.approved = j.approved; drawMailSet(); } catch (e) { toast(e.message); }
+}
+function drawMailSet() {
+  const st = MS.st, role = st.role;
+  for (const b of $("ms-role").children) b.classList.toggle("on", b.dataset.r === role);
+  hid($("ms-field"), role !== "field"); hid($("ms-home"), role !== "home"); hid($("ms-limits"), role === "off");
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  set("ms-homecall", st.home_call); set("ms-fssid", st.field_ssid); set("ms-fmhz", (+st.mhz).toFixed(3));
+  set("ms-addr", st.address); set("ms-name", st.name); set("ms-every", st.every_min);
+  set("ms-fieldcall", st.field_call); set("ms-hssid", st.home_ssid); set("ms-hmhz", (+st.mhz).toFixed(3));
+  $("ms-pw").placeholder = st.has_password ? "Set: type a new one to change it" : "16 letters from Google";
+  $("ms-answer").checked = !!st.answer;
+  $("ms-fieldcall").placeholder = st.mycall ? st.mycall + "-7" : "ZL1ABC-7";
+  txt($("ms-fnote"), st.mycall ? "This station is " + st.mycall + "-" + st.field_ssid + " when it checks in." :
+    "The radio's callsign (Tools > APRS) goes with the SSID: the radio's on the cable when you check in.");
+  txt($("ms-hnote"), st.answer ? "This station answers your field station's check-ins on the mail channel, and only then: it never transmits on its own." :
+    "Off: this station stays quiet, and check-ins get no answer.");
+  const box = $("ms-approved"); box.textContent = "";
+  for (const a of MS.approved) {
+    const d = document.createElement("div"); d.style.alignItems = "center";
+    d.innerHTML = '<span class="grow"><b></b><small class="sub2"></small></span><button class="x" style="flex:none;width:44px;min-height:40px;padding:0;background:none;color:var(--dim);font-size:22px">×</button>';
+    d.querySelector("b").textContent = a.name || a.addr; d.querySelector("small").textContent = a.name ? a.addr : a.how === "you wrote to them" ? "you wrote to them" : "";
+    d.querySelector("button").onclick = async () => {
+      if (!confirm("Take " + a.addr + " off the approved list? Their mail then stays in Gmail.")) return;
+      try { MS.approved = (await api("/api/mail/approved?addr=" + encodeURIComponent(a.addr), { method: "DELETE" })).approved; drawMailSet(); } catch (e) { toast(e.message); } };
+    box.appendChild(d);
+  }
+}
+async function mailSave(body) {
+  try { const j = await api("/api/mail/settings", { body }); MS.st = j.settings; drawMailSet(); poll(); return true; }
+  catch (e) { toast(e.message); mailSetLoad(); return false; }
+}
+for (const b of $("ms-role").children) b.onclick = () => {
+  if (b.dataset.r === MS.st.role) return;
+  if (b.dataset.r === "home" && !confirm("Make this Pi the home station? Its radio then stays on the mail channel, listening, and answers your field station's check-ins.")) return;
+  mailSave({ role: b.dataset.r });
+};
+const MS_FIELDS = { "ms-homecall": "home_call", "ms-fssid": "field_ssid", "ms-fmhz": "mhz", "ms-addr": "address", "ms-name": "name",
+  "ms-every": "every_min", "ms-fieldcall": "field_call", "ms-hssid": "home_ssid", "ms-hmhz": "mhz" };
+for (const id in MS_FIELDS) $(id).onchange = () => mailSave({ [MS_FIELDS[id]]: $(id).value.trim() });
+$("ms-answer").onchange = () => mailSave({ answer: $("ms-answer").checked });
+$("ms-pw").onchange = async () => {
+  const pw = $("ms-pw").value; if (!pw.trim()) return;
+  if (await mailSave({ password: pw })) { $("ms-pw").value = ""; toast("App password kept on this Pi"); } };
+$("ms-check").onclick = async () => {
+  $("ms-check").disabled = true; txt($("ms-checknote"), "Signing in…"); hid($("ms-checknote"), false); cls($("ms-checknote"), "note");
+  try { const r = await api("/api/mail/home/check", { body: {} }); txt($("ms-checknote"), r.text); cls($("ms-checknote"), "note " + (r.good ? "good" : "warn")); }
+  catch (e) { txt($("ms-checknote"), e.message); cls($("ms-checknote"), "note warn"); }
+  $("ms-check").disabled = false;
+};
+$("ms-addappb").onclick = async () => {
+  try { const r = await api("/api/mail/approved", { body: { addr: $("ms-addapp").value } }); MS.approved = r.approved; $("ms-addapp").value = "";
+    drawMailSet(); toast(r.addr + " approved" + (r.let ? ": " + r.let + " held " + (r.let === 1 ? "email goes" : "emails go") + " to the field" : "")); }
+  catch (e) { toast(e.message); } };
 
 // --- Status ---
 let pollT = null;

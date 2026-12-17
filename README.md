@@ -18,6 +18,10 @@ Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
   data for another Tramper Pi or on FM for anyone, with your callsign in
   Morse after it. The data format is published in
   [pi/README.md](pi/README.md#voice-memos).
+- **Email by radio**: write and read email in the field, photos and small
+  files included, through a second Tramper Pi at home that fetches and sends it
+  with Gmail. Each check-in stays under 2.5 minutes on the air each way; the
+  format is published in [pi/README.md](pi/README.md#mail).
 - **The radio itself**: NZART's repeater maps and 2 m / 70 cm band plan kept
   for the field; each new firmware build fetched from GitHub and installed
   from your phone; the codeplug backed up by itself and edited on the phone.

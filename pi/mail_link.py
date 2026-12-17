@@ -17,7 +17,8 @@
 #      {"out": [[number, bytes, crc32], ...] the emails it sends, "want": [numbers] emails waiting at home it wants
 #      first, "rest": [numbers] emails whose rest it wants, "got": [[number, crc32], ...] the home's emails it got last
 #      time, "budget": seconds}
-#   L  home: the list, in parts as the hello, of JSON {"send": [[number, bytes, crc32], ...] the emails it sends now,
+#   L  home: the list, in parts as the hello, of JSON {"send": [[number, bytes, crc32, from, subject], ...] the emails
+#      it sends now,
 #      "have": [numbers] of the field's it already has, "wait": [[number, from, subject, bytes, seconds, flags (1 a
 #      photo, 2 a file)], ...] others still at home, "held": how many stay at home (not approved and the like),
 #      "results": [[number, "mailed" or "failed", why], ...] the field's earlier emails, "budget": seconds}
@@ -197,8 +198,8 @@ def parse_report(body):
 class Outbound:
     """One of our emails in this check-in"""
 
-    def __init__(self, row, blob):
-        self.row, self.num, self.blob = row, row & 0xFFFF, bytes(blob)
+    def __init__(self, row, blob, who="", subject=""):
+        self.row, self.num, self.blob, self.who, self.subject = row, row & 0xFFFF, bytes(blob), who, subject
         self.crc = crc(self.blob)
         self.n = mf.pieces(len(self.blob))
         self.next = 0               # the next piece not sent yet
@@ -215,8 +216,8 @@ class Outbound:
 class Inbound:
     """One of the other side's emails in this check-in"""
 
-    def __init__(self, num, nbytes, crc32):
-        self.num, self.bytes, self.crc = num, nbytes, crc32
+    def __init__(self, num, nbytes, crc32, who="", subject=""):
+        self.num, self.bytes, self.crc, self.who, self.subject = num, nbytes, crc32, who, subject
         self.n = mf.pieces(nbytes)
         self.got = {}
         self.done = False
@@ -246,6 +247,7 @@ class Session:
         self.out = {}               # number -> Outbound
         self.inn = {}               # number -> Inbound
         self.tx_s = self.turn_s = 0.0
+        self.rx_s = 0.0             # their frames' time on the air, as heard
         self.started = self.last_heard = now
         self.plan = []              # our turn's frames, (kind, body), until they go to the driver together
         self.mine = []              # our frames in the driver's queue, not yet handed to the radio
@@ -447,11 +449,14 @@ class Service:
     # --- progress, for the panel ---
     def _counts(self):
         s = self.s
+        items = [{"dir": "in", "who": i.who, "subject": i.subject, "done": i.done, "pieces": i.n if i.done else
+                  len(i.got), "of": i.n} for i in s.inn.values()]
+        items += [{"dir": "out", "who": o.who, "subject": o.subject, "done": o.acked, "pieces": o.n if o.acked else
+                   min(o.next, o.n), "of": o.n} for o in s.out.values()]
         return {"sent": sum(1 for o in s.out.values() if o.acked), "to_send": len(s.out),
                 "got": sum(1 for i in s.inn.values() if i.done), "to_get": len(s.inn),
-                "pieces": sum(i.n if i.done else len(i.got) for i in s.inn.values()) +
-                sum(o.n if o.acked else min(o.next, o.n) for o in s.out.values()),
-                "of_pieces": sum(i.n for i in s.inn.values()) + sum(o.n for o in s.out.values())}
+                "pieces": sum(x["pieces"] for x in items), "of_pieces": sum(x["of"] for x in items), "items": items,
+                "rx_s": round(s.rx_s, 1)}
 
     def _progress(self):
         s = self.s
@@ -517,7 +522,7 @@ class Service:
             if not blob or cost > room:
                 continue
             room -= cost
-            o = Outbound(m["id"], blob)
+            o = Outbound(m["id"], blob, ", ".join(m["rcpt"])[:60], (m["subject"] or "")[:60])
             s.out[o.num] = o
             man.append([o.num, len(blob), o.crc])
         hello = {"out": man, "want": _nums(self.store.get("want", []), 20), "rest": _nums(self.store.get("rest", []), 5),
@@ -588,8 +593,11 @@ class Service:
         s = self.s
         s.listed = j
         s.state = "exchanging"
+        extra = {v[0]: v for v in j.get("send") if isinstance(v, list) and len(v) >= 5 and _int(v[0])} \
+            if isinstance(j.get("send"), list) else {}
         for num, nbytes, c in _manifest(j.get("send")):
-            i = s.inn[num] = Inbound(num, nbytes, c)
+            e = extra.get(num, [0, 0, 0, "", ""])
+            i = s.inn[num] = Inbound(num, nbytes, c, _str(e[3], 40), _str(e[4], 60))
             if self.store.db.execute("SELECT 1 FROM msgs WHERE box = 'in' AND ref = ?",
                                      (_ref("home", "", num, c),)).fetchone():
                 i.done = True       # it came last time (our bye wasn't heard): not again
@@ -655,18 +663,19 @@ class Service:
             if (r["id"] & 0xFFFF, crc(r["blob"] or b"")) in got:
                 self.store.set(r["id"], box="gone", state="gone")
         for num, nbytes, c in _manifest(j.get("out")):
-            i = s.inn[num] = Inbound(num, nbytes, c)
+            i = s.inn[num] = Inbound(num, nbytes, c, call)
             if db.execute("SELECT 1 FROM msgs WHERE ref = ?", (_ref("field", call, num, c),)).fetchone():
                 i.done = True       # it came last time (our answer wasn't heard): not again
         self._home_rest(_nums(j.get("rest"), 5), int(st["text_max"]))
         want = _nums(j.get("want"), 20)
         room = s.budget - RESERVE_S - 12.0          # the list, the reports and the overs
-        rows = db.execute("SELECT id, blob, bytes FROM msgs WHERE box = 'wait' ORDER BY id").fetchall()
+        rows = db.execute("SELECT id, blob, bytes, name, frm, subject FROM msgs WHERE box = 'wait' ORDER BY id"
+                          ).fetchall()
         for r in sorted(rows, key=lambda r: (0 if (r["id"] & 0xFFFF) in want else 1, r["id"])):
             cost = mf.air_s(r["bytes"] or 0)
             if r["blob"] and cost <= room and len(s.out) < MAX_EMAILS:
                 room -= cost
-                o = Outbound(r["id"], r["blob"])
+                o = Outbound(r["id"], r["blob"], (r["name"] or r["frm"] or "")[:30], (r["subject"] or "")[:40])
                 s.out[o.num] = o
         waiting = []
         for r in db.execute("SELECT id, name, frm, subject, bytes, air_s, atts FROM msgs WHERE box = 'wait' "
@@ -685,7 +694,7 @@ class Service:
             "ORDER BY id LIMIT 20", ("field:%s:%%" % call,))]
         text = "Tramper Pi mail, the home station answering %s. Format: %s" % (call, FORMAT_AT)
         s.list_frames = _parts(LIST, text, {
-            "send": [[o.num, len(o.blob), o.crc] for o in s.out.values()],
+            "send": [[o.num, len(o.blob), o.crc, o.who, o.subject] for o in s.out.values()],
             "have": [i.num for i in s.inn.values() if i.done], "wait": waiting, "held": held,
             "results": s.results, "budget": s.budget})
 
@@ -797,7 +806,7 @@ class Service:
             if m["turn"] < s.turn:
                 return      # a frame of an earlier turn
             s.turn = m["turn"]
-            self._heard(m)
+            self._heard(m, f)
             if k == HELLO:
                 if s.listed is None:
                     j = s.parts.add(m["body"])
@@ -815,7 +824,7 @@ class Service:
             return
         if st["role"] != "field" or s is None or m["session"] != s.sid:
             return
-        self._heard(m)
+        self._heard(m, f)
         if k == LIST:
             if s.listed is None:
                 j = s.parts.add(m["body"])
@@ -827,8 +836,9 @@ class Service:
             self._report(m["body"])
             self._field_turn()
 
-    def _heard(self, m):
+    def _heard(self, m, f):
         s = self.s
+        s.rx_s += mf.frame_air_s(mf.AX25_HEAD + HEAD_LEN + len(m["body"]) + 14 * len(f.digis))
         s.last_heard, s.heard = self.now(), True
         s.expect = s.last_heard + m["left"] * FRAME_S + QUIET_S
 

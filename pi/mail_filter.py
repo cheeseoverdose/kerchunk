@@ -212,36 +212,55 @@ def attachments(msg):
     return out
 
 
-def _open_image(data):
+def open_image(data):
+    """A photo, the right way up, in RGB; ValueError if the Pi can't read it"""
     from PIL import Image, ImageOps
     try:
         import pillow_heif                  # iPhone photos, when the Pi has it
         pillow_heif.register_heif_opener()
     except ImportError:
         pass
-    im = Image.open(io.BytesIO(data))
-    im = ImageOps.exif_transpose(im)
-    return im.convert("RGB")
+    try:
+        im = Image.open(io.BytesIO(data))
+        if im.format == "JPEG":
+            im.draft("RGB", (1200, 1200))   # a camera's JPEG read at a fraction of its size: far quicker on a Pi
+        im = ImageOps.exif_transpose(im)
+        return im.convert("RGB")
+    except Exception as ex:
+        raise ValueError("the Pi can't read it (%s)" % type(ex).__name__)
+
+
+def webp(im, width, quality=40):
+    """The photo at most width wide (and twice that high) as WebP: (bytes, width, height)"""
+    scaled = im.copy()
+    scaled.thumbnail((width, width * 2))
+    buf = io.BytesIO()
+    scaled.save(buf, "WEBP", quality=quality, method=6)
+    return buf.getvalue(), scaled.width, scaled.height
+
+
+def fit_photo(im, budget):
+    """The photo as a WebP of at most budget bytes, as wide as that allows (at most 480 px), the best quality first:
+    (bytes, width, height), or None if even the smallest is too big"""
+    widths = [w for w in WIDTHS if w <= max(im.width, im.height // 2, WIDTHS[-1])]
+    probe = webp(im, widths[0], QUALITIES[0])
+    if len(probe[0]) <= budget:
+        return probe
+    # The bytes go about with the area: start near the width that should fit, not at the top
+    guess = probe[1] * (budget / len(probe[0])) ** 0.5
+    start = next((k for k, w in enumerate(widths) if w <= guess * 1.08), len(widths) - 1)
+    for q in QUALITIES:
+        for w in widths[start:]:
+            got = webp(im, w, q)
+            if len(got[0]) <= budget:
+                return got
+        start = max(0, start - 2)       # a lower quality: a little wider may fit
+    return None
 
 
 def shrink_photo(data, budget):
-    """The photo as a WebP of at most budget bytes, as wide as that allows (at most 480 px): (bytes, width, height),
-    or None if even the smallest is too big. ValueError if it can't be read"""
-    try:
-        im = _open_image(data)
-    except Exception as ex:
-        raise ValueError("the Pi can't read it (%s)" % type(ex).__name__)
-    for w in WIDTHS:
-        if w > im.width and w != WIDTHS[-1] and im.width >= WIDTHS[-1]:
-            continue
-        scaled = im.copy()
-        scaled.thumbnail((w, w * 2))
-        for q in QUALITIES:
-            buf = io.BytesIO()
-            scaled.save(buf, "WEBP", quality=q, method=6)
-            if buf.tell() <= budget:
-                return buf.getvalue(), scaled.width, scaled.height
-    return None
+    """A photo's bytes as a WebP of at most budget bytes (fit_photo). ValueError if it can't be read"""
+    return fit_photo(open_image(data), budget)
 
 
 def size_text(n):

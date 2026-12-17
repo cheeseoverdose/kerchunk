@@ -79,6 +79,8 @@ def _file(store, r, ref, rid=None):
                 bytes=r["bytes"], air_s=round(r["air_s"], 1), state=r["verdict"], why=r["why"] or None)
     if rid is None:
         return store.add(r["verdict"], ref=ref, **cols)
+    if cols["t"] is None:
+        del cols["t"]
     store.set(rid, box=r["verdict"], **cols)
     return rid
 
@@ -283,8 +285,10 @@ def one_round(store, imap=imap_connect, smtp=smtp_connect):
 
 def check(store):
     """Sign in to the mailbox, both ways: (ok, what happened)"""
-    st = store.settings()
-    pw = store.secret()
+    return check_login(store.settings(), store.secret())
+
+
+def check_login(st, pw):
     if not st["address"] or not pw:
         return False, "Put in the mailbox's address and app password first"
     try:
@@ -305,7 +309,7 @@ def check(store):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description="The home station's mailbox, for email by radio")
     ap.add_argument("--dir", default=mail_store.DEFAULT_DIR, help="the mail store's folder")
     ap.add_argument("--once", action="store_true", help="one round, then stop")
     ap.add_argument("--check", action="store_true", help="sign in to the mailbox and say how it went")
