@@ -32,6 +32,11 @@ it directly (no router) and runs everything from Safari:
 - **Mail:** email by radio from the field, photos and small files included,
   through a second Tramper Pi at home that fetches and sends it with Gmail,
   and if they can't hear each other, a third one between them as a relay.
+  By packet on FM, or over DMR data.
+- **DMR data:** messages, photos and small files between your two Tramper
+  Pis as DMR's own packet data. The other radio acknowledges every piece
+  (what it missed goes again), and its Pi answers once it has the whole
+  thing.
 - **Radio:** NZART's repeater maps and its 2 m / 70 cm band plan, kept on the
   Pi for the field. The radio's firmware: each new Tramper Nav Basic build
   fetched from GitHub by itself, installed from your phone over the
@@ -42,8 +47,8 @@ it directly (no router) and runs everything from Safari:
 The page has five tabs: **Summary** (the radio, the GPS, the weather and packet
 at a glance, what's new, and **Check in now** for mail), **Messages** (APRS,
 mail and voice memos), **Pictures** (sent and heard, and **Send a picture**), **GPS** and
-**More** (repeater maps, band plans, APRS, packet radio, the weather station,
-firmware, codeplug backups, your settings and the Pi). A page under More or
+**More** (repeater maps, band plans, APRS, packet radio, DMR data, the weather
+station, firmware, codeplug backups, your settings and the Pi). A page under More or
 Pictures has a back button at the top.
 
 On an iPad in landscape, the same page turns into a sidebar with the tabs, and
@@ -506,6 +511,31 @@ The field and home stations act only on the relay's copies, so being in range
 of each other as well does no harm: it just takes longer. The Mail page says
 which way each check-in went; the relay's Mail page shows what it passed on.
 
+### Over DMR data
+
+A check-in can go over DMR data instead of FM packet: More > Mail, **Check-ins
+go by**, **DMR data**, on the field station and on the home station both. The
+check-in is the same one, turn by turn, with the same 2.5 minutes each. Its
+frames travel as DMR datagrams to your other station's radio, so:
+
+- Both radios are on the same DMR simplex channel in an amateur band, with
+  privacy off, instead of on the FM mail channel. A radio listens on one
+  channel at a time: the two stations use the same way, FM or DMR.
+- Each Pi knows the other station's radio: its DMR ID, in the same card (it
+  is the DMR data page's **Its radio's DMR ID**). The home station answers
+  only that radio, under your callsign.
+- The home station keeps its radio in data mode to answer, whether DMR data
+  is on for you there or not (the DMR data page says **On for mail**). The
+  field station's radio is in data mode for the check-in alone.
+- Not through a relay: the relay passes packets on, on FM.
+- While a check-in runs, DMR data's own messages and files wait.
+
+A frame goes once, unacknowledged by the radios, as on FM: the check-in's own
+reports say what didn't come, and it goes again. A piece of an email is 1.7 s
+on the air this way against 2.1 s as a packet, so the same 2.5 minutes carry
+about a fifth more. It hasn't been on the air yet; FM packet is the proven
+way, and the one mail uses unless you change it.
+
 ### The law (New Zealand)
 
 The General User Radio Licence for Amateur Radio Operators (Notice 2025,
@@ -549,6 +579,118 @@ turn (8 bits) and how many more frames of this turn follow (8 bits). Then:
 | P | an email's number and the piece's (16 bits each), then up to 232 bytes of the email |
 | O | the end of a turn: flags (8 bits: 1 nothing more to send, 2 no time left for pieces, 4 the last frame), then a report on the other side's emails: a count (8 bits), and for each its number (16 bits), its state (8 bits: 0 all here and its CRC-32 good, 1 these pieces missing, 2 nothing yet) and the count and numbers (16 bits each) of the missing pieces |
 | B | field station, the end: raw DEFLATE of JSON `{"got": [numbers]}` |
+
+## DMR data
+
+Messages, photos and small files between your two Tramper Pis, each with its
+DM-32UV, as DMR's own packet data instead of 1200 baud packet on FM. The
+other radio acknowledges every piece (and what it missed goes again), then
+its Pi answers once it has the whole message or file. More > **DMR data**,
+with the programming cable in.
+
+It hasn't been on the air yet: it is tested against a stand-in for the radio,
+and its speeds are worked out from DMR's timings. **Speed test** measures what
+your two radios do. The DM-32UV sends this data at DMR's slower rate (rate
+1/2: its DMR chip can't send the faster rate 3/4 blocks so that a receiver
+decodes them), so a minute on the air carries about 8 KB, a quarter more than
+packet's 6.5 KB.
+
+### Setting it up
+
+1. Each radio needs your callsign (Tools > APRS on the radio) and its own DMR
+   ID. Put both on the same DMR channel: simplex (no repeater), in an amateur
+   band, one the radio may transmit on, with no privacy key.
+2. On each Pi, **Its radio's DMR ID** is the other station's radio's DMR ID,
+   and **What you call it** a name for the page to use (Home, say).
+3. **Turn on**, on both. The radio is then the Pi's DMR data modem on the
+   channel it is on, and its status strip shows **DATA**. The page shows the
+   frequency, and when the channel can't send data, why.
+
+DMR data is off each time the Pi starts, as packet is. **Keep it on after a
+restart** is for a station left on its own, like the one at home: after a
+power cut its Pi turns DMR data on again by itself, once the radio is back on
+the cable. The radio lets go of it by itself 30 seconds after the Pi stops
+asking (the cable out, the Pi off).
+
+**Test the link** sends one short piece and says how long the other radio
+took to acknowledge it, and whether its Pi answered. **Speed test** sends
+5.5 KB of plain text (about 40 seconds on the air) and says how many bytes a
+second got through.
+
+### Messages, photos and files
+
+Type a message (500 bytes at most) and **Send**. **Send a photo** has the Pi
+shrink it to WebP first, to the size picked: **Small** (4 KB, about 30 s on
+the air), **Medium** (8 KB, about a minute) or **Large** (16 KB, about
+2 minutes). **Send a file** takes any other file of up to 16 KB once packed.
+They go one at a time, in the order you sent them.
+
+Under each of yours the page says how far it got:
+
+| It says | Which means |
+|---|---|
+| Waiting for the radio | it waits its turn on the Pi |
+| 12 of 26 pieces acknowledged | a file on its way: the other radio has that many |
+| ✓ The other radio has it | every piece was acknowledged by the other radio. Its Pi's answer comes within 30 seconds, or didn't |
+| ✓✓ Received | the other Pi has the whole message. For a file, **and checked**: its CRC-32 is right there |
+| ✓ The other radio has it. Its Pi didn't answer | the radio there took it, and no answer came: that Pi is off, its DMR data is off, or it is a station of another callsign (which sends none) |
+| Not delivered | with why: the other radio didn't acknowledge it in 4 tries, the channel can't send, the rest wouldn't fit in its time on the air. **Send again** queues it again |
+
+What comes shows up with its sender's callsign: a message, a photo (tap it to
+see it whole) or a file with **Save**, and a file still coming with its
+pieces. More gets a badge and the Summary a line under **New** until you have
+seen it.
+
+Nothing of yours is on the air more than 2.5 minutes, resends included. The
+radio tries a piece up to 4 times, and the Pi hands it one only while every
+one of those tries would still fit; when the next piece doesn't, the file
+stops, *not delivered*, saying how many pieces were acknowledged. A clean
+link carries about 130 bytes a second, so the largest file is about 2 minutes
+on the air and 2.5 by the clock, with the other radio's acknowledgments
+between the pieces. Mail check-ins go by packet radio on FM unless you set
+them to DMR data ([Over DMR data](#over-dmr-data)).
+
+### The law (New Zealand)
+
+The General User Radio Licence for Amateur Radio Operators (Notice 2025,
+section 6) is what applies. How DMR data stays inside it:
+
+| Condition | How |
+|---|---|
+| 2: your callsign at least every 15 minutes | Every piece begins with your callsign in plain text: the radio sends none that doesn't begin with its own. One message or file is on the air 2.5 minutes at most |
+| 3: amateur purposes, nothing for money | Your own messages and files between your own stations: nothing for business |
+| 4: nothing encoded to hide its meaning | Nothing is encrypted: the radio sends no data on a channel with a privacy key. The first line of every piece says in plain text what it is; a photo is WebP, another file goes as it is or packed with DEFLATE, and the format is described below |
+| 7: no beacons, repeaters or fixed links | A station sends only what you send from its page, and two kinds of answer: its radio's acknowledgment of a piece addressed to it (DMR's own, as for a text message), and its Pi's receipt, which goes only to a station of your own callsign. Nothing is passed on for anyone |
+
+DMR data goes on the air in the open: anyone with a DMR receiver can read it.
+Pick the frequency from NZART's band plan (More > **Band plans**): a simplex
+one where digital modes belong, not a calling frequency or the APRS one.
+
+### The DMR data format
+
+Version 1, for anyone who wants to read it (`dmr_link.py`). Each piece is a
+UDP datagram over DMR packet data's IP bearer (ETSI TS 102 361-3), sent as
+confirmed data (at rate 1/2 by a DM-32UV): from port 40380 on the computer
+behind the sending radio (13.*its DMR ID*, the ID's three bytes) to port
+40380 on the one behind the other. Tramper Nav Basic's
+`docs/spec/host-dgram.md` describes the radio's side. The datagram's payload,
+568 bytes at most, is one line of ASCII text, a line feed, then the body:
+
+| The line | The body |
+|---|---|
+| `<CALL> TP1 M <num>` | a message: its text, UTF-8, 500 bytes at most |
+| `<CALL> TP1 F <num> <i> <n> <bytes> <crc> [<k> <name>]` | piece `i` (from 0) of the `n` pieces of a file that is `<bytes>` bytes as it travels, their CRC-32 in hex: 480 bytes, the last piece the rest. Piece 0 also says what it is: `k` is `P` (a photo, WebP), `Z` (a file packed with raw DEFLATE, RFC 1951) or `B` (a file as it is), then its name (40 bytes at most) |
+| `<CALL> TP1 T <num> <i> <n>` | piece `i` of the `n` of a test: filler text |
+| `<CALL> TP1 R <num> M` | a receipt, with no body: message `<num>` is here |
+| `<CALL> TP1 R <num> F ok` | file `<num>` is here and its CRC-32 is right; `F bad` when it isn't; `F miss <count>` when its last piece came and `<count>` others didn't |
+| `<CALL> TP1 R <num> T <got>` | of test `<num>`, `<got>` pieces came |
+| `<CALL> TP1 E` | a frame of a mail check-in ([the mail format](#the-mail-format)): the AX.25 UI frame as packet radio carries it, without its flags and checksum. Sent unconfirmed: the check-in's own reports say what didn't come |
+
+`<CALL>` is the sender's callsign as its radio has it; an SSID may follow
+(ZL1ABC-7). `<num>` is 1 to 65535, the sender's count of its messages, files
+and tests: with the sender's DMR ID it names one. Two pieces are with the
+radio at a time; the same number again from the same station within 10
+minutes is the same one again, kept once and answered again.
 
 ## Maps, band plans, firmware and codeplug (More)
 
@@ -635,8 +777,8 @@ The weather sentences and the GPS copy share the cable: the Pi takes turns.
 
 Everything stays on the page with another radio, or none, on the Pi. What
 needs the DM-32UV on the programming cable goes grey, with a line saying so:
-packet and the APRS map's Listen, mail check-ins, memos as data, the firmware
-install, backing up and writing the codeplug, pictures through the radio.
+packet and the APRS map's Listen, DMR data, mail check-ins, memos as data, the
+firmware install, backing up and writing the codeplug, pictures through the radio.
 What's on the Pi stays to read and use: messages, GPS tracks, codeplug
 backups and the editor, the stations heard. APRS messages you write wait on
 the Pi and go when the DM-32UV is back. Pictures and FM memos go through the
@@ -653,8 +795,8 @@ grey anything: it takes 20 seconds without the radio.
   the sound card breaks it.
 - **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -u tramper-mail -f`.
 - **Tests:** `python3 -m unittest discover -s tests` from the repository's top
-  folder: packet radio against a stand-in for the radio, two Pis talking, the
-  firmware builds and NZART's maps against stand-ins for GitHub and
+  folder: packet radio and DMR data against stand-ins for the radio, two Pis
+  talking, the firmware builds and NZART's maps against stand-ins for GitHub and
   nzart.org.nz, the codeplug backups, the codeplug editor and the panel's
   Firmware and Codeplug pages.
   With node installed

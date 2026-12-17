@@ -47,6 +47,8 @@ from pysstv.sstv import FREQ_BLACK, FREQ_SYNC, byte_to_freq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import dmr_link     # noqa: E402
+import dmr_store    # noqa: E402
 import gps_store    # noqa: E402
 import mail_filter  # noqa: E402
 import mail_format as mf  # noqa: E402
@@ -746,13 +748,14 @@ def pkt_unread():
 
 
 def unread():
-    """What hasn't been read yet, for the badges: the Messages tab's (APRS, emails, voice memos) and the packet
-    mailbox's (More > Packet radio)"""
+    """What hasn't been read yet, for the badges: the Messages tab's (APRS, emails, voice memos), the packet
+    mailbox's (More > Packet radio) and DMR data's (More > DMR data)"""
     with pkt_lock:
         db = pkt()
         out = {"aprs": db.aprs_unread(), "mailbox": db.mail_unread(db.get("mycall")), "memos": db.memo_unread(),
                "packet_on": bool(db.settings().get("on"))}
     out["email"] = mail_unread()
+    out["dmr"] = dmr_unread()
     return out
 
 
@@ -777,6 +780,7 @@ def summary_items(limit=5):
                     items.append({"kind": "mailbox", "who": m["from"], "t": m["t"], "ref": m["id"],
                                   "text": "Packet mailbox · " + m["subject"]})
     items += mail_summary_items()
+    items += dmr_summary_items()
     items.sort(key=lambda x: x["t"] or 0, reverse=True)
     return items[:limit]
 
@@ -1512,10 +1516,12 @@ def api_status():
     packet_on = u.pop("packet_on")
     with pkt_lock:
         aprs_heard = pkt().aprs_count(1.0)     # More > APRS: how many with a position in the last hour
+    with dmr_lock:
+        dmr_on = bool(dmr().settings()["on"])
     return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
                    path=send_path(s), modes=[{"id": k, "name": MODES[k][1]} for k in SEND_MODES],
                    packet_unread=u["aprs"] + u["mailbox"], memos_unread=u["memos"], unread=u, packet_on=packet_on,
-                   aprs_heard=aprs_heard,
+                   aprs_heard=aprs_heard, dmr_on=dmr_on,
                    radio=radio_panel.status(), **mail_status_kw())
 
 
@@ -2124,6 +2130,216 @@ def api_memo_delete(mid):
         except OSError:
             pass
     return ok()
+
+
+# --- DMR data (the bridge runs it; both open dmr_store.py's file): messages and files between your two stations, each
+# acknowledged ----------------------------------------------------------------------------------------------------
+
+DMR_DIR = os.path.join(DATA, "dmr")
+_dmr = {"db": None}
+dmr_lock = threading.Lock()     # one connection, shared by the server's threads in turn
+# A photo over DMR data, by the size picked: its bytes at most (about 30 s, 1 minute and 2 minutes on the air at rate
+# 1/2, as the DM-32UV sends data)
+DMR_PHOTO = (("small", 4000), ("medium", 8000), ("large", dmr_link.FILE_MAX - 200))
+DMR_WIDTHS = (800, 720, 640, 560) + mail_filter.WIDTHS
+DMR_UPLOAD_MAX = 30 << 20       # what the phone may send the Pi to shrink or pack
+
+
+def dmr():
+    if _dmr["db"] is None:
+        _dmr["db"] = dmr_store.Store(DMR_DIR)
+    return _dmr["db"]
+
+
+def dmr_unread():
+    with dmr_lock:
+        return dmr().unread()
+
+
+def dmr_summary_items():
+    """What came over DMR data and hasn't been seen, for the Summary"""
+    with dmr_lock:
+        return [{"kind": "dmr", "who": m["call"] or str(m["peer"]), "t": m["t"], "ref": m["id"],
+                 "text": "DMR data · " + ((m["text"] or "").split("\n")[0][:80] if m["kind"] == "text" else m["name"])}
+                for m in dmr().list(50) if m["dir"] == "in" and not m["read"] and m["state"] == "received"]
+
+
+def dmr_block(br=None):
+    """The bytes of a datagram one block carries on this radio, for the times on the air the page shows: what the
+    radio last said (10 at rate 1/2, 16 at rate 3/4), or the DM-32UV's"""
+    block = ((br if br is not None else bridge_status()).get("dmr") or {}).get("block")
+    return block if block in dmr_link.BLOCKS else dmr_link.BLOCK
+
+
+def dmr_view(m, block=None):
+    """A message or file as the page shows it"""
+    v = {k: m[k] for k in ("id", "t", "dir", "peer", "call", "kind", "text", "name", "bytes", "orig", "ftype", "w", "h",
+                           "state", "error", "pieces", "done", "t_sent", "t_ack", "t_rcpt", "rcpt", "air_ms", "read")}
+    v["has_file"] = bool(m["file"]) and (m["dir"] == "in" or m["ftype"] == dmr_link.KIND_PHOTO)
+    if m["kind"] == "file" and m["dir"] == "out":
+        v["est_s"] = round(dmr_link.air_s(m["bytes"] or 0, block or dmr_block()))
+    return v
+
+
+def dmr_ready(db):
+    """The other station's DMR ID, with DMR data on: ValueError saying what's missing"""
+    st = db.settings()
+    if not st["peer_id"]:
+        raise ValueError("Set your other station's DMR ID first")
+    if not st["on"]:
+        raise ValueError("Turn DMR data on first")
+    return st["peer_id"]
+
+
+@app.route("/api/dmr")
+def api_dmr():
+    """What the DMR data page shows: the bridge's status, the settings, the test, and the messages and files when
+    their counter isn't the one the page has (?msgs=)"""
+    with dmr_lock:
+        db = dmr()
+        if request.args.get("read"):
+            db.mark_read()
+        br = bridge_status()
+        block = dmr_block(br)
+        revs = db.revs()
+        out = {"status": br.get("dmr"), "service": br.get("service"), "settings": db.settings(), "revs": revs,
+               "test": db.get("test"), "unread": db.unread(),
+               "limits": {"text": dmr_link.TEXT_MAX, "file": dmr_link.FILE_MAX, "air_s": dmr_link.AIR_MAX_S,
+                          "file_s": round(dmr_link.air_s(dmr_link.FILE_MAX, block)),
+                          "test_s": round(dmr_link.SPEED_PIECES * dmr_link.dgram_s(dmr_link.PAYLOAD_MAX, block=block)),
+                          "test_bytes": dmr_link.SPEED_PIECES * dmr_link.PAYLOAD_MAX,
+                          "photo": {n: {"bytes": b, "air_s": round(dmr_link.air_s(b, block))} for n, b in DMR_PHOTO}}}
+        if request.args.get("msgs") != str(revs.get("msgs", 0)):
+            out["msgs"] = [dmr_view(m, block) for m in db.list(200)]
+    return jsonify(out)
+
+
+@app.route("/api/dmr/settings", methods=["POST"])
+def api_dmr_settings():
+    with dmr_lock:
+        return ok(settings=dmr().set_settings(request.get_json(force=True) or {}))
+
+
+@app.route("/api/dmr/send", methods=["POST"])
+def api_dmr_send():
+    text = str((request.get_json(force=True) or {}).get("text", "")).replace("\r\n", "\n").strip()
+    if not text:
+        raise ValueError("Type a message first")
+    size = len(text.encode("utf-8"))
+    if size > dmr_link.TEXT_MAX:
+        raise ValueError("That is %d bytes: a message is %d at most" % (size, dmr_link.TEXT_MAX))
+    with dmr_lock:
+        db = dmr()
+        return ok(id=db.add("out", dmr_ready(db), "text", "queued", text=text, bytes=size))
+
+
+@app.route("/api/dmr/file", methods=["POST"])
+def api_dmr_file():
+    """A photo or a file for the other station. A photo is shrunk to the size picked (WebP); another file goes as it
+    is or packed, if it is 16 KB or less that way (dmr_link.FILE_MAX)"""
+    f = request.files.get("file")
+    if f is None:
+        raise ValueError("No file came")
+    data = f.read(DMR_UPLOAD_MAX + 1)
+    if len(data) > DMR_UPLOAD_MAX:
+        raise ValueError("That is too big for the Pi to take")
+    if not data:
+        raise ValueError("That file is empty")
+    name = dmr_link.clean_name(request.form.get("name") or f.filename or "file")
+    with dmr_lock:
+        peer = dmr_ready(dmr())
+    extra = {}
+    photo = (f.mimetype or "").lower() in mail_filter.PHOTO_TYPES or \
+        name.lower().rsplit(".", 1)[-1] in ("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
+    if photo:
+        most = dict(DMR_PHOTO).get(request.form.get("size") or "medium")
+        if most is None:
+            raise ValueError("Small, medium or large")
+        try:
+            got = mail_filter.fit_photo(mail_filter.open_image(data), most, DMR_WIDTHS)
+        except ValueError as ex:
+            raise ValueError("That photo: %s" % ex)
+        if got is None:
+            raise ValueError("Even shrunk, that photo doesn't fit")
+        blob, extra["w"], extra["h"] = got
+        name = dmr_link.clean_name((os.path.splitext(name)[0][:30] or "photo") + ".webp")
+        kind = dmr_link.KIND_PHOTO
+    else:
+        kind, blob = dmr_link.pack_file(name, data)
+        if len(blob) > dmr_link.FILE_MAX:
+            raise ValueError("%s is %s%s: a file can be %d KB at most over DMR data (photos are shrunk instead)" % (
+                name, mail_filter.size_text(len(blob)), " packed" if kind == dmr_link.KIND_PACKED else "",
+                dmr_link.FILE_MAX // 1024))
+    with dmr_lock:
+        db = dmr()
+        orig = request.form.get("orig_bytes") or ""     # the photo's size on the phone, before it was shrunk
+        mid = db.add("out", peer, "file", "queued", name=name, file=db.save_file(name, blob), ftype=kind,
+                     bytes=len(blob), orig=int(orig) if orig.isdigit() else len(data),
+                     pieces=dmr_link.pieces(len(blob)), **extra)
+        return ok(**dmr_view(db.msg(mid)))
+
+
+@app.route("/api/dmr/msg/<int:mid>/again", methods=["POST"])
+def api_dmr_again(mid):
+    with dmr_lock:
+        db = dmr()
+        dmr_ready(db)
+        return ok(id=db.again(mid))
+
+
+@app.route("/api/dmr/msg/<int:mid>", methods=["DELETE"])
+def api_dmr_delete(mid):
+    with dmr_lock:
+        dmr().delete(mid)
+    return ok()
+
+
+@app.route("/api/dmr/msgs", methods=["DELETE"])
+def api_dmr_clear():
+    with dmr_lock:
+        dmr().clear()
+    return ok()
+
+
+@app.route("/api/dmr/test", methods=["POST"])
+def api_dmr_test():
+    kind = (request.get_json(force=True) or {}).get("kind")
+    if kind not in ("link", "speed"):
+        raise ValueError("A link test or a speed test")
+    with dmr_lock:
+        db = dmr()
+        dmr_ready(db)
+        if (db.get("test") or {}).get("state") in ("queued", "running", "waiting"):
+            raise ValueError("A test is under way")
+        db.add_cmd("test", {"kind": kind})
+    return ok()
+
+
+@app.route("/api/dmr/test/stop", methods=["POST"])
+def api_dmr_test_stop():
+    with dmr_lock:
+        dmr().add_cmd("test_stop")
+    return ok()
+
+
+@app.route("/dmr/file/<int:mid>")
+def dmr_file(mid):
+    """A file that came, or a photo of ours as it went: a photo to look at, anything else to save"""
+    with dmr_lock:
+        db = dmr()
+        m = db.msg(mid)
+        if m is None or not m["file"] or not (m["dir"] == "in" or m["ftype"] == dmr_link.KIND_PHOTO):
+            abort(404)
+        path = db.path(m["file"])
+    if not os.path.exists(path):
+        abort(404)
+    if m["ftype"] == dmr_link.KIND_PHOTO:
+        with open(path, "rb") as f:
+            head = f.read(16)
+        if head[:4] == b"RIFF" and head[8:12] == b"WEBP":       # a picture only if it is one: else it is saved
+            return send_file(path, mimetype="image/webp")
+    return send_file(path, mimetype="application/octet-stream", as_attachment=True,
+                     download_name=dmr_link.clean_name(m["name"]))
 
 
 @app.route("/api/clock", methods=["POST"])

@@ -7,6 +7,10 @@
 # the radio is the Pi's 1200 baud modem on the FM channel it is on while the panel has packet on, and the radio's APRS
 # messages list is copied, and ours sent, whenever the radio answers.
 #
+# DMR data through the cable (radio_dgram.py runs dmr_link.py; dmr_store.py keeps what the panel shows): the radio is
+# the Pi's DMR data modem on the DMR channel it is on while the panel has DMR data on, each datagram acknowledged by
+# the other station's radio.
+#
 # The codeplug is backed up whenever the radio comes onto the cable, and checked again every 10 minutes
 # (codeplug_store.py keeps the backups): with the fast codeplug protocol of the Tramper Nav Basic build the Pi has
 # (fw_store.py), only the 4 KB blocks whose CRC differs from the last backup are read, so a check with nothing changed
@@ -241,7 +245,8 @@ class PortTransport:
 class RadioLink(threading.Thread):
     """The cable's one owner: weather sentences out, the GPS copy in"""
 
-    def __init__(self, want_port, store, status, log, dry_run=False, clock=True, packet_store=None, backups=True):
+    def __init__(self, want_port, store, status, log, dry_run=False, clock=True, packet_store=None, backups=True,
+                 dmr_store=None):
         super().__init__(daemon=True, name="radio")
         self.want, self.store, self.status, self.log = want_port, store, status, log
         self.packet = None              # radio_packet.Driver: packet radio and the APRS messages
@@ -249,6 +254,14 @@ class RadioLink(threading.Thread):
             import radio_packet
             self.packet = radio_packet.Driver(self._request, packet_store, status, log, link_error=LinkError,
                                               no_answer=NoAnswer)
+        self.dgram = None               # radio_dgram.Driver: DMR data (the radio's data mode)
+        if dmr_store is not None:
+            import radio_dgram
+            # Mail goes over DMR data too when its settings say so: the same mail store as packet radio's side
+            self.dgram = radio_dgram.Driver(self._request, dmr_store, status, log, link_error=LinkError,
+                                            no_answer=NoAnswer,
+                                            mail_dir=self.packet.mail.folder if self.packet is not None else None)
+        self.data_turn = 0              # whose turn it is when packet radio and DMR data are both due
         self.dry_run, self.clock = dry_run, clock
         self.lock = threading.Lock()
         self.pending = None
@@ -335,8 +348,25 @@ class RadioLink(threading.Thread):
         self.status(cable=None, cable_error=str(why))
         self._gps(state="no cable", radio=None)
         self._sstv_gone()
+        self._data_reset(None)
+
+    def _data_reset(self, radio):
+        """Packet radio and DMR data told the radio was found (its id) or lost (None)"""
         if self.packet is not None:
-            self.packet.reset(None)
+            self.packet.reset(radio)
+        if self.dgram is not None:
+            self.dgram.reset(radio, self.features if radio is not None else None)
+
+    def _data_step(self, now):
+        """Packet radio's turn with the radio, or DMR data's: whichever is due, in turn when both are. True if one
+        had it"""
+        both = (self.packet, self.dgram)
+        for k in (self.data_turn, 1 - self.data_turn):
+            if both[k] is not None and both[k].due(now):
+                self.data_turn = 1 - k
+                both[k].step(now)
+                return True
+        return False
 
     def run(self):
         while True:
@@ -352,6 +382,8 @@ class RadioLink(threading.Thread):
                 now = time.monotonic()
                 if self.packet is not None:
                     self.packet.tick()
+                if self.dgram is not None:
+                    self.dgram.tick()
                 job = self._sstv_job()
                 vjob = self._voice_job() if job is None else None
                 if job is not None:
@@ -364,23 +396,23 @@ class RadioLink(threading.Thread):
                     self._sstv_poll()
                 elif self.hearing is not None and now >= self.next_track:
                     self._sstv_track()
-                elif self.packet is not None and self.packet.due(now):
-                    self.packet.step(now)
+                elif self._data_step(now):
+                    pass
                 elif self.radio is not None and "HOST_VOICE" in self.features and now >= self.next_voice:
                     self._voice_poll()
                 elif self.radio is not None and self.backup_due is not None and now >= self.backup_due:
                     self._backup()
                 elif self.radio is not None and now >= self.next_info:
                     self._sync()
-                fast = self.hearing is not None or (self.packet is not None and self.packet.busy())
+                fast = self.hearing is not None or (self.packet is not None and self.packet.busy()) or \
+                    (self.dgram is not None and self.dgram.busy())
                 time.sleep(0.02 if fast else 0.1)
             except NoAnswer:
                 self.misses += 1
                 if self.radio is not None and self.misses >= 3:
                     self.log("The radio stopped answering")
                     self.radio = None
-                    if self.packet is not None:
-                        self.packet.reset(None)
+                    self._data_reset(None)
                     self._gps(state="no answer", radio=None)
                     self._sstv_gone("The radio's SSTV screen: the radio stopped answering")
                     self.next_ping = time.monotonic() + PING_EVERY_S
@@ -415,16 +447,16 @@ class RadioLink(threading.Thread):
         self.lists_seen = None
         self.log("Radio answering:", self.radio["board"], self.radio["firmware"])
         self._gps(state="connected", radio=self.radio, error=None)
-        if self.packet is not None:
-            self.packet.reset(self.radio["id"])
+        self._data_reset(self.radio["id"])
 
     def _between(self):
-        """A long copy lets packet radio go on between its requests (its keep-alive, the frames heard)"""
+        """A long copy lets packet radio and DMR data go on between its requests (their keep-alives, what the radio
+        heard)"""
         if self.packet is not None:
             self.packet.tick()
-            now = time.monotonic()
-            if self.packet.due(now):
-                self.packet.step(now)
+        if self.dgram is not None:
+            self.dgram.tick()
+        self._data_step(time.monotonic())
 
     def _sync(self):
         info = decode_info(self._request(NAV, bytes([NAV_INFO])))

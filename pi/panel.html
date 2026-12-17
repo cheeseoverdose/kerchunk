@@ -236,6 +236,11 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 .att button.x { flex:none; width:44px; min-height:44px; padding:0; background:none; color:var(--dim); font-size:22px; font-weight:400; }
 .msgbody { white-space:pre-wrap; word-break:break-word; font-size:16px; margin:10px 0; }
 
+/* DMR data: a file in the conversation, its progress, the acknowledgments under each of ours */
+.bub .meter { margin-top:6px; min-width:160px; } .bub img { display:block; max-width:100%; height:auto; border-radius:8px; margin-bottom:4px; cursor:pointer; }
+.bub .fn { font-weight:600; overflow-wrap:anywhere; } .bub small b { color:var(--accent); font-weight:700; }
+.bub small.bad { color:var(--bad); } .bub small a { white-space:nowrap; } .bub small a.del { color:var(--dim); }
+
 /* What needs the DM-32UV on the programming cable: grey while it isn't there, a line saying so where it matters */
 body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
 .dm32note { display:none; color:var(--warn); } body.no-dm32 .dm32note { display:block; }
@@ -680,6 +685,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="card rows">
     <a href="#" data-go="s-aprs"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-5-4.6-5-9a5 5 0 0 1 10 0c0 4.4-5 9-5 9z"/><circle cx="12" cy="12" r="1.8"/><path d="M4 8.5a9 9 0 0 0 0 7M20 8.5a9 9 0 0 1 0 7"/></svg><span class="grow">APRS</span><span class="val" id="mo-aprs"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-pkt"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet radio</span><span class="val" id="mo-pkt"></span><span class="badge" id="mo-pktb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-dmr"><svg class="ic" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg><span class="grow">DMR data</span><span class="val" id="mo-dmr"></span><span class="badge" id="mo-dmrb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
   <h3 class="grp">Radio</h3>
@@ -862,6 +868,45 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
 </section>
 
+<section id="s-dmr" data-tab="s-more" data-title="DMR data">
+  <div class="card">
+    <div class="row" style="align-items:center">
+      <div style="flex:3"><div class="big" id="d-state" style="font-size:22px">–</div></div>
+      <button id="d-onoff" style="flex:none;min-width:104px" data-dm32>Turn on</button>
+    </div>
+    <p class="note" id="d-note"></p>
+    <p class="note dm32note">DMR data needs the DM-32UV on the programming cable: the radio is the modem.</p>
+    <div class="check"><span>Keep it on after a restart<small>For a station left on its own, like the one at home: after a power cut the Pi turns DMR data on again by itself. Otherwise it is off each time the Pi starts.</small></span><input id="d-keep" type="checkbox"></div>
+  </div>
+  <div class="card">
+    <h2>Your other station</h2>
+    <label class="field"><span>Its radio's DMR ID</span><input id="d-peer" type="text" inputmode="numeric" placeholder="5300123" autocomplete="off" spellcheck="false"></label>
+    <label class="field"><span>What you call it</span><input id="d-pname" type="text" maxlength="24" placeholder="Home" autocomplete="off"></label>
+    <div class="btns" style="margin-top:0"><button id="d-tlink" data-dm32>Test the link</button><button id="d-tspeed" data-dm32>Speed test</button></div>
+    <div class="meter" id="d-tbar" style="margin-top:12px" hidden><i></i></div>
+    <p class="note" id="d-test"></p>
+  </div>
+  <div class="card">
+    <div class="hd"><h2>Messages and files</h2><a href="#" class="note" id="d-clear" style="margin:0" hidden>Clear</a></div>
+    <div class="bubbles" id="d-list"></div>
+    <p class="note" id="d-none" style="margin:0 0 12px">Nothing yet. What you send goes to your other station as DMR data: its radio acknowledges each piece, and its Pi answers once it has the whole thing.</p>
+    <div class="inline"><input id="d-text" type="text" placeholder="Message" autocomplete="off"><button class="primary" id="d-send" data-dm32>Send</button></div>
+    <p class="note" id="d-count" style="text-align:right;margin-top:4px" hidden></p>
+    <div class="btns">
+      <label class="btn" data-dm32>Send a photo<input id="d-photo" type="file" accept="image/*" hidden></label>
+      <label class="btn" data-dm32>Send a file<input id="d-file" type="file" hidden></label>
+    </div>
+    <div class="seg three" id="d-size" style="margin-bottom:0">
+      <button data-z="small">Small<small id="d-z-small"></small></button>
+      <button data-z="medium" class="on">Medium<small id="d-z-medium"></small></button>
+      <button data-z="large">Large<small id="d-z-large"></small></button>
+    </div>
+    <div class="meter" id="d-up" style="margin-top:12px" hidden><i></i></div>
+    <p class="note warn" id="d-err" hidden></p>
+    <p class="note" id="d-lim"></p>
+  </div>
+</section>
+
 <section id="s-wx" data-tab="s-more" data-title="Weather station">
   <div class="card">
     <h2>Kestrel DROP</h2>
@@ -1011,6 +1056,12 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="card">
     <p class="note" style="margin-top:0">Email by radio takes two Pis, each with its DM-32UV: this one in the field checks in over the radio with the one at home, which fetches and sends your mail through Gmail. Where the two can't hear each other, a third can be a relay between them. Mail goes on the air in the open, readable by anyone listening: keep it personal, nothing for business, nothing secret.</p>
     <div class="seg four" id="ms-role"><button data-r="off">Off</button><button data-r="field">In the field</button><button data-r="home">At home</button><button data-r="relay">Relay</button></div>
+  </div>
+  <div class="card" id="ms-linkcard" hidden>
+    <h2>Check-ins go by</h2>
+    <div class="seg" id="ms-link"><button data-v="fm">FM packet</button><button data-v="dmr">DMR data</button></div>
+    <label class="field" id="ms-peerbox" hidden><span>Your other station's radio: its DMR ID</span><input id="ms-peer" type="text" inputmode="numeric" placeholder="5300123" autocomplete="off" spellcheck="false"></label>
+    <p class="note" id="ms-linknote"></p>
   </div>
   <div id="ms-field" hidden>
     <div class="card">
@@ -1228,6 +1279,7 @@ function go(id, quiet) {
   if (id === "s-gps") { gpsMap(); loadGps(true).catch(e => toast(e.message)); }
   if (id === "s-pics" || (side && tab === "s-pics")) loadReceived().catch(e => toast(e.message));
   if (id === "s-pkt") pkPoll();
+  if (id === "s-dmr") { dmRev = null; dmPoll(); }
   if (id === "s-aprs") apShow();
   if (id === "s-msg") mSeg(msgSeg);
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
@@ -1857,9 +1909,186 @@ function drawPkBadge(u) {
   hid($("m-b-mail"), !u.email); txt($("m-b-mail"), u.email || 0);
   hid($("mo-pktb"), !u.mailbox); txt($("mo-pktb"), u.mailbox || 0);
   const nb = document.getElementById("nav-mo-pktb"); if (nb) { hid(nb, !u.mailbox); txt(nb, u.mailbox || 0); }
+  hid($("mo-dmrb"), !u.dmr); txt($("mo-dmrb"), u.dmr || 0);
+  const nd = document.getElementById("nav-mo-dmrb"); if (nd) { hid(nd, !u.dmr); txt(nd, u.dmr || 0); }
   if (pkUnreadSeen !== null && n > pkUnreadSeen && cur !== "s-msg" && cur !== "s-sum") toast("Something new: see Messages");
   pkUnreadSeen = n;
 }
+
+// --- DMR data (More > DMR data): messages and files to your other station through the radio's data mode. Each piece
+// is acknowledged by the other radio, and the other Pi answers once it has the whole thing: both show under each one
+let DM = null, dmRev = null, dmT = null, dmBusy = false, dmSize = "medium", dmDrawn = "", dmSoon = 0, dmCountSeen = 0;
+const dmOn = () => cur === "s-dmr";
+const DM_LIVE = ["queued", "running", "waiting"];
+const secs = s => s < 10 ? s.toFixed(1) + " s" : Math.round(s) + " s";
+async function dmPoll() {
+  clearTimeout(dmT);
+  if (!dmOn() || dmBusy) return;
+  dmBusy = true;
+  try {
+    const j = await api("/api/dmr?read=1&msgs=" + (dmRev === null ? "" : dmRev));
+    DM = j; drawDm(j);
+    if (j.msgs) { dmRev = j.revs.msgs || 0; drawDmList(j.msgs); }
+  } catch (e) {} finally { dmBusy = false; }
+  // Quicker while something is on its way: each acknowledgment shows as it comes
+  const going = DM && ((DM.test && DM_LIVE.includes(DM.test.state)) || (DM.status && DM.status.going) || dmSoon > Date.now());
+  dmT = setTimeout(dmPoll, going ? 400 : 1200);
+}
+function drawDm(j) {
+  const st = j.status, s = j.settings;
+  let state, note = "", warn = false;
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
+  else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tramper Nav Basic on it)."; }
+  else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no DMR data: update Tramper Nav Basic."; warn = true; }
+  else if (!s.on && st.on && st.mail) { state = "On for mail";
+    note = "The radio is in data mode for mail check-ins (More > Mail, DMR data), on " + mhz(st.rx_hz) + ". Messages and files here are off: turn DMR data on to use them too."; }
+  else if (!s.on && !st.on) { state = "Off";
+    note = "Turned on, the radio is this Pi's DMR data modem on the channel it is on (its screen shows DATA). Put both radios on the same DMR simplex channel in the amateur band." +
+      (st.own_id ? " This radio is DMR ID " + st.own_id + (st.call ? ", " + st.call : "") + "." : ""); }
+  else if (!st.on) state = "Starting…";
+  else {
+    state = "On, " + mhz(st.rx_hz);
+    if (!st.call) { note = "The radio has no callsign, and every piece of data carries it: set it in Tools > APRS on the radio."; warn = true; }
+    else if (!st.can_send) { note = (st.why || "This channel can't send data") + "."; warn = true; }
+    else note = "Sending and hearing on the radio's channel, as " + st.call + " (DMR ID " + st.own_id + ").";
+    if (st.lost) note += " " + st.lost + " heard for this Pi were lost: it wasn't reading.";
+    if (st.refused && st.can_send) { note += " " + st.refused + "."; warn = true; }
+  }
+  txt($("d-state"), state); cls($("d-state"), "big " + (warn ? "warn" : st && st.on ? "good" : ""));
+  txt($("d-note"), note);
+  txt($("d-onoff"), s.on ? "Turn off" : "Turn on"); cls($("d-onoff"), s.on ? "" : "primary");
+  $("d-keep").checked = !!s.keep;
+  if (document.activeElement !== $("d-peer")) $("d-peer").value = s.peer_id || "";
+  if (document.activeElement !== $("d-pname")) $("d-pname").value = s.peer_name || "";
+  const L = j.limits;
+  for (const z of ["small", "medium", "large"]) txt($("d-z-" + z), "about " + dur2(L.photo[z].air_s));
+  txt($("d-lim"), "A photo is shrunk to the size picked. Any other file can be " + Math.round(L.file / 1024) + " KB (packed) at most, about " + dur2(L.file_s) +
+    " on the air. Nothing of yours is on the air more than " + (L.air_s / 60) + " minutes: a file stops by itself before that. Nothing is encrypted, and every piece begins with your callsign.");
+  drawDmTest(j.test, s, L);
+}
+const dur2 = s => s < 50 ? Math.round(s / 5) * 5 + " s" : s < 90 ? "1 min" : Math.round(s / 60) + " min";
+function drawDmTest(t, s, L) {
+  const live = !!t && DM_LIVE.includes(t.state), who = s.peer_name || (t && t.peer ? "radio " + t.peer : "the other radio");
+  txt($("d-tlink"), live && t.kind === "link" ? "Stop" : "Test the link"); txt($("d-tspeed"), live && t.kind === "speed" ? "Stop" : "Speed test");
+  $("d-tlink").disabled = live && t.kind !== "link"; $("d-tspeed").disabled = live && t.kind !== "speed";
+  hid($("d-tbar"), !(live && t.kind === "speed"));
+  if (live && t.kind === "speed") $("d-tbar").firstChild.style.width = (100 * (t.acked || 0) / t.pieces) + "%";
+  let text = "", bad = false;
+  if (!t) text = "Test the link sends one short piece and waits for the other radio's acknowledgment and its Pi's answer. The speed test sends " + kb(L.test_bytes) +
+    " of plain text, about " + dur2(L.test_s) + " on the air.";
+  else if (t.state === "queued") text = "Starting…";
+  else if (t.state === "running") text = t.kind === "speed" ? (t.acked || 0) + " of " + t.pieces + " pieces acknowledged…" : "Sent: waiting for " + who + " to acknowledge…";
+  else if (t.state === "waiting") text = (t.kind === "speed" ? "All " + t.pieces + " pieces acknowledged" : "Acknowledged by " + who + " in " + secs(t.ack_s)) + ": waiting for its Pi's answer…";
+  else if (t.state === "failed") { bad = true; text = "Test at " + clock(t.t0) + ": " + (t.error || "failed") + (t.acked && t.pieces > 1 ? " (" + t.acked + " of " + t.pieces + " pieces were acknowledged)" : "") + "."; }
+  else {
+    const pi = t.rcpt === null || t.rcpt === undefined ? "Its Pi didn't answer: is DMR data turned on there?" :
+      t.kind === "speed" ? "Its Pi got " + t.rcpt + " of " + t.pieces + "." : "Its Pi answered " + secs(t.rcpt_s) + " later.";
+    bad = t.rcpt === null || t.rcpt === undefined || (t.kind === "speed" && t.rcpt < t.pieces);
+    text = t.kind === "speed" ?
+      "Speed test at " + clock(t.t0) + ": " + t.bytes.toLocaleString() + " bytes in " + secs(t.ack_s) + ", " + (t.bps || 0) + " bytes a second, every piece acknowledged by " + who + ". " + pi +
+        (t.air_s ? " " + secs(t.air_s) + " on the air." : "") :
+      "Link test at " + clock(t.t0) + ": " + who + " acknowledged in " + secs(t.ack_s) + ". " + pi;
+  }
+  txt($("d-test"), text); cls($("d-test"), "note" + (bad ? " warn" : ""));
+}
+// What stands under one of ours: where it has got to, and who has acknowledged it
+function dmState(m) {
+  const file = m.kind === "file", air = m.air_ms ? " · " + secs(m.air_ms / 1000) + " on the air" : "";
+  if (m.dir === "in") return "From " + (m.call || m.peer) + (m.call ? " (" + m.peer + ")" : "") + " · " + when(m.t) +
+    (m.state === "receiving" ? " · piece " + m.done + " of " + m.pieces : m.state === "failed" ? " · " + (m.error || "It didn't come whole") : "");
+  if (m.state === "queued") return "Waiting for the radio";
+  if (m.state === "sending") return file ? m.done + " of " + m.pieces + " pieces acknowledged" + (m.est_s ? " · about " + dur2(m.est_s) + " on the air in all" : "") : "Sending…";
+  if (m.state === "acked") return m.rcpt === 0 ? "✓ The other radio has it (" + clock(m.t_ack) + "). Its Pi didn't answer" + air : "✓ The other radio has it · waiting for its Pi…";
+  if (m.state === "received") return "✓✓ Received" + (file ? " and checked" : "") + " " + when(m.t_rcpt) + air;
+  return when(m.t) + " · Not delivered: " + (m.error || "it didn't go") + air;
+}
+function drawDmList(msgs) {
+  const key = JSON.stringify(msgs); if (key === dmDrawn) return; dmDrawn = key;
+  // The newest stays in view while the list was at its end, and when one more has come
+  const box = $("d-list"), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60 || msgs.length > dmCountSeen;
+  dmCountSeen = msgs.length; box.textContent = "";
+  for (const m of msgs) {
+    const d = document.createElement("div"), sm = document.createElement("small"); d.className = "bub " + m.dir;
+    if (m.kind === "text") d.textContent = m.text;
+    else {
+      // A photo is shown when it is one (the Pi read its size from it); anything else that came is only ever saved
+      const url = "/dmr/file/" + m.id, photo = m.has_file && m.ftype === "P" && m.w && m.h && m.state !== "failed";
+      if (photo) { const im = document.createElement("img"); im.src = url; im.alt = m.name;
+        // Its place is kept before it has loaded, and a wide screen doesn't blow a small photo up (a tap shows it whole)
+        const k = Math.min(1, 440 / m.w, 330 / m.h); im.style.width = Math.round(m.w * k) + "px"; im.style.aspectRatio = m.w + " / " + m.h;
+        im.onclick = () => view(url, m.name); d.appendChild(im); }
+      const fn = document.createElement("span"); fn.className = "fn"; fn.textContent = m.name + " · " + kb(m.dir === "in" && m.orig ? m.orig : m.bytes); d.appendChild(fn);
+      if (m.has_file && m.dir === "in" && !photo && m.state === "received") { const a = document.createElement("a"); a.href = url; a.textContent = "Save"; a.className = "btn";
+        a.style.cssText = "min-height:36px;padding:6px 14px;margin:6px 0 0;font-size:14px"; a.setAttribute("download", m.name); d.appendChild(a); }
+      if (m.state === "sending" || m.state === "receiving") { const mt = document.createElement("div"); mt.className = "meter"; const i = document.createElement("i");
+        i.style.width = (100 * m.done / Math.max(1, m.pieces)) + "%"; mt.appendChild(i); d.appendChild(mt); }
+    }
+    sm.textContent = dmState(m);
+    if (m.state === "failed") sm.className = "bad";
+    // One that didn't get there: again, or out of the list
+    if (m.state === "failed" || (m.dir === "out" && m.state === "acked" && m.rcpt === 0)) {
+      if (m.dir === "out") { const a = document.createElement("a"); a.href = "#"; a.textContent = "Send again";
+        a.onclick = e => { e.preventDefault(); dmAgain(m.id); }; sm.appendChild(a); }
+      const x = document.createElement("a"); x.href = "#"; x.className = "del"; x.textContent = "Delete";
+      x.onclick = e => { e.preventDefault(); dmDelete(m.id); }; sm.appendChild(x); }
+    d.appendChild(sm); box.appendChild(d);
+  }
+  hid($("d-none"), msgs.length > 0); hid($("d-clear"), !msgs.length);
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+function dmErr(msg) { txt($("d-err"), msg || ""); hid($("d-err"), !msg); }
+// Something asked of the Pi: the page looks again at once, and often for the next few seconds (the radio's side
+// takes it within a quarter second)
+function dmLook() { dmRev = null; dmSoon = Date.now() + 4000; return dmPoll(); }
+async function dmDo(path, opts, after) { dmErr(""); try { await api(path, opts); if (after) after(); await dmLook(); } catch (e) { dmErr(e.message); toast(e.message); } }
+const dmAgain = id => dmDo("/api/dmr/msg/" + id + "/again", { body: {} });
+const dmDelete = id => dmDo("/api/dmr/msg/" + id, { method: "DELETE" });
+$("d-onoff").onclick = () => dmDo("/api/dmr/settings", { body: { on: !(DM && DM.settings.on) } });
+$("d-keep").onchange = async () => {
+  try { const j = await api("/api/dmr/settings", { body: { keep: $("d-keep").checked } }); if (DM) DM.settings = j.settings; dmErr(""); }
+  catch (e) { toast(e.message); $("d-keep").checked = !$("d-keep").checked; } };
+for (const [id, k] of [["d-peer", "peer_id"], ["d-pname", "peer_name"]]) $(id).addEventListener("change", async () => {
+  try { const j = await api("/api/dmr/settings", { body: { [k]: $(id).value } }); if (DM) DM.settings = j.settings; $(id).blur(); dmErr(""); }
+  catch (e) { toast(e.message); $(id).blur(); if (DM) $(id).value = DM.settings[k] || ""; } });
+function dmCount() { const n = new TextEncoder().encode($("d-text").value).length, max = DM ? DM.limits.text : 500;
+  hid($("d-count"), n < max - 100); txt($("d-count"), n + " / " + max); cls($("d-count"), "note" + (n > max ? " bad" : "")); }
+$("d-text").oninput = dmCount;
+$("d-send").onclick = () => dmDo("/api/dmr/send", { body: { text: $("d-text").value } }, () => { $("d-text").value = ""; dmCount(); });
+$("d-text").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("d-send").click(); } };
+$("d-clear").onclick = async e => { e.preventDefault();
+  if (await ask("Clear the messages and files here? What is going now stays.", "Clear", true)) dmDo("/api/dmr/msgs", { method: "DELETE" }); };
+$("d-size").querySelectorAll("button").forEach(b => b.onclick = () => { dmSize = b.dataset.z;
+  $("d-size").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); });
+function dmUpload(blob, name, extra) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData(); fd.append("file", blob, name);
+    for (const k in extra || {}) fd.append(k, extra[k]);
+    const x = new XMLHttpRequest(), bar = $("d-up"); x.open("POST", "/api/dmr/file"); x.setRequestHeader("X-Tramper", "1");
+    hid(bar, false); bar.firstChild.style.width = "0";
+    x.upload.onprogress = e => { if (e.lengthComputable) bar.firstChild.style.width = (90 * e.loaded / e.total) + "%"; };
+    x.onload = () => { hid(bar, true); let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 200 && j.ok) resolve(j); else reject(new Error(j.error || "It didn't go to the Pi")); };
+    x.onerror = () => { hid(bar, true); reject(new Error("It didn't go to the Pi: is the phone still on its Wi-Fi?")); };
+    x.send(fd);
+  });
+}
+$("d-photo").onchange = async () => {
+  const f = $("d-photo").files[0]; $("d-photo").value = ""; if (!f) return;
+  dmErr("");
+  try { await dmUpload(await smaller(f), "photo.jpg", { name: f.name, size: dmSize, orig_bytes: f.size }); dmLook(); }
+  catch (e) { dmErr(e.message); }
+};
+$("d-file").onchange = async () => {
+  const f = $("d-file").files[0]; $("d-file").value = ""; if (!f) return;
+  dmErr("");
+  if (f.size > 4 << 20 && !/^image\//.test(f.type)) { dmErr(f.name + " is " + kb(f.size) + ": a file over DMR data is " + (DM ? Math.round(DM.limits.file / 1024) : 24) + " KB packed at most."); return; }
+  try { await dmUpload(/^image\//.test(f.type) ? await smaller(f) : f, f.name, { name: f.name, size: dmSize, orig_bytes: f.size }); dmLook(); }
+  catch (e) { dmErr(e.message); }
+};
+for (const kind of ["link", "speed"]) $("d-t" + kind).onclick = () => {
+  const t = DM && DM.test, live = t && DM_LIVE.includes(t.state);
+  dmDo(live ? "/api/dmr/test/stop" : "/api/dmr/test", { body: live ? {} : { kind } });
+};
 
 // --- APRS: the stations the radio hears, on the map and in a list, and the messenger beside them ---
 const APRS_HZ = [144575000, 432575000];       // New Zealand's APRS channels (the band plan): 2 m and 70 cm
@@ -2750,7 +2979,8 @@ async function sumLoad() {
 const NEWS_ICON = { email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/>',
   aprs: '<path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/>',
   memo: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/>',
-  mailbox: '<path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/>' };
+  mailbox: '<path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/>',
+  dmr: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>' };
 function drawNews(items) {
   const key = JSON.stringify(items); if (key === drawNews.k) return; drawNews.k = key;
   const box = $("u-new"); box.textContent = "";
@@ -2771,10 +3001,12 @@ function openNews(it) {
   else if (it.kind === "memo") { go("s-msg"); mSeg("voice"); }
   else if (it.kind === "email") { go("s-msg"); mSeg("mail"); if (window.mailOpen) mailOpen(it.ref); }
   else if (it.kind === "mailbox") { go("s-pkt"); $("k-tabs").querySelector('[data-k="mail"]').click(); }
+  else if (it.kind === "dmr") go("s-dmr");
 }
 // More: a word on each row about how it stands
 function drawMore(j) {
   txt($("mo-pkt"), j.packet_on ? "On" : "Off");
+  txt($("mo-dmr"), j.dmr_on ? "On" : "Off");
   txt($("mo-aprs"), j.aprs_heard ? j.aprs_heard + " heard" : j.packet_on ? "Listening" : "");
   txt($("mo-wx"), j.bridge.service !== "active" ? "Stopped" : j.bridge.state === "connected" ? "Running" : "Running, no DROP");
   txt($("mo-call"), j.settings.callsign || "not set");
@@ -2928,12 +3160,12 @@ function drawHomeMail(j) {
     mb.ok ? "Signed in · read " + ago(Date.now() / 1000 - mb.t) + (mb.sent ? " · sent " + mb.sent : "") : "Didn't work " + ago(Date.now() / 1000 - mb.t) + ": " + mb.error);
   cls($("mh-state"), "note" + (mb && !mb.ok ? " warn" : ""));
   txt($("mh-call"), st.mycall ? st.mycall + "-" + st.home_ssid : "SSID " + st.home_ssid);
-  txt($("mh-mhz"), (+st.mhz).toFixed(3) + " MHz");
+  txt($("mh-mhz"), st.link === "dmr" ? "DMR data, the radio's channel" : (+st.mhz).toFixed(3) + " MHz");
   const lc = j.checkin;
   txt($("mh-heard"), lc && lc.t ? when(lc.t) + " · " + (lc.peer || "") : lc && ML_LIVE.includes(lc.state) ? "Now" : "None yet");
   if (document.activeElement !== $("mh-answer")) $("mh-answer").checked = !!st.answer;
   const field = st.field_call || (st.mycall ? st.mycall + "-7" : "your field station");
-  txt($("mh-anote"), st.answer ? "On: answers " + field + " only, on the mail channel" : "Off: check-ins get no answer");
+  txt($("mh-anote"), st.answer ? "On: answers " + field + " only, " + (st.link === "dmr" ? "over DMR data" : "on the mail channel") : "Off: check-ins get no answer");
   const wb = $("mh-wait"); wb.textContent = "";
   for (const m of h.wait)
     mlRow(wb, { who: m.name || m.frm, t: m.t, subject: m.subject, sub: [...attsText(m.atts), kb(m.bytes), Math.round(m.air_s) + " s on the air"].join(" · "),
@@ -3172,6 +3404,8 @@ const MS = { st: null, approved: [] };
 function ssidOptions(sel) { if (sel.options.length) return; for (let k = 0; k <= 15; k++) { const o = document.createElement("option"); o.value = k; o.textContent = k; sel.appendChild(o); } }
 async function mailSetLoad() {
   ssidOptions($("ms-fssid")); ssidOptions($("ms-hssid")); ssidOptions($("ms-rssid"));
+  // Over DMR data a check-in goes to the other station's radio: its DMR ID is DMR data's setting, shown here too
+  try { MS.peer = (await api("/api/dmr")).settings.peer_id || ""; } catch (e) { MS.peer = ""; }
   try { const j = await api("/api/mail/settings"); MS.st = j.settings; MS.approved = j.approved; drawMailSet(); } catch (e) { toast(e.message); }
 }
 function drawMailSet() {
@@ -3179,6 +3413,18 @@ function drawMailSet() {
   for (const b of $("ms-role").children) b.classList.toggle("on", b.dataset.r === role);
   hid($("ms-field"), role !== "field"); hid($("ms-home"), role !== "home"); hid($("ms-relayset"), role !== "relay");
   hid($("ms-limits"), role === "off");
+  // How a check-in travels: the field and the home say the same. The relay passes packets on, on FM alone
+  const dmr = st.link === "dmr";
+  hid($("ms-linkcard"), role !== "field" && role !== "home");
+  for (const b of $("ms-link").children) b.classList.toggle("on", b.dataset.v === (dmr ? "dmr" : "fm"));
+  txt($("ms-linknote"), dmr ?
+    "DMR data: the check-in goes over the DMR channel the radio is on, to your other station's radio (the DMR ID above, the same one as on the DMR data page). Both radios on the same DMR simplex channel, and both Pis set to DMR data here. " +
+    (role === "home" ? "This station keeps its radio in data mode to answer. " : "") + "Not through a relay. It hasn't been on the air yet: FM packet is the proven way." :
+    "FM packet: the check-in goes as 1200 baud packet on the mail channel below. Both Pis set the same here.");
+  for (const id of ["ms-fmhz", "ms-hmhz"]) hid($(id).closest("label"), dmr);
+  hid($("ms-peerbox"), !dmr);
+  if (document.activeElement !== $("ms-peer")) $("ms-peer").value = MS.peer || "";
+  hid($("ms-relay").closest(".card"), dmr);
   for (const b of $("ms-relay").children) b.classList.toggle("on", b.dataset.v === st.relay);
   hid($("ms-relaybox"), st.relay === "off");
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
@@ -3200,7 +3446,7 @@ function drawMailSet() {
   $("ms-fieldcall").placeholder = st.mycall ? st.mycall + "-7" : "ZL1ABC-7";
   txt($("ms-fnote"), st.mycall ? "This station is " + st.mycall + "-" + st.field_ssid + " when it checks in." :
     "The radio's callsign (Tools > APRS) goes with the SSID: the radio's on the cable when you check in.");
-  txt($("ms-hnote"), st.answer ? "This station answers your field station's check-ins on the mail channel, and only then: it never transmits on its own." :
+  txt($("ms-hnote"), st.answer ? "This station answers your field station's check-ins " + (dmr ? "on the DMR channel its radio is on" : "on the mail channel") + ", and only then: it never transmits on its own." :
     "Off: this station stays quiet, and check-ins get no answer.");
   const box = $("ms-approved"); box.textContent = "";
   for (const a of MS.approved) {
@@ -3229,6 +3475,10 @@ const MS_FIELDS = { "ms-homecall": "home_call", "ms-fssid": "field_ssid", "ms-fm
 for (const id in MS_FIELDS) $(id).onchange = () => mailSave({ [MS_FIELDS[id]]: $(id).value.trim() });
 $("ms-answer").onchange = () => mailSave({ answer: $("ms-answer").checked });
 for (const b of $("ms-relay").children) b.onclick = () => { if (b.dataset.v !== MS.st.relay) mailSave({ relay: b.dataset.v }); };
+for (const b of $("ms-link").children) b.onclick = () => { if (b.dataset.v !== (MS.st.link || "fm")) mailSave({ link: b.dataset.v }); };
+$("ms-peer").onchange = async () => {
+  try { MS.peer = (await api("/api/dmr/settings", { body: { peer_id: $("ms-peer").value } })).settings.peer_id || ""; $("ms-peer").blur(); drawMailSet(); }
+  catch (e) { toast(e.message); $("ms-peer").blur(); $("ms-peer").value = MS.peer || ""; } };
 $("ms-pw").onchange = async () => {
   const pw = $("ms-pw").value; if (!pw.trim()) return;
   if (await mailSave({ password: pw })) { $("ms-pw").value = ""; toast("App password kept on this Pi"); } };

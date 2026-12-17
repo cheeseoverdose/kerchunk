@@ -46,15 +46,16 @@ apt-get install -y python3-bleak python3-serial bluez rfkill \
 	alsa-utils dnsmasq-base iw poppler-utils ffmpeg codec2
 command -v nmcli >/dev/null || { echo "This needs Raspberry Pi OS Bookworm or newer (NetworkManager)."; exit 1; }
 
-echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, email by radio, codeplug"
-echo "   backups), the SSTV receiver, the panel, the home station's mailbox, and the hourly fetch (firmware builds,"
-echo "   NZART's maps)"
+echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, DMR data, email by radio,"
+echo "   codeplug backups), the SSTV receiver, the panel, the home station's mailbox, and the hourly fetch (firmware"
+echo "   builds, NZART's maps)"
 install -d /opt/tramper-pi
 install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py \
 	mail_home.py /opt/tramper-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
-	mail_format.py mail_filter.py map.js codeplug_edit.py aprs.py radio_aprs.py /opt/tramper-pi/
+	mail_format.py mail_filter.py map.js codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
+	dmr_store.py /opt/tramper-pi/
 install -d /opt/tramper-pi/maps             # the GPS page's map: the radio's own basemap and height map
 install -m 644 maps/basemap.bin maps/north-island.topo /opt/tramper-pi/maps/
 rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge

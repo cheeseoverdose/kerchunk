@@ -239,10 +239,10 @@ def webp(im, width, quality=40):
     return buf.getvalue(), scaled.width, scaled.height
 
 
-def fit_photo(im, budget):
-    """The photo as a WebP of at most budget bytes, as wide as that allows (at most 480 px), the best quality first:
-    (bytes, width, height), or None if even the smallest is too big"""
-    widths = [w for w in WIDTHS if w <= max(im.width, im.height // 2, WIDTHS[-1])]
+def fit_photo(im, budget, widths=WIDTHS):
+    """The photo as a WebP of at most budget bytes, as wide as that allows (at most 480 px, or the widest of widths),
+    the best quality first: (bytes, width, height), or None if even the smallest is too big"""
+    widths = [w for w in widths if w <= max(im.width, im.height // 2, widths[-1])]
     probe = webp(im, widths[0], QUALITIES[0])
     if len(probe[0]) <= budget:
         return probe

@@ -12,7 +12,8 @@
 # the radio's track, waypoints and courses to the Pi (radio_link.py, gps_store.py):
 # only the points it doesn't have yet, each time the cable goes in. No DROP needed for that.
 # And it runs packet radio through the radio and its APRS messages (radio_packet.py,
-# packet.py, packet_store.py), for the phone panel's Packet tab.
+# packet.py, packet_store.py), for the phone panel's Packet tab, and DMR data
+# (radio_dgram.py, dmr_link.py, dmr_store.py), for its DMR data page.
 #
 # On the radio: Tools > APRS > KISS on USB OFF (then it only talks back when asked).
 #
@@ -35,6 +36,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gps_store     # noqa: E402
+import dmr_store     # noqa: E402
 import packet_store  # noqa: E402
 import radio_link    # noqa: E402
 
@@ -213,6 +215,9 @@ async def main():
                     help="packet radio's store (default: /var/lib/tramper-pi/packet/packet.db on the Pi, else "
                          "tramper-packet.db here)")
     ap.add_argument("--no-packet", action="store_true", help="no packet radio or APRS messages")
+    ap.add_argument("--dmr-dir", default=None,
+                    help="DMR data's store (default: /var/lib/tramper-pi/dmr on the Pi, else tramper-dmr here)")
+    ap.add_argument("--no-dmr", action="store_true", help="no DMR data")
     ap.add_argument("--no-clock", action="store_true", help="leave the computer's clock alone")
     ap.add_argument("--no-drop", action="store_true", help="no Kestrel DROP: only the radio's GPS copy")
     a = ap.parse_args()
@@ -221,8 +226,9 @@ async def main():
     db = a.gps_db or (gps_store.DEFAULT_PATH if on_pi else "tramper-gps.db")
     pkt = None if a.no_packet else packet_store.Store(
         a.packet_db or (packet_store.DEFAULT_PATH if on_pi else "tramper-packet.db"))
+    dmr = None if a.no_dmr else dmr_store.Store(a.dmr_dir or (dmr_store.DEFAULT_DIR if on_pi else "tramper-dmr"))
     radio = radio_link.RadioLink(a.port, gps_store.Store(db), status, log, a.dry_run, clock=not a.no_clock,
-                                 packet_store=pkt)
+                                 packet_store=pkt, dmr_store=dmr)
     radio.start()
     led = Led()
     if a.no_drop:

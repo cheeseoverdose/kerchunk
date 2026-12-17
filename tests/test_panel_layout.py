@@ -175,8 +175,9 @@ class TestPanelStatus(unittest.TestCase):
     def test_status(self):
         j = self.get("/api/status").get_json()
         self.assertEqual([m["id"] for m in j["modes"]], ["robot36", "scottie1", "martin1", "pd120"])
-        self.assertEqual(set(j["unread"]), {"aprs", "mailbox", "memos", "email"})
+        self.assertEqual(set(j["unread"]), {"aprs", "mailbox", "memos", "email", "dmr"})
         self.assertIs(j["packet_on"], False)
+        self.assertIs(j["dmr_on"], False)
 
     def test_modes_under_the_most_on_air(self):
         self.assertTrue(all(tramper_pi.MODE_SECONDS[m] < tramper_pi.AIR_MAX_S for m in tramper_pi.SEND_MODES))

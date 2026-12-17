@@ -12,7 +12,8 @@ ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
 ExecStartPre=-/usr/bin/bluetoothctl power on
 ExecStart=/usr/bin/python3 /opt/tramper-pi/kestrel_serial_bridge.py
 # /run/kestrel-bridge/status.json: what it is doing, for the phone panel (tramper-pi.service);
-# /var/lib/tramper-pi/gps: the GPS copy; /var/lib/tramper-pi/packet: packet radio's store (the panel's too)
+# /var/lib/tramper-pi/gps: the GPS copy; /var/lib/tramper-pi/packet and /var/lib/tramper-pi/dmr: packet radio's and
+# DMR data's stores (the panel's too)
 RuntimeDirectory=kestrel-bridge
 StateDirectory=tramper-pi
 Environment=PYTHONUNBUFFERED=1

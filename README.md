@@ -37,6 +37,11 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   with Gmail, and a third as a relay between them where they can't hear each
   other (off unless you set one up). Each check-in stays under 2.5 minutes on
   the air each way; the format is published in [pi/README.md](pi/README.md#mail).
+- **DMR data**: messages, photos and small files between your two Tramper
+  Pis as DMR packet data through the radios, each piece acknowledged by the
+  other radio and sent again if it wasn't; nothing stays on the air more than
+  2.5 minutes, and the format is published in
+  [pi/README.md](pi/README.md#dmr-data).
 - **The radio itself**: NZART's repeater maps and 2 m / 70 cm band plan kept
   for the field; each new firmware build fetched from GitHub and installed
   from your phone; the codeplug backed up by itself and edited on the phone.

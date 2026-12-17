@@ -5,6 +5,12 @@
 # radio_packet.py runs the Service beside packet.py's engine and the voice memos: one queue of frames to the radio,
 # the frames heard.
 #
+# The same check-in also goes over DMR data, when the mail settings say so ("link": "dmr") on both stations: then
+# radio_dgram.py runs a second Service, and each frame below travels as one unconfirmed DMR datagram to the other
+# station's radio instead of as a packet on the FM mail channel (pi/README.md, Mail over DMR). Only the Service whose
+# way the settings name does anything. Nothing else differs but the frames' time on the air, and the relay, which is
+# FM's alone.
+#
 # Within the amateur licence: every frame is an AX.25 UI frame from our callsign (the radio sends no other), nothing is
 # encrypted (the emails are packed with deflate and WebP, published formats: mail_format.py), the first frames of a
 # check-in and of its answer say in plain text what they are and where the format is written up, and each station's
@@ -305,8 +311,11 @@ class Service:
     """Mail beside the packet engine. send(bytes) puts a frame in the driver's queue. store: a mail_store.Store, or
     the folder of one (opened once the panel made it: no mail until then)"""
 
-    def __init__(self, send, store, now=time.monotonic, wall=time.time, log=print):
+    def __init__(self, send, store, now=time.monotonic, wall=time.time, log=print, link="fm",
+                 frame_air=mf.frame_air_s):
         self._send, self.now, self.wall, self.log = send, now, wall, log
+        # How this one's frames travel, "fm" or "dmr", and a frame's time on the air that way (its bytes -> seconds)
+        self.link, self.frame_air_s = link, frame_air
         self._store, self.folder = (None, store) if isinstance(store, str) else (store, None)
         self.base = None            # our callsign without its SSID, from the radio
         self.s = None               # the check-in under way
@@ -333,8 +342,20 @@ class Service:
     def settings(self):
         return self.store.settings() if self.store is not None else dict(mail_store.DEFAULTS)
 
+    def active(self, st=None):
+        """Mail goes this Service's way: the other one (FM's, or DMR's) leaves the commands and the frames alone. A
+        relay passes packets on: its way is FM whatever the setting was left at"""
+        st = st or self.settings()
+        return ("fm" if st["role"] == "relay" else st.get("link", "fm")) == self.link
+
     def take_cmds(self):
-        return self.store.take_cmds() if self.store is not None else []
+        return self.store.take_cmds() if self.store is not None and self.active() else []
+
+    def email_air_s(self, nbytes):
+        """An email of nbytes on the air this way, in its pieces (mail_format.air_s is FM's)"""
+        n = mf.pieces(nbytes)
+        return sum(self.frame_air_s(mf.AX25_HEAD + mf.FRAME_HEAD + max(0, min(mf.PIECE, nbytes - i * mf.PIECE)))
+                   for i in range(n))
 
     def calls(self, st=None):
         """(us, them) as (call, ssid) for our role; ValueError saying what's missing"""
@@ -400,13 +421,16 @@ class Service:
         if self.s is not None or self.now() < self.draining:
             return True
         st = self.settings()
-        return st["role"] == "relay" or (st["role"] == "home" and bool(st["answer"]))
+        if not self.active(st):
+            return False
+        return (st["role"] == "relay" and self.link == "fm") or (st["role"] == "home" and bool(st["answer"]))
 
     def channel(self, ok):
         """The driver, each time it asks the radio: is it on the mail channel"""
         self.on_channel = ok
         if not ok and self.s is not None:
-            self._finish("failed", "The radio left the mail channel")
+            self._finish("failed", "The radio left the mail channel" if self.link == "fm" else
+                         "The radio's channel no longer takes data")
 
     def radio_idle(self):
         """The driver: the radio's queue is empty and it isn't sending (or packet mode is off: nothing more goes)"""
@@ -427,7 +451,7 @@ class Service:
     def _queue(self, kind, body=b"", piece=False):
         """One frame for this turn, if it fits: pieces keep RESERVE_S back and stay within the turn's TURN_S"""
         s = self.s
-        cost = mf.frame_air_s(mf.AX25_HEAD + 7 * len(s.via) + HEAD_LEN + len(body))
+        cost = self.frame_air_s(mf.AX25_HEAD + 7 * len(s.via) + HEAD_LEN + len(body))
         limit = s.budget - (RESERVE_S if piece else BYE_S if s.role == "field" and kind != BYE else 0.0)
         if s.tx_s + cost > limit + 1e-9 or (piece and s.turn_s + cost > TURN_S + 1e-9):
             return False
@@ -475,10 +499,10 @@ class Service:
         """Our O's flags, after our pieces this turn"""
         s = self.s
         f = 0 if any(o.todo() for o in s.out.values()) else NOTHING_MORE
-        if s.tx_s + mf.frame_air_s(mf.AX25_HEAD + mf.FRAME_HEAD + mf.PIECE) > s.budget - RESERVE_S:
+        if s.tx_s + self.frame_air_s(mf.AX25_HEAD + mf.FRAME_HEAD + mf.PIECE) > s.budget - RESERVE_S:
             f |= NO_PIECES
         # Another turn needs an over with its report: after this over, is there air for one
-        if s.tx_s + 2 * mf.frame_air_s(27 + len(report_body([(0, 1, range(4))] * len(s.inn)))) > \
+        if s.tx_s + 2 * self.frame_air_s(27 + len(report_body([(0, 1, range(4))] * len(s.inn)))) > \
                 s.budget - (BYE_S if s.role == "field" else 0.0):
             f |= LAST
         return f
@@ -599,13 +623,16 @@ class Service:
         if st["role"] != "field":
             raise ValueError("Only the field station checks in")
         me, peer = self.calls(st)
-        relay = self.relay_of(st, me, peer)
-        if st["relay"] == "always":
-            ways = [relay]
-        elif st["relay"] == "auto":
-            ways = [relay, None] if self.store.get("path") == "relay" else [None, relay]
+        if self.link != "fm":
+            ways = [None]           # the relay passes on packets: over DMR data a check-in goes directly
         else:
-            ways = [None]
+            relay = self.relay_of(st, me, peer)
+            if st["relay"] == "always":
+                ways = [relay]
+            elif st["relay"] == "auto":
+                ways = [relay, None] if self.store.get("path") == "relay" else [None, relay]
+            else:
+                ways = [None]
         return self._call(st, me, peer, ways)
 
     def _call(self, st, me, peer, ways, spent=0.0, started=None):
@@ -623,7 +650,7 @@ class Service:
             if len(man) >= MAX_EMAILS:
                 break
             blob = bytes(self.store.raw(m["id"])["blob"] or b"")
-            cost = mf.air_s(len(blob))
+            cost = self.email_air_s(len(blob))
             if not blob or cost > room:
                 continue
             room -= cost
@@ -800,7 +827,7 @@ class Service:
         rows = db.execute("SELECT id, blob, bytes, name, frm, subject FROM msgs WHERE box = 'wait' ORDER BY id"
                           ).fetchall()
         for r in sorted(rows, key=lambda r: (0 if (r["id"] & 0xFFFF) in want else 1, r["id"])):
-            cost = mf.air_s(r["bytes"] or 0)
+            cost = self.email_air_s(r["bytes"] or 0)
             if r["blob"] and cost <= room and len(s.out) < MAX_EMAILS:
                 room -= cost
                 o = Outbound(r["id"], r["blob"], (r["name"] or r["frm"] or "")[:30], (r["subject"] or "")[:40])
@@ -914,8 +941,10 @@ class Service:
         if m is None or self.store is None:
             return
         st = self.settings()
+        if not self.active(st):
+            return          # mail goes the other way on this Pi: frames that came this way aren't answered
         if st["role"] == "relay":
-            return self._relay(m, f, st)
+            return self._relay(m, f, st) if self.link == "fm" else None
         try:
             me, them = self.calls(st)
         except (ValueError, ax25.FrameError):
@@ -1047,7 +1076,7 @@ class Service:
         """The turn heard is over: on to the other side, within the relay's own time on the air"""
         s = self.s
         for raw in s.buf:
-            cost = mf.frame_air_s(len(raw))
+            cost = self.frame_air_s(len(raw))
             if s.tx_s + cost > s.budget + 1e-9:
                 s.buf, s.buf_from = [], None
                 return self._finish("failed", "The relay's time on the air for this check-in ran out")
@@ -1063,7 +1092,7 @@ class Service:
 
     def _heard(self, m, f):
         s = self.s
-        s.rx_s += mf.frame_air_s(mf.AX25_HEAD + HEAD_LEN + len(m["body"]) + 14 * len(f.digis))
+        s.rx_s += self.frame_air_s(mf.AX25_HEAD + HEAD_LEN + len(m["body"]) + 14 * len(f.digis))
         s.last_heard, s.heard = self.now(), True
         s.expect = s.last_heard + m["left"] * FRAME_S + QUIET_S
 
@@ -1139,7 +1168,9 @@ class Service:
                 self._field_turn()      # the home's O was lost: its turn is over
         elif not s.via:
             if now - s.on_air_t >= WAIT_S:
-                self._again("No answer from the home station: is it on, on the mail channel, and in range?")
+                self._again("No answer from the home station: is it on, %s, and in range?" % (
+                    "on the mail channel" if self.link == "fm" else
+                    "on the same DMR channel, with its mail set to DMR data too"))
         # Through the relay: it passes our turn on, the home answers, it passes that on, each in its own time
         elif s.home_end is not None:
             if now >= s.home_end + WAIT_S:
