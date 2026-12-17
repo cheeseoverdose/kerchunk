@@ -715,6 +715,22 @@ def mail_summary_items():
                 for m in mail().box("in", limit=20) if not m["read"]]
 
 
+def checkin_now(db):
+    """The check-in as the page shows it. One the radio's side stopped telling about is over: the bridge isn't running
+    (it takes the panel's ask within a second or two), or it stopped partway"""
+    c = db.get("checkin")
+    if c and c.get("state") in LIVE:
+        asked = c["state"] == "asked"
+        if time.time() - (c.get("at") or c.get("t0") or 0) > (30 if asked else 90):
+            why = "The radio's side didn't answer: is the cable's bridge running (More > Weather station)?" if asked \
+                else "The check-in stopped: the radio's side went quiet"
+            c = dict(c, state="failed", error=why, step=why, t=time.time())
+            db.put("checkin", c, bump="checkin")
+            if c.get("role") == "field":
+                db.put("last_checkin", c)
+    return c
+
+
 def mail_public(st, db):
     """The settings for the page: never the password, only whether there is one"""
     out = dict(st)
@@ -727,7 +743,7 @@ def mail_status_kw():
     with mail_lock:
         db = mail()
         st = db.settings()
-        out = {"role": st["role"], "home_call": st["home_call"], "unread": db.unread(), "checkin": db.get("checkin"),
+        out = {"role": st["role"], "home_call": st["home_call"], "unread": db.unread(), "checkin": checkin_now(db),
                "last": db.get("last_checkin"), "revs": db.revs(), "outbox": len(db.box("out")),
                "ready": st["role"] == "field" and bool(st["home_call"])}
         if st["role"] == "home":
@@ -765,7 +781,7 @@ def api_mail():
     with mail_lock:
         db = mail()
         st = db.settings()
-        out = {"settings": mail_public(st, db), "revs": db.revs(), "checkin": db.get("checkin"),
+        out = {"settings": mail_public(st, db), "revs": db.revs(), "checkin": checkin_now(db),
                "last": db.get("last_checkin")}
         if st["role"] == "home":
             out["home"] = {"mailbox": db.get("mailbox"), "wait": db.box("wait", limit=50),
@@ -1070,10 +1086,10 @@ def api_mail_checkin():
         st = db.settings()
         if st["role"] != "field" or not st["home_call"]:
             raise ValueError("Set mail up first (More > Mail)")
-        if (db.get("checkin") or {}).get("state") in LIVE:
+        if (checkin_now(db) or {}).get("state") in LIVE:
             raise ValueError("A check-in is under way")
         db.put("checkin", {"role": "field", "state": "asked", "step": "Asking the radio", "t0": time.time(),
-                           "tx_s": 0, "budget": st["checkin_s"]}, bump="checkin")
+                           "at": time.time(), "tx_s": 0, "budget": st["checkin_s"]}, bump="checkin")
         db.add_cmd("checkin")
     return ok()
 

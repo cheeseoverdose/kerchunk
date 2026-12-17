@@ -463,7 +463,8 @@ class Service:
         if s is None or self.store is None:
             return
         p = {"role": s.role, "state": s.state, "step": self._step(), "peer": ax25.call_text(*s.peer),
-             "t0": self.wall() - (self.now() - s.started), "tx_s": round(s.tx_s, 1), "budget": s.budget}
+             "t0": self.wall() - (self.now() - s.started), "at": self.wall(), "tx_s": round(s.tx_s, 1),
+             "budget": s.budget}
         p.update(self._counts())
         self.store.put("checkin", p, bump="checkin")
 

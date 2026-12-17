@@ -138,6 +138,15 @@ class TestPanelMail(unittest.TestCase):
         self.post("/api/mail/cancel")
         self.assertEqual(self.db.get("checkin")["state"], "stopped")
         self.assertEqual([k for k, _ in self.db.take_cmds()], ["checkin", "cancel"])
+        self.db.put("checkin", None)
+        # Asked, and nothing took it (the bridge isn't running): over after half a minute, saying so
+        self.assertEqual(self.post("/api/mail/checkin").status_code, 200)
+        c = self.db.get("checkin")
+        self.db.put("checkin", dict(c, at=c["at"] - 40, t0=c["t0"] - 40))
+        s = self.get("/api/status").get_json()["mail"]
+        self.assertEqual(s["checkin"]["state"], "failed")
+        self.assertIn("bridge running", s["last"]["error"])
+        self.assertEqual(self.post("/api/mail/checkin").status_code, 200)       # and a new one may start
         self.post("/api/mail/settings", {"role": "off"})
         self.assertEqual(self.post("/api/mail/checkin").status_code, 400)
 

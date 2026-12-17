@@ -333,8 +333,8 @@ class Driver:
             self.mail_pending = self.now()
             self.next_poll = 0.0
             self.mail.store.put("checkin", {"role": "field", "state": "starting", "step": "Turning packet on",
-                                            "t0": self.wall(), "tx_s": 0, "budget": self.mail.settings()["checkin_s"]},
-                                bump="checkin")
+                                            "t0": self.wall(), "at": self.wall(), "tx_s": 0,
+                                            "budget": self.mail.settings()["checkin_s"]}, bump="checkin")
         except (ValueError, packet.ax25.FrameError) as ex:
             self._mail_refuse(str(ex))
 
