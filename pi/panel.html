@@ -979,6 +979,7 @@ body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
   </div>
   <div class="card">
     <div class="row"><button id="reboot">Restart</button><button class="danger" id="poweroff">Shut down</button></div>
+    <p class="note warn" id="p-power" hidden></p>
     <p class="note">Shut down before you pull the power, unless the SD card was made read-only.</p>
   </div>
 </section>
@@ -2471,9 +2472,12 @@ function drawPi(p) {
   $("p-card").textContent = p.card || "none: plug in a USB sound card"; $("p-card").className = p.card ? "" : "warn";
   $("p-ip").textContent = (p.addresses || []).join(" ");
   if (p.name) document.querySelectorAll(".pname").forEach(e => { e.textContent = p.name; });
+  txt($("p-power"), p.power_error || ""); hid($("p-power"), !p.power_error);     // systemctl said no: why
 }
-$("reboot").onclick = async () => await ask("Restart the Pi? This page comes back in about a minute.", "Restart") && api("/api/system/reboot", { body: {} }).then(() => toast("Restarting…"));
-$("poweroff").onclick = async () => await ask("Shut the Pi down? Wait for its green light to stop before pulling the power.", "Shut down", true) && api("/api/system/poweroff", { body: {} }).then(() => toast("Shutting down…"));
+$("reboot").onclick = async () => await ask("Restart the Pi? This page comes back in about a minute.", "Restart") &&
+  api("/api/system/reboot", { body: {} }).then(() => toast("Restarting…")).catch(e => toast(e.message));
+$("poweroff").onclick = async () => await ask("Shut the Pi down? Wait for its green light to stop before pulling the power.", "Shut down", true) &&
+  api("/api/system/poweroff", { body: {} }).then(() => toast("Shutting down…")).catch(e => toast(e.message));
 
 // --- Summary: the radio, the GPS, the weather and packet at a glance, and what's new ---
 let sumT = 0;

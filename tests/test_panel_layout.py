@@ -12,6 +12,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TMP = tempfile.TemporaryDirectory()
 os.environ["TRAMPER_PI_DATA"] = TMP.name
@@ -86,6 +87,32 @@ class TestPanelStatus(unittest.TestCase):
 
     def post(self, path, body=None):
         return self.c.post(path, json=body or {}, base_url="http://localhost")
+
+    def test_restart_and_shut_down(self):
+        # The Pi page's two buttons: systemctl reboot or poweroff a second after the answer (run here at once, and
+        # stood in for); only from the panel; if systemctl says no, the Pi page says why
+        ran = []
+
+        class Now:
+            def __init__(self, delay, fn, args=()):
+                self.fn, self.args = fn, args
+
+            def start(self):
+                self.fn(*self.args)
+        answers = {"poweroff": (1, "Failed to power off system via logind: Access denied")}
+        with mock.patch.object(tramper_pi.threading, "Timer", Now), \
+                mock.patch.object(tramper_pi, "run", lambda *cmd, **kw: (ran.append(cmd), answers.get(cmd[-1], (0, "")))[1]):
+            for action in ("reboot", "poweroff"):
+                r = self.c.post("/api/system/" + action, json={}, base_url="http://localhost")
+                self.assertEqual(r.status_code, 403, action)                # not from the panel: refused
+                r = self.c.post("/api/system/" + action, json={}, headers={"X-Tramper": "1"}, base_url="http://localhost")
+                self.assertEqual(r.get_json(), {"ok": True}, action)
+            self.assertEqual([c for c in ran if c[0] == "systemctl"], [("systemctl", "reboot"), ("systemctl", "poweroff")])
+            self.assertEqual(tramper_pi.pi_status()["power_error"],
+                             "Didn't shut down: Failed to power off system via logind: Access denied")
+            self.assertEqual(self.c.post("/api/system/halt", headers={"X-Tramper": "1"}, base_url="http://localhost").status_code, 404)
+            self.c.post("/api/system/reboot", json={}, headers={"X-Tramper": "1"}, base_url="http://localhost")
+            self.assertNotIn("power_error", tramper_pi.pi_status())          # that one went
 
     def test_status(self):
         j = self.get("/api/status").get_json()

@@ -1335,6 +1335,8 @@ def pi_status():
     code, out = run("timedatectl", "show", "-p", "NTPSynchronized", "--value")
     st["clock_synced"] = out.strip() == "yes"
     st["card"] = sound_card()[1]
+    if _power["error"] and time.time() - _power["t"] < 300:
+        st["power_error"] = ("Didn't restart: " if _power["action"] == "reboot" else "Didn't shut down: ") + _power["error"]
     return st
 
 
@@ -2036,11 +2038,27 @@ def api_clock():
     return ok(set=code == 0)
 
 
+_power = {"action": None, "error": None, "t": 0.0}
+
+
+def power(action):
+    """Restart or shut down: systemctl, as root (the panel's service). If it didn't, why, for the Pi page"""
+    code, out = run("systemctl", action)
+    if code != 0:
+        _power.update(action=action, error=out or "systemctl %s failed" % action, t=time.time())
+        print("The Pi: systemctl %s didn't: %s" % (action, out), flush=True)
+
+
 @app.route("/api/system/<action>", methods=["POST"])
 def api_system(action):
+    """Restart or shut down the Pi, a second after the answer has gone. Only from the panel (X-Tramper, as on the
+    radio's routes): a page from anywhere else can't send that without asking the Pi first, and the Pi never agrees"""
     if action not in ("reboot", "poweroff"):
         abort(404)
-    threading.Timer(1.0, run, args=("systemctl", action)).start()
+    if request.headers.get("X-Tramper") != "1":
+        return jsonify(ok=False, error="Only from the Tramper Pi panel"), 403
+    _power.update(action=action, error=None, t=time.time())
+    threading.Timer(1.0, power, args=(action,)).start()
     return ok()
 
 
