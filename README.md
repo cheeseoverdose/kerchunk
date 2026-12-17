@@ -15,7 +15,9 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
 - **SSTV both ways**: send a photo or a test pattern from your phone (the radio
   keys and sends it itself through the programming cable, or through a sound
   card and the APRS-K1 cable), and keep every picture the radio hears or
-  sends, decoded in colour.
+  sends, decoded in colour. Through the sound card it works with other radios
+  with the 2-pin jack too (a KG-UV8D, a UV-5R), keyed by their VOX; FM voice
+  memos as well. What only the DM-32UV can do greys while it isn't plugged in.
 - **The radio's GPS copy**: its tracks, waypoints and courses, copied to the
   Pi whenever the programming cable is in, as GPX files and each day on the
   radio's own topographic map (contours, DOC tracks and huts), offline.

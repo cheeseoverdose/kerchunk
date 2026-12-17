@@ -109,6 +109,7 @@ DEFAULTS = {
     "level": 40,            # % of full scale out of the sound card: start low, raise it while a friend listens
     "fsk_id": True,         # the callsign as FSK after the picture (MMSSTV and most apps show it)
     "countdown": 3,         # seconds to pick up the radio and hold PTT
+    "vox": False,           # the radio keys itself on the sound card's audio (VOX on: a KG-UV8D, a UV-5R): no PTT to hold
     "send_via": "auto",     # auto, radio (the programming cable), card (the sound card and the APRS-K1 cable)
 }
 VIA = ("auto", "radio", "card")
@@ -154,6 +155,8 @@ def save_settings(new):
         s["level"] = max(5, min(100, int(new["level"])))
     if "countdown" in new:
         s["countdown"] = max(0, min(10, int(new["countdown"])))
+    if "vox" in new:
+        s["vox"] = bool(new["vox"])
     if "send_via" in new:
         if new["send_via"] not in VIA:
             raise ValueError("Send through: auto, radio or card")
@@ -405,7 +408,8 @@ def sound_card():
 
 
 class Sender:
-    """One picture (or test tone) at a time: prepare the audio, count down for PTT, play it."""
+    """One picture, voice memo or test tone at a time through the sound card: prepare the audio, count down for PTT
+    (none with VOX: the radio keys itself on the sound), play it. A picture may go through the radio instead"""
 
     def __init__(self):
         self.st = {"state": "idle"}
@@ -423,13 +427,14 @@ class Sender:
     def busy(self):
         return self.st["state"] in ("preparing", "countdown", "sending")
 
-    def start(self, kind, pid=None, mode=None):
+    def start(self, kind, pid=None, mode=None, memo=None):
+        """kind: "picture" (pid, mode), "tone", or "memo" (pid: the recording, memo: its row in the memos list)"""
         with lock:
             if self.busy():
                 raise ValueError("Already sending")
             self.cancel = False
             self.st = {"state": "preparing", "kind": kind, "photo": pid, "mode": mode}
-        threading.Thread(target=self._run, args=(kind, pid, mode), daemon=True).start()
+        threading.Thread(target=self._run, args=(kind, pid, mode, memo), daemon=True).start()
 
     def stop(self):
         self.cancel = True
@@ -437,16 +442,20 @@ class Sender:
         if p and p.poll() is None:
             p.terminate()
 
-    def _run(self, kind, pid, mode):
+    def _run(self, kind, pid, mode, memo=None):
         s = load_settings()
-        if kind != "tone" and send_path(s) == "radio":
+        if kind == "picture" and send_path(s) == "radio":
             return self._run_radio(pid, mode, s)
+        im = None
         try:
             gain = s["level"] / 100.0
             if kind == "tone":                          # 1900 Hz, the middle of the picture's tones
                 t = np.arange(int(RATE * 5)) / RATE
                 pcm = np.sin(2 * np.pi * 1900 * t)
                 title = "Test tone"
+            elif kind == "memo":
+                pcm, title = memo_audio(pid, s), "Voice memo"
+                self._memo(memo, state="preparing")
             else:
                 cls, title = MODES[mode]
                 im = picture(pid, mode, s)
@@ -465,29 +474,38 @@ class Sender:
                 w.writeframes(pcm.tobytes())
             seconds = len(pcm) / RATE
             device, card = sound_card()
-            start = time.time() + s["countdown"]
+            start = time.time() + (0 if s["vox"] else s["countdown"])
             open(SENDING_FLAG, "w").close()
-            self.st.update(state="countdown", title=title, seconds=round(seconds, 1), start=start, card=card)
+            self.st.update(state="countdown", title=title, seconds=round(seconds, 1), start=start, card=card, vox=s["vox"])
             while time.time() < start:
                 if self.cancel:
                     raise InterruptedError
                 time.sleep(0.05)
             self.st.update(state="sending", start=time.time())
             sent_at = time.time()
+            self._memo(memo, state="sending", done=0, total=round(seconds))
             self.proc = subprocess.Popen(["aplay", "-q", "-D", device, wav_path],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            err = self.proc.communicate()[1].decode(errors="replace").strip()
-            if kind != "tone" and (not self.cancel or time.time() - sent_at > seconds / 4):
+            while self.proc.poll() is None:         # the memo's progress on the Voice tab, a second at a time
+                try:
+                    self.proc.wait(1.0)
+                except subprocess.TimeoutExpired:
+                    self._memo(memo, done=min(round(seconds), round(time.time() - sent_at)))
+            err = self.proc.stderr.read().decode(errors="replace").strip()
+            if kind == "picture" and (not self.cancel or time.time() - sent_at > seconds / 4):
                 keep_sent(im, title, sent_at, not self.cancel and self.proc.returncode == 0)
             if self.cancel:
                 raise InterruptedError
             if self.proc.returncode != 0:
                 raise RuntimeError(err or "aplay failed")
             self.st.update(state="done", finished=time.time())
+            self._memo(memo, state="sent", done=round(seconds))
         except InterruptedError:
             self.st.update(state="stopped", finished=time.time())
+            self._memo(memo, state="stopped", error="Stopped on the panel")
         except Exception as e:
             self.st.update(state="error", error=str(e), finished=time.time())
+            self._memo(memo, state="error", error=str(e))
         finally:
             self.proc = None
             try:
@@ -495,6 +513,13 @@ class Sender:
             except OSError:
                 pass
 
+
+    @staticmethod
+    def _memo(mid, **kw):
+        """A memo's row in the memos list (the Voice tab), as it goes through the sound card"""
+        if mid is not None:
+            with pkt_lock:
+                pkt().memo_set(mid, **kw)
 
     def _run_radio(self, pid, mode, s):
         """Through the programming cable: the bridge hands the picture to the radio, which keys and sends it"""
@@ -542,6 +567,68 @@ class Sender:
             self.st.update(state="done" if done else "stopped", finished=time.time())
         except Exception as e:
             self.st.update(state="error", error=str(e), finished=time.time())
+
+
+# --- A voice memo through the sound card (a radio with VOX, or any radio with PTT held): its recording, a tone first
+# for VOX to key on (the first part of what it hears goes before the radio is on the air), then your callsign in Morse
+VOX_LEAD_S = 0.5            # 1 kHz at half the level: VOX keys on it
+MORSE = {"A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.", "G": "--.", "H": "....", "I": "..",
+         "J": ".---", "K": "-.-", "L": ".-..", "M": "--", "N": "-.", "O": "---", "P": ".--.", "Q": "--.-", "R": ".-.",
+         "S": "...", "T": "-", "U": "..-", "V": "...-", "W": ".--", "X": "-..-", "Y": "-.--", "Z": "--..",
+         "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-", "5": ".....", "6": "-....",
+         "7": "--...", "8": "---..", "9": "----.", "/": "-..-."}
+
+
+def morse(text, wpm=20, hz=750, rate=RATE):
+    """Text as Morse at wpm (PARIS timing), a tone with soft edges: float samples"""
+    dot = int(rate * 1.2 / wpm)
+    ramp = np.minimum(1, np.minimum(np.arange(dot), np.arange(dot)[::-1]) / max(1, int(rate * 0.005)))
+    out = []
+    for i, word in enumerate(text.upper().split()):
+        if i:
+            out.append(np.zeros(dot * 4))           # 7 dots between words (3 after the letter, 4 more)
+        for ch in word:
+            for j, sym in enumerate(MORSE.get(ch, "")):
+                n = dot * (3 if sym == "-" else 1)
+                t = np.arange(n) / rate
+                env = np.ones(n)
+                k = min(len(ramp) // 2, n // 2)
+                env[:k], env[n - k:] = ramp[:k], ramp[len(ramp) - k:]
+                out += [np.sin(2 * np.pi * hz * t) * env, np.zeros(dot)]
+            out.append(np.zeros(dot * 2))           # 3 dots between letters
+    return np.concatenate(out) if out else np.zeros(0)
+
+
+def memo_audio(rid, s):
+    """A recording ready for the sound card: VOX's tone (with VOX), the memo at full level, a pause, DE and the
+    callsign in Morse. Float samples at RATE"""
+    if not s["callsign"]:
+        raise ValueError("Put your callsign in first: More > Callsign and pictures")
+    with wave.open(os.path.join(rec_dir(rid), "memo.wav")) as w:
+        rate, raw = w.getframerate(), w.readframes(w.getnframes())
+    pcm = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    pcm = np.interp(np.arange(int(len(pcm) * RATE / rate)) * rate / RATE, np.arange(len(pcm)), pcm)
+    peak = float(np.max(np.abs(pcm))) if len(pcm) else 0.0
+    if peak > 0:
+        pcm = pcm * (0.9 / peak)
+    parts = []
+    if s["vox"]:
+        t = np.arange(int(RATE * VOX_LEAD_S)) / RATE
+        parts.append(0.5 * np.sin(2 * np.pi * 1000 * t))
+    parts += [pcm, np.zeros(int(RATE * 0.4)), 0.7 * morse("DE " + s["callsign"]), np.zeros(int(RATE * 0.2))]
+    out = np.concatenate(parts)
+    if len(out) / RATE > AIR_MAX_S:
+        raise ValueError("Too long for one go on the air")
+    return out
+
+
+def memo_path(s):
+    """radio or card, for a memo on FM: Auto takes the radio when it answers on the cable and can play memos"""
+    if s["send_via"] != "auto":
+        return s["send_via"]
+    st = bridge_status()
+    up = (st.get("gps") or {}).get("state") in ("connected", "copying", "up to date")
+    return "radio" if up and (st.get("voice") or {}).get("supported") else "card"
 
 
 # How long each mode takes on the air (the panel's progress before the radio says how far it is)
@@ -1802,9 +1889,11 @@ def api_memos():
         db = pkt()
         memos, rev, mycall = db.memo_list(), db.revs().get("memos", 0), db.get("mycall")
     st = bridge_status()
+    s = load_settings()
     return jsonify(recordings=list_recordings(), memos=memos, rev=rev, mycall=mycall, codec=voice_memo.have_codec(),
                    ffmpeg=voice_memo.have_ffmpeg(), packet=st.get("packet"), voice=st.get("voice_tx"),
-                   radio_voice=st.get("voice"), max_s=voice_memo.MAX_S)
+                   radio_voice=st.get("voice"), max_s=voice_memo.MAX_S, fm_via=memo_path(s), vox=s["vox"],
+                   callsign=s["callsign"])
 
 
 @app.route("/api/memos", methods=["POST"])
@@ -1885,10 +1974,22 @@ def api_memo_packet(rid):
 
 @app.route("/api/memos/rec/<rid>/fm", methods=["POST"])
 def api_memo_fm(rid):
-    """Send a recording on FM: the radio plays it on its channel, then its callsign in Morse (radio_voice.py)"""
+    """Send a recording on FM: the radio plays it on its channel, then its callsign in Morse (radio_voice.py); or,
+    with no DM-32UV on the cable (or Send through set to the sound card), the sound card plays it into whichever radio
+    is on the APRS-K1 cable, keyed by its VOX or your PTT, the Morse from here"""
     folder = rec_dir(rid)
     with open(os.path.join(folder, "meta.json")) as f:
         meta = json.load(f)
+    s = load_settings()
+    if memo_path(s) == "card":
+        if not s["callsign"]:
+            raise ValueError("Put your callsign in first: More > Callsign and pictures")
+        if sender.busy():
+            raise ValueError("The sound card is sending already")
+        with pkt_lock:
+            mid = pkt().memo_add("out", "fm", rec=rid, ms=meta["ms"], state="queued")
+        sender.start("memo", pid=rid, memo=mid)
+        return ok(id=mid, via="card", vox=s["vox"])
     os.makedirs(VOICE_SPOOL, exist_ok=True)
     if os.path.exists(os.path.join(VOICE_SPOOL, "job.json")):
         raise ValueError("A memo is waiting to go on FM already")
@@ -1898,11 +1999,13 @@ def api_memo_fm(rid):
     with open(os.path.join(VOICE_SPOOL, "job.json.part"), "w") as f:
         json.dump({"id": mid, "rec": rid, "ms": meta["ms"]}, f)
     os.replace(os.path.join(VOICE_SPOOL, "job.json.part"), os.path.join(VOICE_SPOOL, "job.json"))
-    return ok(id=mid)
+    return ok(id=mid, via="radio")
 
 
 @app.route("/api/memos/fm/stop", methods=["POST"])
 def api_memo_fm_stop():
+    if sender.busy() and sender.st.get("kind") == "memo":
+        sender.stop()
     os.makedirs(VOICE_SPOOL, exist_ok=True)
     with open(os.path.join(VOICE_SPOOL, "cancel"), "w"):
         pass

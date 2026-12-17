@@ -77,6 +77,7 @@ input[type=text], input[type=email], input[type=password], input[type=search] { 
 input[type=range] { width:100%; accent-color:var(--accent); }
 .check { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--line); }
 .check input { width:26px; height:26px; flex:none; accent-color:var(--accent); }
+.check small { display:block; color:var(--dim); font-size:13px; margin-top:2px; }
 .note { color:var(--dim); font-size:14px; margin:8px 0 0; }
 .portal { background:#1f2b23; border:1px solid var(--accent); border-radius:var(--radius); padding:10px 12px;
   margin:0 0 14px; font-size:14px; }
@@ -231,6 +232,10 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 .att button.x { flex:none; width:44px; min-height:44px; padding:0; background:none; color:var(--dim); font-size:22px; font-weight:400; }
 .msgbody { white-space:pre-wrap; word-break:break-word; font-size:16px; margin:10px 0; }
 
+/* What needs the DM-32UV on the programming cable: grey while it isn't there, a line saying so where it matters */
+body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
+.dm32note { display:none; color:var(--warn); } body.no-dm32 .dm32note { display:block; }
+
 /* The APRS page: its state and Listen, the map, the one picked, the list or the messenger */
 .ap-head { display:flex; align-items:center; gap:12px; padding:12px 14px; }
 .ap-head b { display:block; font-size:17px; } .ap-head small { display:block; color:var(--dim); font-size:13px; margin-top:2px; }
@@ -323,14 +328,15 @@ svg.prof text { fill:var(--dim); font-size:11px; }
       <a href="#" data-go="s-gps"><svg class="ic" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="14" rx="2"/><path d="M14 7V3M10 12h4M10 15h4"/></svg><span class="grow">Radio</span><span class="val" id="u-radio">–</span></a>
       <a href="#" data-go="s-gps"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg><span class="grow">GPS</span><span class="val" id="u-gps">–</span></a>
       <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather</span><span class="val" id="u-wx">–</span></a>
-      <label><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet</span><span class="val" id="u-pkt">–</span><input type="checkbox" id="u-pkton"></label>
+      <label><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet</span><span class="val" id="u-pkt">–</span><input type="checkbox" id="u-pkton" data-dm32></label>
     </div>
   </div>
   <div class="col">
     <div class="card" id="u-newcard" hidden><h2>New</h2><div class="news" id="u-new"></div></div>
     <p class="note center" id="u-nonew" hidden style="margin:0 0 14px">Nothing new.</p>
     <div id="u-mail" hidden>
-      <button class="primary wide" id="u-checkin">Check in now</button>
+      <button class="primary wide" id="u-checkin" data-dm32>Check in now</button>
+      <p class="note dm32note">Checking in needs the DM-32UV on the programming cable.</p>
       <p class="note center" id="u-mailnote" style="margin:6px 0 14px"></p>
     </div>
   </div>
@@ -358,6 +364,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
       <label class="field" id="k-tofield" hidden><span>To: a callsign with its SSID, like ZL1ABC-7</span><input id="k-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-7"></label>
       <div class="bubbles" id="k-bubs"></div>
       <div class="inline"><input id="k-text" type="text" maxlength="67" placeholder="Message" autocomplete="off"><button class="primary" id="k-send">Send</button></div>
+      <p class="note dm32note">Yours wait here until the DM-32UV is on the programming cable, then go.</p>
       <p class="note" id="k-count" style="text-align:right;margin-top:4px"></p>
       <div class="check"><span>Ask for delivery</span><input id="k-ack" type="checkbox" checked></div>
       <div class="check"><span>Add my GPS position</span><input id="k-pos" type="checkbox"></div>
@@ -373,7 +380,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     <div id="ml-on" class="msplit" hidden>
       <div id="ml-list">
         <div id="ml-field">
-          <div class="row"><button class="primary" id="ml-checkin">Check in now</button><button id="ml-write">Write</button></div>
+          <div class="row"><button class="primary" id="ml-checkin" data-dm32>Check in now</button><button id="ml-write">Write</button></div>
           <p class="note center" id="ml-last" style="margin:6px 0 14px"></p>
           <div class="card" id="ml-progress" hidden>
             <div class="hd"><h2 id="ml-pt" style="margin:0">Check-in</h2><span><b id="ml-pclock" style="font-size:20px"></b> <span class="note" style="margin:0">on the air so far</span></span></div>
@@ -475,7 +482,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
         <p class="note" id="v-air"></p>
       </div>
       <div id="v-fm" hidden>
-        <p class="note">The radio plays it on the channel it's on, at that channel's power, then sends your callsign in Morse. No PTT to hold. Pick an FM channel you may talk on first; PTT on the radio stops it.</p>
+        <p class="note" id="v-fmhow"></p>
         <p class="note warn" id="v-fmnote" hidden></p>
         <p class="note" id="v-fmok" hidden></p>
       </div>
@@ -630,7 +637,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     <div class="card ap-head">
       <span class="dot" id="ap-dot"></span>
       <div class="grow"><b id="ap-state">–</b><small id="ap-note"></small></div>
-      <label class="ap-listen"><span>Listen</span><input type="checkbox" id="ap-on"></label>
+      <label class="ap-listen"><span>Listen</span><input type="checkbox" id="ap-on" data-dm32></label>
     </div>
     <div class="card ap-mapcard"><div id="ap-mapbox"></div></div>
   </div>
@@ -666,9 +673,10 @@ svg.prof text { fill:var(--dim); font-size:11px; }
   <div class="card">
     <div class="row" style="align-items:center">
       <div style="flex:3"><div class="big" id="k-state" style="font-size:22px">–</div></div>
-      <button id="k-onoff" style="flex:none;min-width:104px">Turn on</button>
+      <button id="k-onoff" style="flex:none;min-width:104px" data-dm32>Turn on</button>
     </div>
     <p class="note" id="k-note"></p>
+    <p class="note dm32note">Packet needs the DM-32UV on the programming cable: the radio is the modem.</p>
   </div>
   <div class="tabs4" id="k-tabs">
     <button data-k="term" class="on">Terminal</button>
@@ -682,13 +690,13 @@ svg.prof text { fill:var(--dim); font-size:11px; }
       <h2 id="k-th">Connect</h2>
       <div id="k-conn">
         <div class="inline"><input id="k-call" type="text" placeholder="ZL2BBS-1" autocapitalize="characters" autocomplete="off" spellcheck="false" style="flex:3"><input id="k-via" type="text" placeholder="via (optional)" autocapitalize="characters" autocomplete="off" spellcheck="false" style="flex:2"></div>
-        <button class="primary wide" id="k-connect" style="margin-top:8px">Connect</button>
+        <button class="primary wide" id="k-connect" style="margin-top:8px" data-dm32>Connect</button>
         <div class="chips" id="k-recent"></div>
       </div>
       <button class="danger wide" id="k-disc" hidden>Disconnect</button>
     </div>
     <div class="term" id="k-log"></div>
-    <div class="inline" style="margin-top:8px"><input id="k-line" type="text" class="mono" placeholder="Type here" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" id="k-lsend">Send</button></div>
+    <div class="inline" style="margin-top:8px"><input id="k-line" type="text" class="mono" placeholder="Type here" autocomplete="off" autocapitalize="none" spellcheck="false" data-dm32><button class="primary" id="k-lsend" data-dm32>Send</button></div>
     <p class="note" id="k-lnote"></p>
     <div class="row" style="margin-top:10px"><button id="k-clear">Clear</button><a class="btn" href="/packet/terminal.txt">Save as text</a></div>
   </div>
@@ -774,7 +782,8 @@ svg.prof text { fill:var(--dim); font-size:11px; }
       <div>Newest on the Pi</div><div id="f-newest">–</div>
     </div>
     <p class="note" id="f-subject"></p>
-    <div class="btns"><button class="primary" id="f-install" hidden>Install the newest</button></div>
+    <div class="btns"><button class="primary" id="f-install" hidden data-dm32>Install the newest</button></div>
+    <p class="note dm32note">Installing needs the DM-32UV on the programming cable, switched on. One that won't start: see The radio won't start?, below.</p>
     <p class="note warn" id="f-why" hidden></p>
     <div class="btns" id="f-cablebox" hidden><button id="f-cable">Give the cable back</button></div>
     <p class="note">Over the programming cable, with the radio on and running Tramper Nav Basic: no keys to hold. Its codeplug, settings and codec stay, and the Pi backs up the codeplug first. The radio restarts at the end.</p>
@@ -784,7 +793,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     <div class="list" id="f-list"></div>
     <div class="card" id="f-sel" hidden style="background:#151b20;margin:10px 0 0">
       <b id="f-seltag"></b><p class="note" id="f-selnote" style="margin-top:4px"></p>
-      <div class="btns"><button id="f-selinstall">Install this one</button><a class="btn" id="f-seldl">Download</a></div>
+      <div class="btns"><button id="f-selinstall" data-dm32>Install this one</button><a class="btn" id="f-seldl">Download</a></div>
     </div>
     <p class="note" id="f-checked"></p>
     <div class="btns"><button id="f-check">Check now</button></div>
@@ -806,9 +815,10 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     <div class="hd"><h2 id="ce-title" style="margin:0">Codeplug</h2><span class="note" id="ce-id" style="margin:0"></span></div>
     <p class="note" id="ce-from" style="margin:6px 0 0"></p>
     <div class="big" id="ce-changes" style="font-size:19px;margin-top:8px"></div>
-    <div class="btns" id="ce-acts"><button class="primary" id="ce-write">Write to the radio</button><button class="danger" id="ce-discard">Discard changes</button></div>
-    <div class="btns" id="ce-forcebox" hidden><button class="danger" id="ce-force">Write anyway</button></div>
-    <div class="btns"><button data-go="s-cp">Backups</button><a class="btn" id="ce-rf" href="/editor/codeplug/" target="_blank" rel="noopener">RadioFoundry's editor</a></div>
+    <p class="note dm32note">Writing needs the DM-32UV on the programming cable. Your changes keep here meanwhile.</p>
+    <div class="btns" id="ce-acts"><button class="primary" id="ce-write" data-dm32>Write to the radio</button><button class="danger" id="ce-discard">Discard changes</button></div>
+    <div class="btns" id="ce-forcebox" hidden><button class="danger" id="ce-force" data-dm32>Write anyway</button></div>
+    <div class="btns"><button data-go="s-cp">Backups</button><a class="btn" id="ce-rf" data-dm32 href="/editor/codeplug/" target="_blank" rel="noopener">RadioFoundry's editor</a></div>
     <p class="note" id="ce-none" hidden>No codeplug on the Pi yet: plug the radio in with the programming cable and switch it on. The Pi backs it up by itself, and it opens here.</p>
     <p class="note" id="ce-how">Your changes stay on the Pi until you write them. The Pi backs up what's on the radio first, so you can go back.</p>
   </div>
@@ -837,7 +847,8 @@ svg.prof text { fill:var(--dim); font-size:11px; }
       <div>Last checked</div><div id="c-checked">–</div>
       <div>Backups</div><div id="c-count">–</div>
     </div>
-    <div class="btns"><button id="c-backup">Back up now</button><button class="primary" data-go="s-ce">Edit on the Pi</button><a class="btn" id="c-editor" href="/editor/codeplug/" target="_blank" rel="noopener">RadioFoundry's editor</a></div>
+    <p class="note dm32note">Backing up and writing need the DM-32UV on the programming cable. The backups here stay to look at and edit.</p>
+    <div class="btns"><button id="c-backup" data-dm32>Back up now</button><button class="primary" data-go="s-ce">Edit on the Pi</button><a class="btn" id="c-editor" data-dm32 href="/editor/codeplug/" target="_blank" rel="noopener">RadioFoundry's editor</a></div>
     <div class="btns" id="c-cablebox" hidden><button class="danger" id="c-cable">Give the cable back</button></div>
     <p class="note" id="c-note">The Pi backs the codeplug up by itself whenever the radio comes onto the cable, and checks it every 10 minutes. A backup the same as the last one isn't kept twice; the newest 30 are kept.</p>
     <p class="note">The editor has the programming cable while it reads or writes: weather, the GPS copy and packet pause, and carry on a minute and a half after its last read or write.</p>
@@ -847,7 +858,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     <div class="list" id="c-list"></div>
     <div class="card" id="c-sel" hidden style="background:#151b20;margin:10px 0 0">
       <b id="c-seltitle"></b><p class="note" id="c-selnote" style="margin-top:4px"></p>
-      <div class="btns"><a class="btn" id="c-seldl">Download</a><button id="c-selrestore">Write it to the radio</button><button class="danger" id="c-seldel">Delete</button></div>
+      <div class="btns"><a class="btn" id="c-seldl">Download</a><button id="c-selrestore" data-dm32>Write it to the radio</button><button class="danger" id="c-seldel">Delete</button></div>
     </div>
     <p class="note" id="c-none" hidden>No backups yet: plug in the radio with the programming cable.</p>
     <p class="note">A downloaded backup opens in the Codeplug Editor (Open file) and in RadioFoundry's tools.</p>
@@ -863,10 +874,10 @@ svg.prof text { fill:var(--dim); font-size:11px; }
     <div class="check"><span>Callsign as FSK ID after the picture</span><input id="fsk_id" type="checkbox"></div>
   </div>
   <div class="card">
-    <h2>Send pictures through</h2>
+    <h2>Send pictures and FM memos through</h2>
     <div class="seg three" id="via">
       <button data-v="auto"><span>Auto</span><small>what's plugged in</small></button>
-      <button data-v="radio"><span>The radio</span><small>programming cable</small></button>
+      <button data-v="radio" data-dm32><span>The radio</span><small>programming cable</small></button>
       <button data-v="card"><span>Sound card</span><small>APRS-K1 cable</small></button>
     </div>
     <p class="note" id="vianote"></p>
@@ -875,9 +886,10 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 
 <section id="s-snd" data-tab="s-more" data-title="Sound card">
   <div class="card">
-    <h2>Sending pictures through the sound card</h2>
+    <h2>Sending through the sound card</h2>
     <label class="field"><span>Audio level into the radio: <b id="levelv"></b></span><input id="level" type="range" min="5" max="100" step="5"></label>
-    <label class="field"><span>Seconds to hold PTT before it starts: <b id="countv"></b></span><input id="countdown" type="range" min="0" max="10" step="1"></label>
+    <div class="check" style="border-top:0;padding-top:0"><span>The radio keys itself (VOX)<small>For a radio with VOX on, like the KG-UV8D or a UV-5R: no countdown and no PTT to hold. A tone goes first for VOX to key on.</small></span><input id="vox" type="checkbox"></div>
+    <label class="field" id="countfield"><span>Seconds to hold PTT before it starts: <b id="countv"></b></span><input id="countdown" type="range" min="0" max="10" step="1"></label>
     <button class="wide" id="tone">Send a test tone (5 s)</button>
     <p class="note">Start at 40%. With a friend listening, raise it until the picture comes through clean, but not so far that it sounds harsh.</p>
   </div>
@@ -1204,6 +1216,13 @@ function drawTx(st) {
   }
   if (st.state === "preparing") { $("tx-ptt").textContent = "Preparing…"; $("tx-ptt").className = "";
     $("tx-count").textContent = ""; $("tx-bar").style.width = "0"; $("tx-left").textContent = "Turning the picture into sound"; }
+  else if (st.vox && (st.state === "countdown" || st.state === "sending")) {
+    // VOX: the radio keys itself on the sound. Nothing to hold
+    $("tx-ptt").innerHTML = '<span class="dir tx">TX</span>VOX'; $("tx-ptt").className = "big";
+    const left = st.state === "sending" ? Math.max(0, st.seconds - st.elapsed) : st.seconds;
+    $("tx-count").textContent = Math.ceil(left);
+    $("tx-bar").style.width = st.state === "sending" ? Math.min(100, 100 * st.elapsed / st.seconds) + "%" : "0";
+    $("tx-left").textContent = "seconds left. The radio keys itself on the sound: no need to touch PTT"; }
   else if (st.state === "countdown") { $("tx-ptt").textContent = "HOLD PTT"; $("tx-ptt").className = "ptt";
     $("tx-count").textContent = Math.ceil(st.left); $("tx-bar").style.width = "0"; $("tx-left").textContent = "Press and hold the radio's PTT now"; }
   else if (st.state === "sending") { $("tx-ptt").textContent = "HOLD PTT"; $("tx-ptt").className = "ptt";
@@ -1217,15 +1236,17 @@ function drawTx(st) {
 }
 
 // --- Settings ---
-const fields = ["callsign", "caption", "add_weather", "fsk_id", "level", "countdown"];
+const fields = ["callsign", "caption", "add_weather", "fsk_id", "level", "countdown", "vox"];
 function fillSettings(s) {
   for (const k of fields) { const el = $(k); if (document.activeElement === el || saved !== edits) continue;
     if (el.type === "checkbox") { if (el.checked !== s[k]) el.checked = s[k]; } else if (el.value !== String(s[k])) el.value = s[k]; }
-  txt($("levelv"), s.level + "%"); txt($("countv"), s.countdown + " s");
+  txt($("levelv"), s.level + "%"); txt($("countv"), s.countdown + " s"); hid($("countfield"), s.vox);
   const radio = S && S.path === "radio", r = (S && S.bridge.sstv) || {};
   txt($("sendnote"), !s.callsign ? "Put your callsign in first: More > Callsign and pictures." : radio ?
-    "The radio sends it itself, on the channel it's on. Keep Tools > SSTV open on it." : "Then hold the radio's PTT when the countdown says.");
+    "The radio sends it itself, on the channel it's on. Keep Tools > SSTV open on it." : s.vox ?
+    "Through the sound card: the radio keys itself on it (VOX)." : "Then hold the radio's PTT when the countdown says.");
   if ($("send").disabled !== !s.callsign) $("send").disabled = !s.callsign;
+  $("send").toggleAttribute("data-dm32", radio);        // through the radio: only while it's there
   for (const b of $("via").children) if (b.classList.contains("on") !== (b.dataset.v === s.send_via)) b.classList.toggle("on");
   txt($("vianote"), (radio ? "Now: the radio, through the programming cable." : "Now: the sound card and the APRS-K1 cable.") +
     (s.send_via === "auto" && !radio ? (r.supported === false ? " This radio's firmware has no SSTV over the cable." :
@@ -1247,6 +1268,7 @@ function saveSoon() { const n = ++edits; clearTimeout(saveT); saveT = setTimeout
 for (const k of fields) { $(k).addEventListener(k === "level" || k === "countdown" ? "input" : "change", () => {
   if (k === "level") $("levelv").textContent = $(k).value + "%";
   if (k === "countdown") $("countv").textContent = $(k).value + " s";
+  if (k === "vox") hid($("countfield"), $(k).checked);
   saveSoon(); }); }
 $("callsign").addEventListener("input", saveSoon);
 $("caption").addEventListener("input", saveSoon);
@@ -1869,11 +1891,20 @@ async function vLoad(force) {
   const tools = !j.ffmpeg ? "The Pi needs ffmpeg to read recordings, and codec2 for memos as data: run the install again." :
     !j.codec ? "The Pi needs codec2 for memos as data: run the install again." : "";
   txt($("v-tools"), tools); hid($("v-tools"), !tools);
-  const rv = j.radio_voice;
-  const fmNote = !rv ? "" : rv.supported === false ? "The radio's firmware can't play memos yet: update Tramper Nav Basic (More > Firmware)." :
+  const rv = j.radio_voice, card = j.fm_via === "card";
+  V.fmVia = j.fm_via; V.vox = j.vox;
+  // On FM: the DM-32UV plays it itself; else the sound card into whichever radio is on the APRS-K1 cable
+  txt($("v-fmhow"), card ? "The sound card plays it into the radio on the APRS-K1 cable (any radio: the KG-UV8D, a UV-5R), " +
+    "then your callsign in Morse" + (j.callsign ? " (" + j.callsign + ")" : "") + ". " + (j.vox ?
+    "The radio keys itself on it (VOX): turn its VOX on, and pick a channel you may talk on." :
+    "Hold the radio's PTT when the countdown says, until it's done. Or turn on VOX in More > Sound card.") :
+    "The radio plays it on the channel it's on, at that channel's power, then sends your callsign in Morse. No PTT to " +
+    "hold. Pick an FM channel you may talk on first; PTT on the radio stops it.");
+  const fmNote = card ? (j.callsign ? "" : "Put your callsign in first: More > Callsign and pictures.") : !rv ? "" :
+    rv.supported === false ? "The radio's firmware can't play memos yet: update Tramper Nav Basic (More > Firmware)." :
     rv.note ? rv.note + "." : "";
   txt($("v-fmnote"), fmNote); hid($("v-fmnote"), !fmNote);
-  const fmOk = rv && rv.supported && !rv.note ? "Ready on " + rv.channel_mhz.toFixed(4) + " MHz" +
+  const fmOk = !card && rv && rv.supported && !rv.note ? "Ready on " + rv.channel_mhz.toFixed(4) + " MHz" +
     (rv.call ? ", Morse ID " + rv.call : "") + (rv.busy ? " (busy now: it waits for a clear channel)" : "") + "." : "";
   txt($("v-fmok"), fmOk); hid($("v-fmok"), !fmOk);
 }
@@ -1893,6 +1924,7 @@ function vSel() {
   document.querySelectorAll("#v-how button").forEach(b => b.classList.toggle("on", b.dataset.v === V.how));
   document.querySelectorAll("#v-mode button").forEach(b => b.classList.toggle("on", b.dataset.m === V.mode));
   hid($("v-data"), V.how !== "packet"); hid($("v-fm"), V.how !== "fm");
+  $("v-go").toggleAttribute("data-dm32", V.how === "packet" || (V.how === "fm" && V.fmVia === "radio"));
   txt($("v-air"), "About " + vAir(r.ms, V.mode) + " s on the air in packet frames, each with your callsign. Packet goes on for it.");
 }
 function vList() {
@@ -1938,7 +1970,8 @@ $("v-file").onchange = () => {
 $("v-go").onclick = async () => {
   if (!V.sel) return;
   try {
-    if (V.how === "fm") { await api("/api/memos/rec/" + V.sel + "/fm", { body: {} }); toast("On its way to the radio"); }
+    if (V.how === "fm") { const r = await api("/api/memos/rec/" + V.sel + "/fm", { body: {} });
+      toast(r.via === "card" ? (r.vox ? "Sending: the radio keys itself (VOX)" : "Hold the radio's PTT when the countdown says") : "On its way to the radio"); }
     else { const j = await api("/api/memos/rec/" + V.sel + "/packet", { body: { to: $("v-to").value, mode: V.mode } });
       toast(j.packet_turned_on ? "Packet is on now: sending" : "Sending"); }
     vLoad(true);
@@ -2024,7 +2057,7 @@ function drawFw() {
   // Why it can't install now, said where the button is
   const why = f.job && f.job.running ? f.job.title + " is running: the install waits until it's done." :
     f.cable === "editor" ? "RadioFoundry's codeplug editor has the programming cable. Close it, or give the cable back here." :
-    f.cable ? "The programming cable is busy." : newest && !current && !r.connected ? "The radio isn't on the cable: plug it in and switch it on." : "";
+    f.cable ? "The programming cable is busy." : "";
   txt($("f-why"), why); hid($("f-why"), !why); hid($("f-cablebox"), f.cable !== "editor");
   const box = $("f-list"); box.textContent = "";
   for (const b of f.builds) {
@@ -2418,6 +2451,16 @@ function drawRadioJob(rs) {
 $("r-jlogb").onclick = () => { const l = $("r-jlog"); l.hidden = !l.hidden; txt($("r-jlogb"), l.hidden ? "Show the log" : "Hide the log");
   if (!l.hidden && S) txt(l, ((S.radio && S.radio.job && S.radio.job.log) || []).join("\n")); };
 $("r-jdone").onclick = () => { if (S && S.radio && S.radio.job) rJobSeen = S.radio.job.id; hid($("r-job"), true); };
+
+// The DM-32UV on the programming cable, answering (or busy with a job, or lent to RadioFoundry's editor): what needs
+// it works; without it, that greys (body.no-dm32). Gone only after 20 s, so a moment's unplugging doesn't flicker it
+let dmSeen = 0;
+function drawDm32(j) {
+  const st = (j.bridge && j.bridge.gps && j.bridge.gps.state) || "off";
+  const up = ["connected", "copying", "up to date"].includes(st) || !!(j.radio && j.radio.cable);
+  if (up) dmSeen = Date.now();
+  document.body.classList.toggle("no-dm32", !(up || (dmSeen && Date.now() - dmSeen < 20000)));
+}
 
 // --- The Pi ---
 function drawPi(p) {
@@ -2963,7 +3006,7 @@ async function poll() {
     if (first) { mode = j.settings.mode; drawModes(); fillSettings(j.settings); loadPatterns().then(() => loadPhotos()); }
     else fillSettings(j.settings);
     const u = j.unread || { aprs: 0, email: 0, memos: j.memos_unread || 0, mailbox: 0 };
-    drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(u); drawRadioJob(j.radio);
+    drawTx(j.sender); drawWx(j.bridge); drawPi(j.pi); drawRx(j.rx); drawPkBadge(u); drawRadioJob(j.radio); drawDm32(j);
     drawVoiceBadge(u.memos || 0); drawSum(j); drawMore(j);
     if (window.mailStatus) mailStatus(j.mail);
     if (voiceOn() && Date.now() - V.last > 2000) vLoad().catch(() => {});

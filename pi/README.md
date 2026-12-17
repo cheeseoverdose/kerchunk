@@ -165,6 +165,12 @@ its SSTV screen) work without the Pi at all.
 4. First time: set the audio level with a friend listening (More > Sound card,
    Send a test tone, holding PTT). Start at 40%.
 
+**Any radio with the 2-pin Kenwood jack** (a KG-UV8D, a UV-5R) works this way
+too. With **VOX** on in the radio and **The radio keys itself (VOX)** on in
+More > Sound card, there's no countdown and no PTT to hold: a second of tone
+goes first for VOX to key on, and the radio drops back to receive when the
+sound stops.
+
 **Test patterns** (under your photos in Send a picture): colour bars, gray
 steps, a grid and a test card, each with your callsign, drawn at the size of
 whichever mode you pick. The grid shows a slanted or squashed picture at a
@@ -334,6 +340,14 @@ two ways:
   enough). It waits up to 30 s for a busy channel to clear. **PTT on the
   radio** or **Stop the memo on FM** stops it. Needs Tramper Nav Basic with
   voice memos (More > Firmware updates it).
+- **On FM through the sound card**: with no DM-32UV on the programming cable
+  (or **Send through** set to the sound card), the sound card plays it into
+  the radio on the APRS-K1 cable, any radio with the 2-pin jack (a KG-UV8D, a
+  UV-5R), then your callsign in Morse from the Pi (put it in under Callsign
+  and pictures). With **VOX** (More > Sound card) the radio keys itself, a
+  half-second tone first for VOX to key on; without it, hold PTT when the
+  countdown says. Pick a channel you may talk on: through the sound card the
+  Pi can't see the radio's channel or tell whether it's busy.
 
 Nothing goes on the air for more than 2.5 minutes: a 60 s memo is about 90 s
 as Clear data, 50 s as Short and 65 s on FM, and pieces asked for again stop at
@@ -593,6 +607,18 @@ As before: the radio needs Tools > APRS > **KISS on USB off**, and Kestrel LiNK
 closed (or the bridge stopped in More > Weather station, to use LiNK). The Pi's green
 LED blinks once per reading and flashes quickly while it looks for the DROP.
 The weather sentences and the GPS copy share the cable: the Pi takes turns.
+
+## Without the DM-32UV
+
+Everything stays on the page with another radio, or none, on the Pi. What
+needs the DM-32UV on the programming cable goes grey, with a line saying so:
+packet and the APRS map's Listen, mail check-ins, memos as data, the firmware
+install, backing up and writing the codeplug, pictures through the radio.
+What's on the Pi stays to read and use: messages, GPS tracks, codeplug
+backups and the editor, the stations heard. APRS messages you write wait on
+the Pi and go when the DM-32UV is back. Pictures and FM memos go through the
+sound card instead (with VOX, or PTT held). Unplugging for a moment doesn't
+grey anything: it takes 20 seconds without the radio.
 
 ## Good to know
 
