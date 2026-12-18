@@ -101,6 +101,8 @@ table.bs-dope th { color:var(--dim); font-weight:500; font-size:13px; text-align
 table.bs-dope td { text-align:right; padding:5px 6px; border-top:1px solid var(--line); }
 table.bs-dope tr.here td { color:var(--accent); font-weight:600; }
 table.bs-dope tr.out td { color:var(--dim); }
+button.bs-big { font-size:19px; min-height:58px; margin-top:12px; }
+.bs-chart { margin-top:12px; }
 table.ch-shots { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; margin:4px 0 10px; }
 table.ch-shots td { padding:7px 6px; border-top:1px solid var(--line); text-align:right; }
 table.ch-shots td:first-child { text-align:left; color:var(--dim); width:2.5em; }
@@ -3716,6 +3718,9 @@ function bsChoices(v) {
     return null;
   }
   if (v.key === "cclick" && bsVal("cunit") === 1 && v.choices_moa) return v.choices_moa;
+  // Weather from: the sensor by its name when the Pi can tell it's its own Kestrel
+  if (v.key === "wsrc" && BS.j.sensor_from && v.choices)
+    return v.choices.map(c => c.value === 1 ? { value: 1, text: BS.j.sensor_from } : c);
   return v.choices || null;
 }
 const fixedNum = (v, dec) => (v / Math.pow(10, dec)).toFixed(dec);
@@ -3767,19 +3772,21 @@ function bsLines(text, cls) {
   }
   return box;
 }
-// The dope chart as the radio works it out: the range, up and the wind in the scope's unit, fps, ft-lb
-function bsChart() {
-  const j = BS.j, card = document.createElement("div"); card.className = "card";
-  const h = document.createElement("h2"); h.textContent = "Dope chart"; card.append(h);
-  const btn = document.createElement("button"); btn.className = "wide";
-  btn.textContent = BS.dope ? "Hide the chart" : "Show the chart";
+// The dope chart as the radio works it out (the range, up and the wind in the scope's unit, fps, ft-lb), at the bottom
+// of the Dope chart card under its From, Every and To: one big button shows it (the radio works it out only then) and
+// hides it again
+function bsChart(card) {
+  const j = BS.j, btn = document.createElement("button");
+  btn.className = "primary wide bs-big"; btn.textContent = "Dope chart " + (BS.dope ? "\u25B4" : "\u25BE");
+  btn.setAttribute("aria-expanded", BS.dope ? "true" : "false");
   btn.onclick = () => { BS.dope = !BS.dope; BS.drawn = ""; bsDraw(); if (BS.abort) BS.abort.abort(); };
-  if (!BS.dope) { card.append(btn); return card; }
+  card.append(btn);
+  if (!BS.dope) return;
   const rows = j.rows && j.rows.rows, moa = (j.rows ? j.rows.unit : j.unit) === 1;
   if (!rows) {
-    card.append(bsLines(j.serial == null ? "The chart needs the radio's newest firmware" : "Working it out…", "dim"));
+    card.append(bsLines(j.serial == null ? "The chart needs the radio's newest firmware" : "Working it out…", "dim bs-chart"));
   } else {
-    const t = document.createElement("table"); t.className = "bs-dope";
+    const t = document.createElement("table"); t.className = "bs-dope bs-chart";
     const head = ["m", moa ? "MOA" : "mil", "wind", "fps", "ft-lb"];
     const tr0 = document.createElement("tr");
     for (const x of head) { const th = document.createElement("th"); th.textContent = x; tr0.append(th); }
@@ -3798,8 +3805,6 @@ function bsChart() {
     card.append(t);
     if (j.flags & 0x10) card.append(bsLines("40 rows at most: a bigger step reaches To", "dim"));
   }
-  card.append(btn);
-  return card;
 }
 function bsDraw() {
   const j = BS.j, D = BS.desc;
@@ -3809,8 +3814,8 @@ function bsDraw() {
   txt($("bs-read"), !j.read ? "Not read yet" : j.live && j.serial != null ? "Live" :
     ago(Date.now() / 1000 - j.read) + (j.live ? "" : ", off the cable since"));
   txt($("b-set"), j.values ? (D.calibres.find(c => c.value === bsVal("cal")) || {}).text || "" : "");
-  const key = JSON.stringify([j.values, j.takes, !!BS.wait, [...BS.sending], j.main, j.effect, j.sensor, j.rows && j.rows.serial,
-    BS.dope]);
+  const key = JSON.stringify([j.values, j.takes, !!BS.wait, [...BS.sending], j.main, j.effect, j.sensor, j.sensor_from,
+    j.rows && j.rows.serial, BS.dope]);
   // not under a finger: a number being typed keeps what is typed
   if (key === BS.drawn || (document.activeElement && document.activeElement.closest("#bs-pages input"))) return;
   BS.drawn = key;
@@ -3820,20 +3825,27 @@ function bsDraw() {
     !j.takes && j.answering && !j.newer ? "Update the radio's firmware (More > Firmware) to change them from here." :
     j.newer ? "Update the Pi (More > The Pi) to change them from here." : BS.note);
   if (!j.values) { box.replaceChildren(); return; }
-  const gun = bsVal("gun"), firearm = gun === 2 ? "pistol" : gun === 1 ? "shotgun" : "rifle";
-  const cards = [];
-  for (const p of D.pages) {
+  // The firearm's page: the shotgun's, a pistol's (an older radio's, where a pistol was a type of its own), else the
+  // rifle's (a rifle's or a pistol's alike)
+  const gun = bsVal("gun"), have = new Set(D.pages.map(p => p.key));
+  const firearm = gun === 1 && have.has("shotgun") ? "shotgun" : gun === 2 && have.has("pistol") ? "pistol" : "rifle";
+  const cards = [], pages = D.pages.slice();
+  // Coriolis above the dope chart: the chart, the longest, last
+  const ci = pages.findIndex(p => p.key === "coriolis"), di = pages.findIndex(p => p.key === "dope");
+  if (di >= 0 && ci > di) pages.splice(di, 0, pages.splice(ci, 1)[0]);
+  for (const p of pages) {
     if (["rifle", "pistol", "shotgun"].includes(p.key) && p.key !== firearm) continue;
     const card = document.createElement("div"); card.className = "card";
     const h = document.createElement("h2"); h.textContent = p.key === "shot" ? "The shot" : p.title; card.append(h);
     if (p.key === "shot" && j.serial != null)
       card.append(bsLines(j.flags & 0x02 ? j.main : "Working it out…", j.flags & 0x02 ? "sol" : "dim"));
-    if (p.key === "weather" && j.serial != null)
-      card.append(bsLines(j.sensor ? "Sensor: " + j.sensor : "Sensor: no reading", j.sensor ? "" : "dim"));
+    if (p.key === "weather" && j.serial != null)    // where it comes from, when the Pi can tell: its own Kestrel
+      card.append(bsLines(j.sensor ? (j.sensor_from || "Sensor") + ": " + j.sensor : "Sensor: no reading",
+        j.sensor ? "" : "dim"));
     for (const i of p.rows) card.append(bsRow(D.values[i]));
     if (p.key === "coriolis" && j.serial != null && j.effect) card.append(bsLines(j.effect, "dim"));
+    if (p.key === "dope") bsChart(card);
     cards.push(card);
-    if (p.key === "dope") cards.push(bsChart());
   }
   box.replaceChildren(...cards);
 }

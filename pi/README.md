@@ -804,10 +804,12 @@ station** (the Kestrel DROP).
 
 The radio's ballistic calculator on your phone, in step with the radio while
 it is on the programming cable, in the radio's own pages: the shot (range and
-incline) with the solution the radio works out for it, the firearm (type,
-calibre, load, BC, velocity, zero and the rest), the weather with what the
-sensor reads, the wind, the turrets, the dope chart's settings and the chart
-itself (**Show the chart**), and Coriolis with its effect at the range.
+incline) with the solution the radio works out for it, the firearm (calibre,
+load, BC, velocity, zero and the rest: a rifle's and a pistol's calibres are
+one list), the weather with what the sensor reads (**Kestrel** when it is the
+DROP's reading the radio has), the wind, the turrets, Coriolis with its effect
+at the range, and last the dope chart's settings with the big **Dope chart**
+button under them: it shows the chart there, and tapped again hides it.
 
 Change a setting on the phone and the radio takes it at once, as its own row
 would (a load brings its BC, drag model, weight and velocity, a calibre its

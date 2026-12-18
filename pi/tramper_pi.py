@@ -2666,6 +2666,24 @@ def ball_values(desc, got):
     return ball_profile.values_of(desc, bytes.fromhex(got["rec"]) if got and got.get("rec") is not None else None)
 
 
+KESTREL_FRESH_S = 90            # the DROP's reading this recent: the bridge sends one to the radio every 15 s
+
+
+def sensor_from(st, text):
+    """Where the radio's weather reading comes from, when the Pi can tell: "Kestrel" while the bridge has the DROP's
+    reading fresh and the radio's reads the same (the bridge sends it on; a radio taking an APRS station's instead
+    reads another), else None. text: the radio's, as "22.6° 59% 1012hPa" (each part only when it has it)"""
+    r = st.get("reading") or {}
+    if not text or not st.get("drop") or time.time() - (r.get("time") or 0) > KESTREL_FRESH_S:
+        return None
+    for pattern, key, near in ((r"(-?\d+(?:\.\d+)?)\u00b0", "temp_c", 0.3), (r"(\d+)%", "rh", 1.5),
+                               (r"(\d+)hPa", "press_hpa", 1.5)):
+        m = re.search(pattern, text)
+        if m and r.get(key) is not None:
+            return "Kestrel" if abs(float(m.group(1)) - r[key]) <= near else None
+    return None
+
+
 BALL_WAIT_S = 8.0              # the page's long poll: an answer at once when something changes, else after this
 
 
@@ -2703,7 +2721,8 @@ def api_ball_profile():
            "live": live, "answering": radio is not None, "takes": bool(radio and radio.get("sets")) and not newer,
            "newer": newer, "pending": len(ball_profile.peek()), "sent": st.get("ball_set"), "source": source,
            "serial": got and got.get("serial"), "flags": got and got.get("flags"), "unit": got and got.get("unit"),
-           "main": got and got.get("main"), "effect": got and got.get("effect"), "sensor": got and got.get("sensor")}
+           "main": got and got.get("main"), "effect": got and got.get("effect"), "sensor": got and got.get("sensor"),
+           "sensor_from": sensor_from(st, got and got.get("sensor"))}
     if wants & ball_profile.WANT_DOPE:
         out["rows"] = got and got.get("rows")
     if request.args.get("desc") != "0":

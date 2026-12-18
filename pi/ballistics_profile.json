@@ -70,15 +70,14 @@
   ],
   "pages": [
     {"key": "shot", "title": "Ballistics", "rows": [15, 21]},
-    {"key": "rifle", "title": "Firearm", "rows": [54, 0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 8, 9]},
-    {"key": "pistol", "title": "Firearm", "rows": [54, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    {"key": "rifle", "title": "Firearm", "rows": [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 8, 9]},
     {"key": "weather", "title": "Weather", "rows": [62, 16, 17, 18, 19, 20]},
     {"key": "wind", "title": "Wind", "rows": [25, 26, 27, 28, 29, 30, 31, 32, 33]},
     {"key": "scope", "title": "Turrets", "rows": [36, 37]},
     {"key": "dope", "title": "Dope chart", "rows": [42, 43, 44]},
     {"key": "coriolis", "title": "Coriolis", "rows": [22, 63, 23, 24]}
   ],
-  "guns": [{"value": 2, "text": "Pistol"}, {"value": 0, "text": "Rifle"}],
+  "guns": [{"value": 0, "text": "Rifle or pistol"}],
   "calibres": [
     {"value": 0, "text": "6.5 Creedmoor", "guns": [0], "bdia": 264, "first_load": 0, "loads": 12},
     {"value": 1, "text": "6.5 PRC", "guns": [0], "bdia": 264, "first_load": 12, "loads": 5},
@@ -91,10 +90,10 @@
     {"value": 8, "text": ".300 Blackout", "guns": [0], "bdia": 308, "first_load": 80, "loads": 4},
     {"value": 9, "text": ".22 air (H&N)", "guns": [0], "bdia": 217, "first_load": 84, "loads": 17},
     {"value": 10, "text": ".50 BMG", "guns": [0], "bdia": 510, "first_load": 101, "loads": 2},
-    {"value": 11, "text": "9mm Luger", "guns": [2], "bdia": 355, "first_load": 103, "loads": 10},
-    {"value": 12, "text": ".45 ACP", "guns": [2], "bdia": 452, "first_load": 113, "loads": 2},
-    {"value": 13, "text": ".22 LR", "guns": [2, 0], "bdia": 223, "first_load": 115, "loads": 13},
-    {"value": 14, "text": ".22 WMR", "guns": [2, 0], "bdia": 224, "first_load": 128, "loads": 5},
+    {"value": 11, "text": "9mm Luger", "guns": [0], "bdia": 355, "first_load": 103, "loads": 10},
+    {"value": 12, "text": ".45 ACP", "guns": [0], "bdia": 452, "first_load": 113, "loads": 2},
+    {"value": 13, "text": ".22 LR", "guns": [0], "bdia": 223, "first_load": 115, "loads": 13},
+    {"value": 14, "text": ".22 WMR", "guns": [0], "bdia": 224, "first_load": 128, "loads": 5},
     {"value": 15, "text": ".17 HMR", "guns": [0], "bdia": 172, "first_load": 133, "loads": 3}
   ],
   "own_load": "Own load",

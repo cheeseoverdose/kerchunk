@@ -258,15 +258,13 @@ class TestBallSettings(unittest.TestCase):
         self.assertEqual([(o["index"], o["value"]) for o in ops], [(7, 200)])
         self.assertEqual(r.get_json()["seqs"], [ops[0]["seq"]])
         self.assertEqual(self.get("?desc=0").get_json()["pending"], 1)
-        pistol = [g["value"] for g in self.desc["guns"] if g["text"] == "Pistol"][0]
         nine = [c["value"] for c in self.desc["calibres"] if c["text"] == "9mm Luger"][0]
-        r = self.post([{"key": "gun", "value": pistol}, {"key": "cal", "value": nine}])   # the firearm, then its
+        r = self.post([{"key": "cal", "value": nine}])         # a pistol's calibre: a rifle's or a pistol's alike
         self.assertEqual(r.status_code, 200, r.get_json())
 
     def test_refused(self):
         bridge_ball(self.rec)
-        nine = [c["value"] for c in self.desc["calibres"] if c["text"] == "9mm Luger"][0]
-        for changes in ([], [{"key": "zero", "value": 5}], [{"key": "cal", "value": nine}], [{"key": "zero"}],
+        for changes in ([], [{"key": "zero", "value": 5}], [{"key": "cal", "value": 99}], [{"key": "zero"}],
                         [{"key": "nonesuch", "value": 1}], ["zero"], [{"key": "zero", "value": 200}] * 9):
             with self.subTest(changes=changes):
                 r = self.post(changes)
@@ -283,14 +281,16 @@ class TestBallSettings(unittest.TestCase):
         self.assertEqual(ball_profile.peek(), [])
 
 
-def bridge_live(serial=77, flags=0x03, values=None, rows=None, main="Up 1.4 mil = 14 clicks"):
-    """The cable's owner with the calculator as it is now (BALL)"""
+def bridge_live(serial=77, flags=0x03, values=None, rows=None, main="Up 1.4 mil = 14 clicks", drop=None):
+    """The cable's owner with the calculator as it is now (BALL); with drop, the Kestrel's reading too ({"time", ...})"""
     desc, _ = ball_profile.description()
     st = {"gps": {"state": "connected",
                   "radio": {"id": "uid1", "board": "dm32", "firmware": "f4", "aims": True, "sets": True}},
           "ballistics": {"live": True, "serial": serial, "flags": flags, "unit": 0, "count": 64,
                          "values": values or [v["def"] for v in desc["values"]], "main": main, "effect": "",
                          "sensor": "22.6\u00b0 59% 1012hPa", "read": time.time(), "radio": "uid1", "rows": rows}}
+    if drop is not None:
+        st.update(state="connected", drop="D3 - 2735", reading=drop)
     with open(tramper_pi.BRIDGE_STATUS + ".part", "w") as f:
         json.dump(st, f)
     os.replace(tramper_pi.BRIDGE_STATUS + ".part", tramper_pi.BRIDGE_STATUS)
@@ -315,6 +315,25 @@ class TestBallLive(TestBallSettings):
         j = self.get("?desc=0&dope=1").get_json()
         self.assertEqual(j["rows"]["rows"][0]["m"], 100)
         self.assertEqual(ball_profile.watched(), ball_profile.WANT_EFFECT | ball_profile.WANT_DOPE)
+
+    def test_kestrel(self):
+        """The weather's source by its name when the Pi can tell: its own Kestrel's fresh reading is what the radio
+        reads; not when it's stale, another's (an APRS station's), or there's no DROP"""
+        now = time.time()
+        bridge_live()
+        self.assertIsNone(self.get("?desc=0").get_json()["sensor_from"])                       # no DROP
+        bridge_live(drop={"temp_c": 22.57, "rh": 59.39, "press_hpa": 1012.1, "time": now})
+        self.assertEqual(self.get("?desc=0").get_json()["sensor_from"], "Kestrel")
+        bridge_live(drop={"temp_c": 18.2, "rh": 59.39, "press_hpa": 1012.1, "time": now})
+        self.assertIsNone(self.get("?desc=0").get_json()["sensor_from"])                       # another's
+        bridge_live(drop={"temp_c": 22.57, "rh": 59.39, "press_hpa": 1012.1, "time": now - 600})
+        self.assertIsNone(self.get("?desc=0").get_json()["sensor_from"])                       # stale
+        st = {"drop": "D3", "reading": {"temp_c": None, "rh": 59.1, "press_hpa": None, "time": now}}
+        self.assertEqual(tramper_pi.sensor_from(st, "59% 1012hPa"), "Kestrel")                 # no temperature
+        self.assertIsNone(tramper_pi.sensor_from(st, "71%"))
+        self.assertIsNone(tramper_pi.sensor_from(st, ""))
+        st["reading"]["temp_c"] = -3.2
+        self.assertEqual(tramper_pi.sensor_from(st, "-3.2\u00b0 59%"), "Kestrel")                # below freezing
 
     def test_long_poll(self):
         bridge_live()

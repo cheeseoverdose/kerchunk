@@ -109,14 +109,12 @@ class TestCheck(unittest.TestCase):
         cal = {c["text"]: c["value"] for c in DESC["calibres"]}
         guns = {g["text"]: g["value"] for g in DESC["guns"]}
         self.assertEqual(bp.check(DESC, self.v, "cal", cal[".308 Win"]), (0, cal[".308 Win"]))
-        with self.assertRaises(ValueError):
-            bp.check(DESC, self.v, "cal", cal["9mm Luger"])               # not a rifle's
-        self.assertEqual(bp.check(DESC, self.v, "gun", guns["Pistol"]), (54, guns["Pistol"]))
-        with self.assertRaises(ValueError):
-            bp.check(DESC, self.v, "gun", 1)                                # no shotgun in the radio's build
-        pistol = list(self.v)
-        pistol[54] = guns["Pistol"]
-        self.assertEqual(bp.check(DESC, pistol, "cal", cal["9mm Luger"])[1], cal["9mm Luger"])
+        # a rifle and a pistol are one firearm: a pistol's calibre is the rifle's too, and the type has one choice
+        self.assertEqual(bp.check(DESC, self.v, "cal", cal["9mm Luger"]), (0, cal["9mm Luger"]))
+        self.assertEqual(bp.check(DESC, self.v, "gun", guns["Rifle or pistol"]), (54, 0))
+        for gun in (1, 2):                      # no shotgun in the radio's build; no pistol of its own any more
+            with self.subTest(gun=gun), self.assertRaises(ValueError):
+                bp.check(DESC, self.v, "gun", gun)
         mine = [lo for lo in DESC["loads"] if lo["cal"] == self.v[0]]
         other = [lo for lo in DESC["loads"] if lo["cal"] != self.v[0]]
         self.assertEqual(bp.check(DESC, self.v, "load", mine[-1]["value"]), (1, mine[-1]["value"]))
@@ -125,6 +123,23 @@ class TestCheck(unittest.TestCase):
             bp.check(DESC, self.v, "load", other[0]["value"])
         with self.assertRaises(ValueError):
             bp.check(DESC, self.v, "load", 999)
+
+
+class TestOlderRadio(unittest.TestCase):
+    """The description of an older radio's build, where a pistol was a type of its own: a calibre is checked against
+    the firearm as that radio checks it"""
+
+    def test_pistol_of_its_own(self):
+        old = json.loads(json.dumps(DESC))
+        old["guns"] = [{"value": 2, "text": "Pistol"}, {"value": 0, "text": "Rifle"}]
+        nine = next(c for c in old["calibres"] if c["text"] == "9mm Luger")
+        nine["guns"] = [2]
+        v = defaults()
+        with self.assertRaises(ValueError):
+            bp.check(old, v, "cal", nine["value"])                          # not a rifle's
+        self.assertEqual(bp.check(old, v, "gun", 2), (54, 2))
+        v[54] = 2
+        self.assertEqual(bp.check(old, v, "cal", nine["value"])[1], nine["value"])
 
 
 class TestSpool(unittest.TestCase):
