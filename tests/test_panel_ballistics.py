@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+# test_panel_ballistics.py - the phone panel's Ballistics (pi/tramper_pi.py): the Sight page and its script served,
+# the Pi's certificate authority for the phone, what the pages read (the declination where the phone or the radio is,
+# whether the radio takes aims, a rangefinder, HTTPS), and an aim from the phone: its bearing made true by the
+# declination where the phone is, or where the radio is, magnetic with neither; its angle left out while a rangefinder
+# is connected; what is refused; and nothing sent but from the panel's page. And the settings page: the profile
+# described and the radio's values, kept for the radio off the cable; a change checked and queued, or refused.
+#
+#   python3 -m unittest discover -s tests
+
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+TMP = tempfile.TemporaryDirectory()
+os.environ["TRAMPER_PI_DATA"] = TMP.name
+os.environ["TRAMPER_PI_RUN"] = os.path.join(TMP.name, "run")
+os.environ["KESTREL_STATUS"] = os.path.join(TMP.name, "status.json")
+os.environ["AIM_SPOOL"] = os.path.join(TMP.name, "aim")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
+import aim         # noqa: E402
+import ball_profile  # noqa: E402
+import certs       # noqa: E402
+import tramper_pi  # noqa: E402
+import wmm         # noqa: E402
+
+BASE = "http://localhost"
+HAMILTON = (-37.787, 175.279)
+
+
+def bridge(fix=None, aims=True, rangefinder=None, radio=True):
+    """The cable owner's status: the radio answering (its firmware taking aims or not), its last fix, a rangefinder"""
+    st = {"gps": {"state": "connected" if radio else "no cable",
+                  "radio": {"id": "x", "board": "dm32", "firmware": "f4d4137", "aims": aims} if radio else None,
+                  "info": {"fix": {"lat": fix[0], "lon": fix[1], "age_ms": 900} if fix else None}}}
+    if rangefinder is not None:
+        st["rangefinder"] = {"connected": rangefinder}
+    with open(tramper_pi.BRIDGE_STATUS, "w") as f:
+        json.dump(st, f)
+    tramper_pi._bridge_cache = (0.0, None)
+
+
+class TestPanelBallistics(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.c = tramper_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
+
+    def setUp(self):
+        aim.drop()
+        bridge()
+
+    def post(self, body):
+        return self.c.post("/api/ballistics/aim", json=body, base_url=BASE)
+
+    def get(self, path):
+        return self.c.get(path, base_url=BASE)
+
+    def test_pages(self):
+        r = self.get("/sight")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b'src="/sight.js"', r.data)
+        r.close()
+        r = self.get("/sight.js")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("javascript", r.content_type)
+        r.close()
+        r = self.get("/")
+        self.assertIn(b'id="s-ball"', r.data)
+        self.assertIn(b'data-go="s-ball"', r.data)
+        r.close()
+
+    def test_state(self):
+        j = self.get("/api/ballistics").get_json()
+        self.assertIsNone(j["declination"])                     # no fix and no phone: none
+        self.assertEqual(j["radio"]["takes_aims"], True)
+        self.assertFalse(j["rangefinder"])
+        bridge(fix=HAMILTON)
+        j = self.get("/api/ballistics").get_json()
+        self.assertEqual(j["declination_from"], "radio")
+        self.assertAlmostEqual(j["declination"], wmm.declination(*HAMILTON), places=1)
+        self.assertTrue(19 < j["declination"] < 23)               # Waikato: about 21 east
+        j = self.get("/api/ballistics?lat=-46.41&lon=168.35").get_json()     # the phone in Southland
+        self.assertEqual(j["declination_from"], "phone")
+        self.assertTrue(24 < j["declination"] < 28)
+        bridge(aims=False, rangefinder=True)
+        j = self.get("/api/ballistics").get_json()
+        self.assertFalse(j["radio"]["takes_aims"])
+        self.assertTrue(j["rangefinder"])
+        bridge(radio=False)
+        j = self.get("/api/ballistics").get_json()
+        self.assertFalse(j["radio"]["answering"])
+        self.assertEqual(self.get("/api/ballistics?lat=95&lon=10").status_code, 400)
+
+    def test_aim_true(self):
+        bridge(fix=HAMILTON)
+        d = round(wmm.declination(*HAMILTON), 2)
+        j = self.post({"magnetic": 67.0, "incline": -12.4}).get_json()
+        self.assertTrue(j["ok"])
+        self.assertEqual((j["ref"], j["angle_from"], j["declination_from"]), ("T", "phone", "radio"))
+        self.assertAlmostEqual(j["bearing"], round(67.0 + d, 1), places=1)
+        a = aim.peek()
+        self.assertEqual((a["seq"], a["source"], a["ref"], a["incline"], a["range"]), (j["seq"], "P", "T", -12.4, None))
+        self.assertAlmostEqual(a["bearing"], 67.0 + d, places=6)
+        self.assertTrue(aim.sentence(a["seq"], a["source"], a["bearing"], a["ref"], a["incline"]).startswith(
+            "$PTNBA,%d,P,%.1f,T,-12.4,*" % (a["seq"] % 100000, round(67.0 + d, 1))))
+        # The phone's own position first; across north
+        j = self.post({"magnetic": 350.0, "incline": 2, "lat": -46.41, "lon": 168.35}).get_json()
+        self.assertEqual(j["declination_from"], "phone")
+        self.assertTrue(14 < j["bearing"] < 18)                   # 350 + about 26 east
+
+    def test_aim_magnetic(self):
+        j = self.post({"magnetic": 67.04, "incline": 3.6}).get_json()       # no fix, no phone position
+        self.assertEqual((j["ref"], j["bearing"], j["declination"]), ("M", 67.0, None))
+        self.assertEqual(aim.peek()["ref"], "M")
+
+    def test_rangefinder_takes_the_angle(self):
+        bridge(fix=HAMILTON, rangefinder=True)
+        j = self.post({"magnetic": 120.0, "incline": 8.0}).get_json()
+        self.assertEqual(j["angle_from"], "rangefinder")
+        self.assertIsNone(j["incline"])
+        a = aim.peek()
+        self.assertIsNone(a["incline"])
+        self.assertIsNotNone(a["bearing"])
+        # With nothing else to send, nothing goes
+        aim.drop()
+        r = self.post({"incline": 8.0})
+        self.assertEqual(r.status_code, 400)
+        self.assertIsNone(aim.peek())
+
+    def test_refused(self):
+        for body in ({}, {"magnetic": 400}, {"magnetic": -5}, {"incline": 95}, {"magnetic": "north"},
+                     {"incline": "nan"}, {"magnetic": 10, "lat": 120, "lon": 0}, {"magnetic": "inf"}):
+            with self.subTest(body=body):
+                r = self.post(body)
+                self.assertEqual(r.status_code, 400)
+                self.assertFalse(r.get_json()["ok"])
+        self.assertIsNone(aim.peek())
+
+    def test_only_from_the_panel(self):
+        c = tramper_pi.app.test_client()                # a page from anywhere else: no X-Tramper
+        r = c.post("/api/ballistics/aim", json={"magnetic": 10.0, "incline": 1.0}, base_url=BASE)
+        self.assertEqual(r.status_code, 403)
+        self.assertIsNone(aim.peek())
+
+    def test_recordings(self):
+        self.assertEqual(self.get("/api/ballistics").get_json()["recordings"], [])
+        os.makedirs(tramper_pi.RF_DIR, exist_ok=True)
+        for name, text in (("explore-20261218-101500.txt", "older"), ("explore-20261218-104200.txt", "FOUND Range"),
+                           ("notes.txt", "not one of them")):
+            with open(os.path.join(tramper_pi.RF_DIR, name), "w") as f:
+                f.write(text)
+        recs = self.get("/api/ballistics").get_json()["recordings"]
+        self.assertEqual([r["name"] for r in recs], ["explore-20261218-104200.txt", "explore-20261218-101500.txt"])
+        r = self.get("/rangefinder/explore-20261218-104200.txt")
+        self.assertEqual((r.status_code, r.data), (200, b"FOUND Range"))
+        self.assertIn("attachment", r.headers["Content-Disposition"])
+        r.close()
+        for bad in ("notes.txt", "explore-20261218-999999.txt", "..%2Fstatus.json", "explore-20261218-104200.txt.bak"):
+            self.assertEqual(self.get("/rangefinder/" + bad).status_code, 404, bad)
+        shutil.rmtree(tramper_pi.RF_DIR)
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_certificate(self):
+        self.assertEqual(self.get("/tramper-ca.crt").status_code, 404)        # not made yet
+        self.assertNotIn("fingerprint", self.get("/api/ballistics").get_json()["tls"])
+        certs.ensure(tramper_pi.TLS_DIR, ["tramper.local", "10.42.0.1"])
+        r = self.get("/tramper-ca.crt")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content_type, "application/x-x509-ca-cert")
+        self.assertIn("attachment", r.headers["Content-Disposition"])
+        self.assertEqual(r.data, certs.ca_der(tramper_pi.TLS_DIR))
+        r.close()
+        tls = self.get("/api/ballistics").get_json()["tls"]
+        self.assertEqual(tls["fingerprint"], certs.fingerprint(tramper_pi.TLS_DIR))
+        self.assertTrue(tls["ca"].startswith("Tramper Pi "))
+        for name in ("ca.key", "server.key"):           # never served
+            self.assertEqual(self.get("/" + name).status_code, 404)
+            self.assertEqual(self.get("/tls/" + name).status_code, 404)
+
+
+def bridge_ball(rec=None, sets=True, radio=True):
+    """The cable's owner with the profile read (rec), the radio answering and taking settings or not"""
+    st = {"gps": {"state": "connected" if radio else "no cable",
+                  "radio": {"id": "uid1", "board": "dm32", "firmware": "f4", "aims": True, "sets": sets}
+                  if radio else None}}
+    if rec is not None:
+        st["ballistics"] = {"rec": rec.hex(), "length": len(rec), "read": time.time(), "radio": "uid1"}
+    with open(tramper_pi.BRIDGE_STATUS, "w") as f:
+        json.dump(st, f)
+    tramper_pi._bridge_cache = (0.0, None)
+
+
+class TestBallSettings(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.c = tramper_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.spool = mock.patch.object(ball_profile, "SPOOL", self.tmp.name)
+        self.spool.start()
+        shutil.rmtree(tramper_pi.BALL_DIR, ignore_errors=True)
+        tramper_pi._ball_kept.update(key=None, at=0.0, data=None)         # nothing read: as the Pi starts
+        self.desc, _ = ball_profile.description()
+        vals = [v["def"] for v in self.desc["values"]]
+        vals[7] = 250
+        self.rec = bytes([3, len(vals)]) + b"".join(struct.pack("<h", v) for v in vals)
+
+    def tearDown(self):
+        self.spool.stop()
+        self.tmp.cleanup()
+
+    def get(self, q=""):
+        return self.c.get("/api/ballistics/profile" + q, base_url=BASE)
+
+    def post(self, changes):
+        return self.c.post("/api/ballistics/set", json={"changes": changes}, base_url=BASE)
+
+    def test_profile(self):
+        bridge_ball(self.rec)
+        j = self.get().get_json()
+        self.assertEqual(j["description"]["record"]["key"], 10)
+        self.assertEqual(j["source"], "copy")                           # no build on this Pi: the copy
+        self.assertEqual(j["values"][7], 250)
+        self.assertEqual((j["live"], j["answering"], j["takes"], j["newer"], j["pending"]), (True, True, True, False, 0))
+        self.assertNotIn("description", self.get("?desc=0").get_json())
+        self.assertTrue(ball_profile.watched())                         # the page asked: read often now
+        bridge_ball(None, radio=False)                                  # off the cable: as last read
+        j = self.get().get_json()
+        self.assertEqual((j["values"][7], j["live"], j["answering"], j["takes"]), (250, False, False, False))
+        bridge_ball(b"")                                                # none saved: the radio's defaults
+        self.assertEqual(self.get().get_json()["values"][7], self.desc["values"][7]["def"])
+        newer = bytes([4]) + self.rec[1:]                               # a record newer than the Pi knows
+        bridge_ball(newer)
+        j = self.get().get_json()
+        self.assertEqual((j["newer"], j["takes"]), (True, False))
+
+    def test_never_read(self):
+        bridge_ball(None)
+        j = self.get().get_json()
+        self.assertIsNone(j["values"])
+        self.assertIsNone(j["read"])
+
+    def test_set(self):
+        bridge_ball(self.rec)
+        r = self.post([{"key": "zero", "value": 200}])
+        self.assertEqual(r.status_code, 200, r.get_json())
+        ops = ball_profile.peek()
+        self.assertEqual([(o["index"], o["value"]) for o in ops], [(7, 200)])
+        self.assertEqual(r.get_json()["seqs"], [ops[0]["seq"]])
+        self.assertEqual(self.get("?desc=0").get_json()["pending"], 1)
+        pistol = [g["value"] for g in self.desc["guns"] if g["text"] == "Pistol"][0]
+        nine = [c["value"] for c in self.desc["calibres"] if c["text"] == "9mm Luger"][0]
+        r = self.post([{"key": "gun", "value": pistol}, {"key": "cal", "value": nine}])   # the firearm, then its
+        self.assertEqual(r.status_code, 200, r.get_json())
+
+    def test_refused(self):
+        bridge_ball(self.rec)
+        nine = [c["value"] for c in self.desc["calibres"] if c["text"] == "9mm Luger"][0]
+        for changes in ([], [{"key": "zero", "value": 5}], [{"key": "cal", "value": nine}], [{"key": "zero"}],
+                        [{"key": "nonesuch", "value": 1}], ["zero"], [{"key": "zero", "value": 200}] * 9):
+            with self.subTest(changes=changes):
+                r = self.post(changes)
+                self.assertEqual(r.status_code, 400)
+                self.assertFalse(r.get_json()["ok"])
+        self.assertEqual(ball_profile.peek(), [])
+        bridge_ball(self.rec, sets=False)
+        self.assertIn("firmware", self.post([{"key": "zero", "value": 200}]).get_json()["error"])
+        bridge_ball(self.rec, radio=False)
+        self.assertIn("cable", self.post([{"key": "zero", "value": 200}]).get_json()["error"])
+        c = tramper_pi.app.test_client()                                # a page from anywhere else
+        r = c.post("/api/ballistics/set", json={"changes": [{"key": "zero", "value": 200}]}, base_url=BASE)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(ball_profile.peek(), [])
+
+
+def bridge_live(serial=77, flags=0x03, values=None, rows=None, main="Up 1.4 mil = 14 clicks"):
+    """The cable's owner with the calculator as it is now (BALL)"""
+    desc, _ = ball_profile.description()
+    st = {"gps": {"state": "connected",
+                  "radio": {"id": "uid1", "board": "dm32", "firmware": "f4", "aims": True, "sets": True}},
+          "ballistics": {"live": True, "serial": serial, "flags": flags, "unit": 0, "count": 64,
+                         "values": values or [v["def"] for v in desc["values"]], "main": main, "effect": "",
+                         "sensor": "22.6\u00b0 59% 1012hPa", "read": time.time(), "radio": "uid1", "rows": rows}}
+    with open(tramper_pi.BRIDGE_STATUS + ".part", "w") as f:
+        json.dump(st, f)
+    os.replace(tramper_pi.BRIDGE_STATUS + ".part", tramper_pi.BRIDGE_STATUS)
+    tramper_pi._bridge_cache = (0.0, None)
+
+
+class TestBallLive(TestBallSettings):
+    """The same page with a radio that gives its calculator as it is now: its values, texts and chart, and a long
+    poll that answers when the radio's calculator changes"""
+
+    def test_live(self):
+        vals = [v["def"] for v in self.desc["values"]]
+        vals[7] = 300
+        bridge_live(values=vals)
+        j = self.get().get_json()
+        self.assertEqual((j["values"][7], j["serial"], j["flags"], j["live"]), (300, 77, 3, True))
+        self.assertEqual((j["main"], j["sensor"]), ("Up 1.4 mil = 14 clicks", "22.6\u00b0 59% 1012hPa"))
+        self.assertNotIn("rows", j)
+        rows = {"serial": 77, "flags": 0x0B, "unit": 0, "rows": [{"m": 100, "ok": True, "up": -150, "wind": 0,
+                                                                   "fps": 2600, "ftlb": 2100, "tof_ms": 120}]}
+        bridge_live(flags=0x0B, rows=rows)
+        j = self.get("?desc=0&dope=1").get_json()
+        self.assertEqual(j["rows"]["rows"][0]["m"], 100)
+        self.assertEqual(ball_profile.watched(), ball_profile.WANT_EFFECT | ball_profile.WANT_DOPE)
+
+    def test_long_poll(self):
+        bridge_live()
+        with mock.patch.object(tramper_pi, "BALL_WAIT_S", 0.6):
+            t0 = time.monotonic()
+            j = self.get("?desc=0&wait=1&since=77&flags=3").get_json()          # nothing changes: answered late
+            self.assertGreaterEqual(time.monotonic() - t0, 0.55)
+            self.assertEqual(j["serial"], 77)
+            threading.Timer(0.15, lambda: bridge_live(serial=78, main="Up 1.5 mil = 15 clicks")).start()
+            t0 = time.monotonic()
+            j = self.get("?desc=0&wait=1&since=77&flags=3").get_json()          # the radio changed: at once
+            self.assertLess(time.monotonic() - t0, 0.5)
+            self.assertEqual((j["serial"], j["main"]), (78, "Up 1.5 mil = 15 clicks"))
+            t0 = time.monotonic()
+            self.get("?desc=0&wait=1&since=70&flags=3")                         # the page is behind: at once
+            self.assertLess(time.monotonic() - t0, 0.3)
+            t0 = time.monotonic()
+            self.get("?desc=0&wait=1&since=78&flags=3&dope=1&rows=-1")          # no rows, none had: it waits
+            self.assertGreaterEqual(time.monotonic() - t0, 0.55)
+
+    def test_set_live(self):
+        vals = [v["def"] for v in self.desc["values"]]
+        bridge_live(values=vals)
+        r = self.post([{"key": "zero", "value": 200}])
+        self.assertEqual(r.status_code, 200, r.get_json())
+        with mock.patch.object(tramper_pi, "BALL_WAIT_S", 2.0):
+            t0 = time.monotonic()
+            threading.Timer(0.2, ball_profile.take).start()                    # the cable's owner takes it
+            j = self.get("?desc=0&wait=1&since=77&flags=3").get_json()
+            self.assertLess(time.monotonic() - t0, 1.0)                         # its pending count changed
+            self.assertEqual(j["pending"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

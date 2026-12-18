@@ -13,9 +13,10 @@
 #             (radio_link.py, gps_store.py): each day's walk, GPX files to download
 #   More      NZART's repeater maps and band plan; packet radio (a terminal for BBSs, nodes and other stations, your
 #             own mailbox others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS
-#             TNC); the Kestrel bridge (what the DROP reads, start and stop it); the radio's firmware and codeplug
-#             (radio_panel.py); the callsign and picture settings, the sound card, mail; the Pi's clock, temperature,
-#             storage, restart and shut down
+#             TNC); Ballistics: the Sight (sight.html, the phone's camera with a reticle: the bearing and the angle to
+#             a target sent to the radio's ballistic calculator, aim.py) and the Kestrel bridge (what the DROP reads,
+#             start and stop it); the radio's firmware and codeplug (radio_panel.py); the callsign and picture
+#             settings, the sound card, mail; the Pi's clock, temperature, storage, restart and shut down
 #
 # SSTV goes two ways. With the programming cable in and Tools > SSTV open on the radio (Tramper Nav Basic), the
 # radio sends the picture itself (the cable's owner, kestrel_serial_bridge.py, hands it over: radio_link.py) and
@@ -24,7 +25,10 @@
 # speaker (sstv_rx.py); the DM-32UV's VOX can't be relied on, so the panel counts down and you hold PTT. Send through:
 # Auto takes the radio when it answers on the cable with its SSTV screen open, else the sound card.
 #
-#   sudo /opt/tramper-pi/venv/bin/python tramper_pi.py [--port 80]
+# The Sight needs the camera and the motion sensors, which a phone gives a page only over HTTPS: the panel answers
+# there too (port 443) with a certificate of the Pi's own (certs.py), its authority installed on the phone once.
+#
+#   sudo /opt/tramper-pi/venv/bin/python tramper_pi.py [--port 80] [--https-port 443]
 
 import argparse
 import io
@@ -55,9 +59,14 @@ import mail_format as mf  # noqa: E402
 import mail_home    # noqa: E402
 import mail_store   # noqa: E402
 import packet_store  # noqa: E402
+import aim          # noqa: E402
+import ball_profile  # noqa: E402
+import certs        # noqa: E402
+import fw_store     # noqa: E402
 import radio_aprs  # noqa: E402
 import radio_panel  # noqa: E402
 import voice_memo   # noqa: E402
+import wmm          # noqa: E402
 DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
 RUN = os.environ.get("TRAMPER_PI_RUN", "/run/tramper-pi")
 PHOTOS = os.path.join(DATA, "photos")
@@ -827,7 +836,7 @@ def checkin_now(db):
         # Through a relay, and on the relay, a turn's answer takes three turns' time: longer between steps
         slow = c.get("via") or c.get("role") == "relay"
         if time.time() - (c.get("at") or c.get("t0") or 0) > (30 if asked else 150 if slow else 90):
-            why = "The radio's side didn't answer: is the cable's bridge running (More > Weather station)?" if asked \
+            why = "The radio's side didn't answer: is the cable's bridge running (More > Ballistics > Weather station)?" if asked \
                 else "The check-in stopped: the radio's side went quiet"
             c = dict(c, state="failed", error=why, step=why, t=time.time())
             db.put("checkin", c, bump="checkin")
@@ -2378,12 +2387,315 @@ def api_system(action):
     return ok()
 
 
+# --- Ballistics: the Sight page (sight.html, sight.js) and its aim to the radio (aim.py), the magnetic declination
+# (wmm.py), and HTTPS for it (certs.py): a phone gives a web page its camera and motion sensors only over HTTPS --------
+
+TLS_DIR = os.path.join(DATA, "tls")
+_tls = {"on": False, "port": None, "error": None, "ctx": None, "mtime": 0.0}
+RF_DIR = os.path.join(DATA, "rangefinder")     # rangefinder_explorer.py's recordings, to download and send on
+RF_NAME = re.compile(r"^explore-\d{8}-\d{6}\.txt$")
+
+
+def rf_recordings():
+    """The explorer's recordings, newest first (ten at most): [{name, size, time}]"""
+    try:
+        names = [n for n in os.listdir(RF_DIR) if RF_NAME.match(n)]
+    except OSError:
+        return []
+    out = []
+    for n in sorted(names, reverse=True)[:10]:
+        st = os.stat(os.path.join(RF_DIR, n))
+        out.append({"name": n, "size": st.st_size, "time": st.st_mtime})
+    return out
+
+
+def radio_fix():
+    """Where the radio is, from its last fix the GPS copy read: (lat, lon), or None"""
+    fix = ((bridge_status().get("gps") or {}).get("info") or {}).get("fix")
+    if fix and fix.get("lat") is not None and fix.get("lon") is not None:
+        return fix["lat"], fix["lon"]
+    return None
+
+
+def declination(lat=None, lon=None):
+    """The declination where the phone is (its position, when it gives one) or else where the radio is: (degrees east,
+    "phone" or "radio"), or (None, None) with neither"""
+    if lat is not None and lon is not None:
+        if not (-90 <= lat <= 90 and -180 <= lon <= 360):
+            raise ValueError("Not a position")
+        return round(wmm.declination(lat, lon), 2), "phone"
+    fix = radio_fix()
+    if fix is None:
+        return None, None
+    return round(wmm.declination(*fix), 2), "radio"
+
+
+def number(j, key):
+    v = j.get(key)
+    if v is None or v == "":
+        return None
+    v = float(v)
+    if v != v or v in (float("inf"), float("-inf")):
+        raise ValueError("Not a number: " + key)
+    return v
+
+
+def tls_info():
+    info = {"on": _tls["on"], "port": _tls["port"], "error": _tls["error"]}
+    if os.path.exists(os.path.join(TLS_DIR, "ca.crt")):
+        try:
+            info.update(ca=certs.ca_name(TLS_DIR), fingerprint=certs.fingerprint(TLS_DIR))
+        except Exception as e:      # openssl gone or the file spoilt: the page says HTTPS isn't there
+            info.update(on=False, error=str(e))
+    return info
+
+
+@app.route("/sight")
+def sight_page():
+    return send_from_directory(HERE, "sight.html", max_age=0)
+
+
+@app.route("/sight.js")
+def sight_js():
+    return send_from_directory(HERE, "sight.js", mimetype="text/javascript", max_age=0)
+
+
+@app.route("/tramper-ca.crt")
+def tls_ca():
+    """The Pi's certificate authority for the phone to install (iPhone: a profile; Android: Settings > Security)"""
+    if not os.path.exists(os.path.join(TLS_DIR, "ca.crt")):
+        abort(404)
+    return Response(certs.ca_der(TLS_DIR), mimetype="application/x-x509-ca-cert",
+                    headers={"Content-Disposition": 'attachment; filename="tramper-pi-ca.crt"',
+                             "Cache-Control": "no-store"})
+
+
+@app.route("/rangefinder/<name>")
+def rf_recording(name):
+    if not RF_NAME.match(name) or not os.path.exists(os.path.join(RF_DIR, name)):
+        abort(404)
+    return send_from_directory(RF_DIR, name, mimetype="text/plain", as_attachment=True, max_age=0)
+
+
+@app.route("/api/ballistics")
+def api_ballistics():
+    """For the Ballistics page and the Sight page: the declination (at ?lat=&lon=, the phone's, or where the radio is),
+    whether the radio takes aims, the last aim and what came of it, HTTPS"""
+    lat, lon = request.args.get("lat", type=float), request.args.get("lon", type=float)
+    d, src = declination(lat, lon)
+    st = bridge_status()
+    radio = (st.get("gps") or {}).get("radio")
+    return jsonify(ok=True, declination=d, declination_from=src, aim=st.get("aim"),
+                   rangefinder=aim.rangefinder_connected(st),
+                   radio={"answering": radio is not None, "takes_aims": bool(radio and radio.get("aims")),
+                          "cable": st.get("cable"), "service": st.get("service")},
+                   tls=tls_info(), recordings=rf_recordings())
+
+
+@app.route("/api/ballistics/aim", methods=["POST"])
+def api_aim():
+    """An aim from the Sight page: the bearing from magnetic north (the phone's compass) and the angle; the bearing
+    made true by the declination where the phone is, or else where the radio is (magnetic if neither is known), the
+    angle left out while a rangefinder is connected (its own is the one the radio takes), left for the cable's owner
+    to send"""
+    j = request.get_json(force=True) or {}
+    mag, incline = number(j, "magnetic"), number(j, "incline")
+    d, src = declination(number(j, "lat"), number(j, "lon"))
+    bearing, ref = None, "T"
+    if mag is not None:
+        if not 0 <= mag <= 360:
+            raise ValueError("A bearing is 0 to 360 degrees")
+        bearing, ref = ((mag + d) % 360.0, "T") if d is not None else (mag % 360.0, "M")
+    lrf = aim.rangefinder_connected(bridge_status())
+    if lrf:
+        incline = None
+    seq = aim.put("P", bearing, ref, incline)
+    return ok(seq=seq, bearing=None if bearing is None else round(bearing, 1), ref=ref,
+              incline=None if incline is None else round(incline, 1), angle_from="rangefinder" if lrf else "phone",
+              declination=d, declination_from=src)
+
+
+# --- Ballistics settings: the radio's calculator's profile, shown and changed from the phone (ball_profile.py). The
+# cable's owner reads it (CPKV GET) and sends the changes; the last one read is kept here for the radio off the cable --
+
+BALL_DIR = os.path.join(DATA, "ballistics")
+
+
+def ball_description():
+    """(the profile described, where from): the radio's own build's, else the newest build's, else the copy"""
+    try:
+        rels = fw_store.releases()
+        mine = fw_store.by_git(fw_store.radio_git())
+    except Exception:           # no builds yet, or the firmware folder unreadable: the copy
+        rels, mine = [], None
+    dirs = ([mine["path"]] if mine else []) + [r["path"] for r in rels if not mine or r["path"] != mine["path"]]
+    return ball_profile.description(dirs)
+
+
+def bridge_file():
+    """The bridge's status file alone (no systemctl): what the settings page's long poll reads ten times a second"""
+    try:
+        with open(BRIDGE_STATUS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+_ball_kept = {"key": None, "at": 0.0, "data": None}
+
+
+def ball_cached(st):
+    """The calculator as last read from the radio: the bridge's newest, kept here (a radio off the cable shows it
+    still); written when it changes, or half a minute on"""
+    path = os.path.join(BALL_DIR, "profile.json")
+    now = st.get("ballistics")
+    if now and (now.get("rec") is not None or now.get("live")):
+        key = (now.get("radio"), now.get("serial"), now.get("flags"), now.get("rec"),
+               (now.get("rows") or {}).get("serial"))
+        if key != _ball_kept["key"] or time.monotonic() - _ball_kept["at"] > 30:
+            os.makedirs(BALL_DIR, exist_ok=True)
+            with open(path + ".part", "w") as f:
+                json.dump(now, f)
+            os.replace(path + ".part", path)
+            _ball_kept.update(key=key, at=time.monotonic())
+        _ball_kept["data"] = now
+        return now
+    if _ball_kept["data"] is None:
+        try:
+            with open(path) as f:
+                _ball_kept["data"] = json.load(f)
+        except (OSError, ValueError):
+            return None
+    return _ball_kept["data"]
+
+
+def ball_values(desc, got):
+    """Every described value as the radio has it: as it is now (BALL), else its record, the radio's defaults for what
+    neither holds"""
+    if got and got.get("live"):
+        if got.get("values") is None:
+            return None
+        vals = got["values"]
+        return [vals[v["index"]] if v["index"] < len(vals) else v["def"] for v in desc["values"]]
+    return ball_profile.values_of(desc, bytes.fromhex(got["rec"]) if got and got.get("rec") is not None else None)
+
+
+BALL_WAIT_S = 8.0              # the page's long poll: an answer at once when something changes, else after this
+
+
+@app.route("/api/ballistics/profile")
+def api_ball_profile():
+    """The settings page: the profile described (unless ?desc=0), the values as the radio has them now (or as last
+    read), the solution, Coriolis's effect and the sensor's reading as the radio shows them, the chart's rows
+    (?dope=1), whether they can be changed from here, and what is waiting to go. With ?since=<serial>&flags=<flags>
+    &wait=1 it answers when the radio's calculator changes from that, or after BALL_WAIT_S"""
+    wants = ball_profile.WANT_EFFECT | (ball_profile.WANT_DOPE if request.args.get("dope") == "1" else 0)
+    ball_profile.watch(wants)
+    since, sflags = request.args.get("since", type=int), request.args.get("flags", type=int)
+    srows = request.args.get("rows", type=int)
+    pend = len(ball_profile.peek())
+    end = time.monotonic() + (BALL_WAIT_S if request.args.get("wait") == "1" and since is not None else 0)
+    while True:
+        st = bridge_file()
+        b = ball_cached(st) or {}           # the radio's now, else as last read: what the page has is one of them
+        rows = (b.get("rows") or {}).get("serial", -1)
+        if time.monotonic() >= end or b.get("serial") != since or b.get("flags") != sflags or \
+                (wants & ball_profile.WANT_DOPE and rows != (-1 if srows is None else srows)) or \
+                len(ball_profile.peek()) != pend:
+            break
+        time.sleep(0.1)
+        ball_profile.watch(wants)
+    radio = (st.get("gps") or {}).get("radio")
+    desc, source = ball_description()
+    if desc is None:
+        raise ValueError("The calculator's description isn't on the Pi: update it (More > The Pi)")
+    got = ball_cached(st)
+    rec = bytes.fromhex(got["rec"]) if got and got.get("rec") else None
+    live = bool(radio and got and got.get("radio") == radio.get("id") and st.get("ballistics"))
+    newer = rec is not None and len(rec) >= 1 and rec[0] > desc["record"]["version"]
+    out = {"ok": True, "values": ball_values(desc, got) if got else None, "read": got and got.get("read"),
+           "live": live, "answering": radio is not None, "takes": bool(radio and radio.get("sets")) and not newer,
+           "newer": newer, "pending": len(ball_profile.peek()), "sent": st.get("ball_set"), "source": source,
+           "serial": got and got.get("serial"), "flags": got and got.get("flags"), "unit": got and got.get("unit"),
+           "main": got and got.get("main"), "effect": got and got.get("effect"), "sensor": got and got.get("sensor")}
+    if wants & ball_profile.WANT_DOPE:
+        out["rows"] = got and got.get("rows")
+    if request.args.get("desc") != "0":
+        out["description"] = desc
+    return jsonify(out)
+
+
+@app.route("/api/ballistics/set", methods=["POST"])
+def api_ball_set():
+    """Changes from the settings page, [{key, value as stored}], each checked as the radio's row or picker takes it,
+    queued for the cable's owner. A calibre with the firearm changed with it is checked against that firearm"""
+    j = request.get_json(force=True) or {}
+    changes = j.get("changes")
+    if not isinstance(changes, list) or not 1 <= len(changes) <= 8:
+        raise ValueError("One to eight changes")
+    st = bridge_status()
+    radio = (st.get("gps") or {}).get("radio")
+    if not radio:
+        raise ValueError("The radio isn't answering on the programming cable")
+    if not radio.get("sets"):
+        raise ValueError("The radio's firmware doesn't take settings yet: update it (More > Firmware)")
+    desc, _ = ball_description()
+    values = ball_values(desc, ball_cached(st)) or [v["def"] for v in desc["values"]]
+    keys = [v["key"] for v in desc["values"]]
+    out = []
+    for c in changes:
+        if not isinstance(c, dict):
+            raise ValueError("A change is a key and a value")
+        index, value = ball_profile.check(desc, values, str(c.get("key")), c.get("value"))
+        values[keys.index(c["key"])] = value        # what follows is checked against it (a firearm, then its calibre)
+        out.append((index, value))
+    seqs = ball_profile.put(out)
+    return ok(seqs=seqs)
+
+
+def start_https(host, port):
+    """The same panel over HTTPS beside it, with the Pi's own certificate (certs.py), checked every two minutes for
+    the Pi's names and addresses: when they change it is made again and new connections take it"""
+    import logging
+    import ssl
+    try:
+        from werkzeug.serving import make_server
+        cert, key = certs.ensure(TLS_DIR, own_hosts())
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(cert, key)
+        srv = make_server(host, port, app, threaded=True, ssl_context=ctx)
+    except Exception as e:          # no openssl, the port taken: the panel goes on over HTTP, the page says why
+        _tls.update(on=False, error=str(e))
+        print("HTTPS: not started:", e, flush=True)
+        return
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    _tls.update(on=True, port=port, error=None, ctx=ctx, mtime=os.path.getmtime(cert))
+    threading.Thread(target=srv.serve_forever, daemon=True, name="https").start()
+
+    def watch():
+        while True:
+            time.sleep(120)
+            try:
+                c, k = certs.ensure(TLS_DIR, own_hosts())
+                if os.path.getmtime(c) != _tls["mtime"]:
+                    ctx.load_cert_chain(c, k)
+                    _tls["mtime"] = os.path.getmtime(c)
+                    print("HTTPS: a new certificate for the Pi's addresses", flush=True)
+            except Exception as e:
+                print("HTTPS: the certificate:", e, flush=True)
+    threading.Thread(target=watch, daemon=True, name="https-cert").start()
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="The Pi's phone control panel")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=80)
+    ap.add_argument("--https-port", type=int, default=443, help="the same over HTTPS, for the Sight page (0: none)")
     a = ap.parse_args()
     os.makedirs(PHOTOS, exist_ok=True)
+    if a.https_port:
+        start_https(a.host, a.https_port)
     try:
         from waitress import serve
         serve(app, host=a.host, port=a.port, threads=6)

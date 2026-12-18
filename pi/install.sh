@@ -39,11 +39,12 @@ while [ ${#PASS} -lt 8 ]; do
 done
 
 echo "== Packages: Bluetooth LE, serial, the web panel, SSTV pictures and sound, the band plan's pages, the hotspot,"
-echo "   voice memos (ffmpeg reads a phone's recordings, Codec2 squeezes them for packet)"
+echo "   voice memos (ffmpeg reads a phone's recordings, Codec2 squeezes them for packet), the panel's own certificate"
+echo "   for HTTPS (openssl: the Sight's camera)"
 apt-get update
 apt-get install -y python3-bleak python3-serial bluez rfkill \
 	python3-flask python3-waitress python3-pil python3-numpy python3-venv python3-pip fonts-dejavu-core \
-	alsa-utils dnsmasq-base iw poppler-utils ffmpeg codec2
+	alsa-utils dnsmasq-base iw poppler-utils ffmpeg codec2 openssl
 command -v nmcli >/dev/null || { echo "This needs Raspberry Pi OS Bookworm or newer (NetworkManager)."; exit 1; }
 
 echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, DMR data, email by radio,"
@@ -51,11 +52,11 @@ echo "   codeplug backups), the SSTV receiver, the panel, the home station's mai
 echo "   builds, NZART's maps)"
 install -d /opt/tramper-pi
 install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py \
-	mail_home.py /opt/tramper-pi/
+	mail_home.py rangefinder_explorer.py /opt/tramper-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
 	mail_format.py mail_filter.py map.js codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
-	dmr_store.py /opt/tramper-pi/
+	dmr_store.py aim.py certs.py wmm.py sight.html sight.js ball_profile.py ballistics_profile.json /opt/tramper-pi/
 install -d /opt/tramper-pi/maps             # the GPS page's map: the radio's own basemap and height map
 install -m 644 maps/basemap.bin maps/north-island.topo /opt/tramper-pi/maps/
 rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge

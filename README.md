@@ -22,6 +22,10 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   Pi whenever the programming cable is in, as GPX files and each day on the
   radio's own topographic map (contours, DOC tracks and huts), offline.
 - **Kestrel DROP weather** into the radio (ballistics, Home, APRS beacons).
+- **The Sight**: your phone's camera with a reticle, aimed at a target, sends
+  the angle up or down to it and its bearing to the radio's ballistic
+  calculator (a rangefinder's angle instead, once one is connected). See
+  [pi/README.md](pi/README.md#ballistics).
 - **APRS on the map**: the stations the radio hears (positions, Mic-E,
   objects, weather stations, digipeaters, iGates) on the radio's own map with
   their trails, distance and bearing, and the APRS messenger beside them.

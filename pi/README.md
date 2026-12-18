@@ -19,6 +19,9 @@ it directly (no router) and runs everything from Safari:
   also sets the Pi's clock.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable.
+- **Ballistics:** the Sight, your phone's camera with a reticle: aim at the
+  target and send the angle up or down to it and its bearing to the radio's
+  ballistic calculator. With the Kestrel DROP's weather, under one menu.
 - **APRS:** the stations around you on the map (cars, walkers, digipeaters,
   iGates, weather stations, repeaters), each with its symbol, trail, distance
   and bearing, comment and weather, and the APRS messenger beside them.
@@ -47,9 +50,9 @@ it directly (no router) and runs everything from Safari:
 The page has five tabs: **Summary** (the radio, the GPS, the weather and packet
 at a glance, what's new, and **Check in now** for mail), **Messages** (APRS,
 mail and voice memos), **Pictures** (sent and heard, and **Send a picture**), **GPS** and
-**More** (repeater maps, band plans, APRS, packet radio, DMR data, the weather
-station, firmware, codeplug backups, your settings and the Pi). A page under More or
-Pictures has a back button at the top.
+**More** (repeater maps, band plans, APRS, packet radio, DMR data, ballistics
+with the weather station, firmware, codeplug backups, your settings and the Pi).
+A page under More or Pictures has a back button at the top.
 
 On an iPad in landscape, the same page turns into a sidebar with the tabs, and
 a list beside what it opens: conversations beside the one you read, More's
@@ -769,9 +772,153 @@ trusts the install from GitHub.
 ## Weather
 
 As before: the radio needs Tools > APRS > **KISS on USB off**, and Kestrel LiNK
-closed (or the bridge stopped in More > Weather station, to use LiNK). The Pi's green
-LED blinks once per reading and flashes quickly while it looks for the DROP.
-The weather sentences and the GPS copy share the cable: the Pi takes turns.
+closed (or the bridge stopped in More > Ballistics > Weather station, to use
+LiNK). The Pi's green LED blinks once per reading and flashes quickly while it
+looks for the DROP. The weather sentences and the GPS copy share the cable: the
+Pi takes turns.
+
+## Ballistics
+
+**More > Ballistics** has what the radio's ballistic calculator gets from the
+Pi: the **Sight**, its **Settings**, and the **Weather station** (the Kestrel
+DROP).
+
+### Settings
+
+The radio's ballistic calculator on your phone, in step with the radio while
+it is on the programming cable, in the radio's own pages: the shot (range and
+incline) with the solution the radio works out for it, the firearm (type,
+calibre, load, BC, velocity, zero and the rest), the weather with what the
+sensor reads, the wind, the turrets, the dope chart's settings and the chart
+itself (**Show the chart**), and Coriolis with its effect at the range.
+
+Change a setting on the phone and the radio takes it at once, as its own row
+would (a load brings its BC, drag model, weight and velocity, a calibre its
+first load), says "From the Pi: Zero range 200 m", and the page shows what
+the radio made of it and the new solution, about half a second on. Change one
+on the radio and the phone shows it within about a second. With the radio off
+the cable the page shows the settings as last read, to look at.
+
+The page's rows come from the radio's own tables: each firmware build carries
+a description of them (`ballistics-profile.json` in its tools), so the page
+matches the firmware; `ballistics_profile.json` here is a copy for a Pi with
+no build yet. The radio needs Tramper Nav Basic with `BALL_SET` and
+`BALL_LIVE` in its features (the page says when it hasn't), and Tools > APRS
+> **KISS on USB off**. While the page is open the Pi asks the radio for its
+calculator twice a second with the debug link (BALL: its values, the
+solution, the effect, the sensor's reading, the chart's rows; only what
+changed comes), and a change goes as a sentence:
+
+```
+$PTNBS,<sequence>,<index>,<value>*hh                              $PTNBS,41823,7,200*4E
+```
+
+the value's index in the profile and the value as stored (200: the zero range,
+200 m), three times with one sequence number.
+
+### The Sight
+
+Your phone's rear camera, full screen, with a reticle. Aim it at the target,
+hold still and tap **Send**: it averages the phone's readings over a second and
+a half and the radio takes the angle as its **Incline** and the bearing as its
+typed bearing (Coriolis's), saying "From the phone: 88°, +12°" on whatever
+screen it shows. Zoom (1× to 8×) helps put the reticle on a far target.
+
+- **The angle** comes from the phone's tilt sensors: good to about half a
+  degree. Calibrate takes the camera's own tilt in the phone out: sight one far
+  mark with the phone upright, then upside down.
+- **The bearing** comes from the phone's compass: a few degrees at best, and
+  thrown by the rifle, a vehicle or other steel nearby. When the phone says its
+  compass needs it, move the phone in a figure 8. The Pi turns it from magnetic
+  to true north with the World Magnetic Model 2025 (NOAA's, `wmm.py`) where the
+  radio is (its last GPS fix), or where the phone is when the radio has none.
+  Calibrate can also take a bearing you know (a peak or a mast off the map) to
+  correct the compass where you are.
+- **A rangefinder** connected to the Pi gives the angle whenever there is one:
+  the phone's is shown, not sent. (A reader for your rangefinder comes once we
+  know what it sends: see [Testing a rangefinder](#testing-a-rangefinder). It
+  hands the Pi the range and its angle, and the radio takes both: "From the
+  rangefinder: 412 m, -8°".)
+
+The radio needs Tramper Nav Basic with `BALL_AIM` in its features (the page
+says when its firmware is older), and Tools > APRS > **KISS on USB off**, as
+for the weather.
+
+### HTTPS, once per phone
+
+A phone gives a page its camera and motion sensors only over HTTPS, so the
+panel also answers on `https://` (port 443) with a certificate of the Pi's own
+(`certs.py`): an authority made on this Pi, good for ten years, and the panel's
+certificate it signs for every name and address the Pi answers on, made again
+by itself when the Pi's addresses change. Install the authority on each phone
+once (More > Ballistics shows how and has the button):
+
+- **iPhone, iPad:** Get the Pi's certificate, Allow; Settings > Profile
+  Downloaded > Install; then Settings > General > About > Certificate Trust
+  Settings and turn it on.
+- **Android:** Get the Pi's certificate (it downloads); Settings > Security >
+  More security settings > Encryption & credentials > Install a certificate >
+  CA certificate, and pick the file. The way there differs between phones:
+  search Settings for "CA certificate".
+
+The panel works either way; `http://tramper.local` stays its address.
+
+### What goes to the radio
+
+An aim goes through the programming cable as a sentence of the firmware's own
+(its `docs/spec/ballistics.md` 7.3), three times with one sequence number:
+
+```
+$PTNBA,<sequence>,<P|R>,<bearing>,<T|M>,<incline>,<range>*hh     $PTNBA,41823,P,87.6,T,-12.4,*52
+```
+
+From the phone (`P`) or a rangefinder (`R`); a bearing from true (`T`) or
+magnetic (`M`) north, degrees; the angle, degrees up (+) or down (−); the range
+along the line of sight, meters. Any of them may be empty, not all.
+
+### Testing a rangefinder
+
+What a Bluetooth rangefinder sends is seldom published (the Element Optics
+TITAN 3K's isn't: it sends its range and angle to Element's HYPR-7 scope).
+`rangefinder_explorer.py` finds out: it connects to the rangefinder, lists what
+it offers, listens to everything it sends while you range a few targets, and
+after each you type what the rangefinder showed; it then says where in what
+came the range and the angle are. It never writes to the rangefinder, only asks
+for its notifications.
+
+1. On the rangefinder: **LOS** mode (the straight-line distance, not HCD or
+   BAL.C), switched on, near the Pi. Close the Element Ballistics app on your
+   phone (or turn the phone's Bluetooth off) and keep a HYPR-7 off: it may take
+   one connection at a time.
+2. On the Pi (`ssh pi@tramper.local` from PowerShell, then):
+
+   ```
+   sudo python3 /opt/tramper-pi/rangefinder_explorer.py
+   ```
+
+3. Meters or yards, as the rangefinder shows; then its number in the list (a
+   likely name is marked "a rangefinder?"). If it asks for a code, type the six
+   digits the rangefinder shows, within 30 seconds.
+4. Range five or so targets at different distances, some uphill and some down.
+   After each, type the range and the angle it showed, e.g. `412.5 -8`, and
+   Enter. `q` and Enter to finish.
+5. The FOUND lines say where they are. The recording is in More > Ballistics >
+   Rangefinder tests on the panel: send it on, and the reader can be written.
+
+If nothing comes when you range, try once more with `--pair` (pairs first); the
+recording still shows what the rangefinder offers, which says what to try next.
+`--adverts` watches only what it advertises, without connecting. If pairing
+fails, pair it by hand once, then run the explorer again:
+
+```
+sudo bluetoothctl
+agent KeyboardDisplay
+default-agent
+scan on                       (wait for the rangefinder's address, then)
+pair AA:BB:CC:DD:EE:FF        (type the code it shows)
+trust AA:BB:CC:DD:EE:FF
+quit
+```
 
 ## Without the DM-32UV
 

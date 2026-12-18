@@ -66,6 +66,9 @@ button:disabled { opacity:.45; }
 .seg3 button.on { background:#2f4a31; color:var(--fg); font-weight:600; }
 .big { font-size:34px; font-weight:700; letter-spacing:-.01em; }
 .kv { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; }
+h3.sub { font-size:15px; margin:16px 0 4px; }
+ol.steps { margin:4px 0 0; padding-left:22px; color:var(--dim2); }
+ol.steps li { margin:4px 0; }
 .kv div:nth-child(odd) { color:var(--dim); }
 .kv div:nth-child(even) { text-align:right; font-variant-numeric:tabular-nums; }
 .wx { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center; margin:8px 0 12px; }
@@ -80,6 +83,24 @@ input[type=range] { width:100%; accent-color:var(--accent); }
 .check input { width:26px; height:26px; flex:none; accent-color:var(--accent); }
 .check small { display:block; color:var(--dim); font-size:13px; margin-top:2px; }
 .note { color:var(--dim); font-size:14px; margin:8px 0 0; }
+/* The ballistics settings: the radio's rows, a name and its value side by side */
+.bs-row { display:flex; align-items:center; gap:10px; min-height:50px; border-top:1px solid var(--line); }
+.bs-row:first-of-type { border-top:0; }
+.bs-row .l { flex:1; min-width:0; }
+.bs-row .l small { display:block; color:var(--dim); font-size:12.5px; }
+.bs-row select, .bs-row .num { width:52%; flex:none; }
+.bs-row .num { display:flex; align-items:center; gap:6px; }
+.bs-row .num input { width:100%; text-align:right; }
+.bs-row .num span { color:var(--dim); font-size:14px; white-space:nowrap; }
+.bs-row.sending .l::after { content:" · sending"; color:var(--accent); font-size:13px; }
+.bs-text { margin:0 0 8px; font-variant-numeric:tabular-nums; }
+.bs-text.sol { font-size:19px; font-weight:600; line-height:1.35; }
+.bs-text.dim { color:var(--dim); font-size:14px; }
+table.bs-dope { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; margin-bottom:10px; }
+table.bs-dope th { color:var(--dim); font-weight:500; font-size:13px; text-align:right; padding:4px 6px; }
+table.bs-dope td { text-align:right; padding:5px 6px; border-top:1px solid var(--line); }
+table.bs-dope tr.here td { color:var(--accent); font-weight:600; }
+table.bs-dope tr.out td { color:var(--dim); }
 .portal { background:#1f2b23; border:1px solid var(--accent); border-radius:var(--radius); padding:10px 12px;
   margin:0 0 14px; font-size:14px; }
 .warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
@@ -686,7 +707,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <a href="#" data-go="s-aprs"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-5-4.6-5-9a5 5 0 0 1 10 0c0 4.4-5 9-5 9z"/><circle cx="12" cy="12" r="1.8"/><path d="M4 8.5a9 9 0 0 0 0 7M20 8.5a9 9 0 0 1 0 7"/></svg><span class="grow">APRS</span><span class="val" id="mo-aprs"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-pkt"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet radio</span><span class="val" id="mo-pkt"></span><span class="badge" id="mo-pktb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-dmr"><svg class="ic" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg><span class="grow">DMR data</span><span class="val" id="mo-dmr"></span><span class="badge" id="mo-dmrb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
-    <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-ball"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg><span class="grow">Ballistics</span><span class="val" id="mo-ball"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
   <h3 class="grp">Radio</h3>
   <div class="card rows">
@@ -907,7 +928,72 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
 </section>
 
-<section id="s-wx" data-tab="s-more" data-title="Weather station">
+<!-- Ballistics: everything for the radio's ballistic calculator. The Sight (sight.html, over HTTPS: certs.py) sends it
+     the angle and the bearing from the phone's camera; the Kestrel DROP its weather -->
+<section id="s-ball" data-tab="s-more" data-title="Ballistics">
+  <div class="card">
+    <h2>Sight</h2>
+    <p class="note" style="margin-top:0">Your phone's camera with a reticle: aim at the target and send the angle up or
+      down to it and its bearing to the radio's ballistic calculator. A rangefinder connected to the Pi gives the angle
+      instead, whenever there is one.</p>
+    <a class="btn primary wide" id="b-sight" href="#">Open the Sight</a>
+    <p class="note warn" id="b-https" hidden></p>
+    <div class="kv" style="margin-top:12px">
+      <div>Radio</div><div id="b-radio">–</div>
+      <div>Angle from</div><div id="b-angle">–</div>
+      <div>Declination</div><div id="b-decl">–</div>
+      <div>Last sent</div><div id="b-last">–</div>
+    </div>
+  </div>
+  <div class="card rows">
+    <a href="#" data-go="s-bset"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="grow">Settings</span><span class="val" id="b-set"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+  </div>
+  <div class="card" id="b-rf" hidden>
+    <h2>Rangefinder tests</h2>
+    <p class="note" style="margin-top:0">What rangefinder_explorer.py recorded on the Pi: download one to send on.</p>
+    <div class="rows" id="b-rf-list" style="padding:0"></div>
+  </div>
+  <div class="card">
+    <h2>Set up a phone for the Sight</h2>
+    <p class="note" style="margin-top:0">A phone gives a page its camera and motion sensors only over HTTPS, so the Pi
+      has a certificate of its own. Install it once on each phone or iPad.</p>
+    <a class="btn wide" id="b-ca" href="/tramper-ca.crt">Get the Pi's certificate</a>
+    <h3 class="sub">iPhone and iPad</h3>
+    <ol class="steps">
+      <li>Tap <b>Get the Pi's certificate</b>, then <b>Allow</b>.</li>
+      <li>In Settings, tap <b>Profile Downloaded</b> near the top, then <b>Install</b> and your passcode.</li>
+      <li>Settings &gt; General &gt; About &gt; <b>Certificate Trust Settings</b>: turn on <b id="b-ca-name2">Tramper Pi</b>.</li>
+      <li>Come back here and tap <b>Open the Sight</b>.</li>
+    </ol>
+    <h3 class="sub">Android</h3>
+    <ol class="steps">
+      <li>Tap <b>Get the Pi's certificate</b>: it downloads.</li>
+      <li>Settings &gt; Security &gt; More security settings &gt; Encryption &amp; credentials &gt; <b>Install a
+        certificate</b> &gt; <b>CA certificate</b>, then pick the file (or search Settings for "CA certificate").</li>
+      <li>Come back here and tap <b>Open the Sight</b>.</li>
+    </ol>
+    <div class="kv" style="margin-top:12px">
+      <div>Certificate</div><div id="b-ca-name">–</div>
+      <div>SHA-256</div><div id="b-fp" style="font-size:12px;word-break:break-all">–</div>
+    </div>
+    <p class="note">It is this Pi's alone, made on it. It lets the phone trust the Pi's pages: remove it in the same
+      place in Settings if you stop using the Pi.</p>
+  </div>
+</section>
+
+<section id="s-bset" data-tab="s-ball" data-title="Ballistics settings">
+  <div class="card">
+    <div class="kv">
+      <div>Radio</div><div id="bs-state">–</div>
+      <div>Read</div><div id="bs-read">–</div>
+    </div>
+    <p class="note" id="bs-note">The radio's ballistic calculator, as it has it. A change goes to the radio at once: it takes it as its own row would (a load brings its BC and velocity, a calibre its first load) and this page shows what it made of it.</p>
+  </div>
+  <div id="bs-pages"></div>
+</section>
+
+<section id="s-wx" data-tab="s-ball" data-title="Weather station">
   <div class="card">
     <h2>Kestrel DROP</h2>
     <div class="wx"><div><small>Temperature</small><b id="w-t">–</b></div><div><small>Humidity</small><b id="w-h">–</b></div>
@@ -1216,6 +1302,7 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add
 async function api(path, opts = {}) {
   const o = { method: opts.method || (opts.body ? "POST" : "GET"), headers: { "X-Tramper": "1" } };
   if (opts.body !== undefined) { o.body = JSON.stringify(opts.body); o.headers["Content-Type"] = "application/json"; }
+  if (opts.signal) o.signal = opts.signal;
   const r = await fetch(path, o);
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
@@ -1254,6 +1341,8 @@ const pc = () => wide() && (layout === "pc" || (layout === "auto" && PCQ.matches
 const SPLIT = new Set(["s-pics", "s-more"]);
 let cur = "s-sum", msgSeg = "aprs";
 const tabOf = id => ($(id) && $(id).dataset.tab) || id;
+// The tab a page is under at the top: More for a page under one of More's (Ballistics > Weather station)
+const topOf = id => { for (let k = 0; k < 4 && $(id) && $(id).dataset.tab; k++) id = $(id).dataset.tab; return id; };
 const aprsOn = () => (cur === "s-msg" && msgSeg === "aprs") || (cur === "s-aprs" && apSeg === "msg");
 const voiceOn = () => cur === "s-msg" && msgSeg === "voice";
 const mailOn = () => cur === "s-msg" && msgSeg === "mail";
@@ -1268,7 +1357,8 @@ function go(id, quiet) {
   document.querySelectorAll("main > section").forEach(s => {
     s.classList.toggle("on", s.id === id || (side && s.id === tab)); s.classList.toggle("side", side && s.id === tab); });
   $("main").classList.toggle("split", side);
-  const lit = pc() && document.querySelector('#nav-more [data-s="' + id + '"]') ? id : tab;
+  const navHas = s => pc() && document.querySelector('#nav-more [data-s="' + s + '"]');
+  const lit = navHas(id) ? id : navHas(tab) ? tab : topOf(id);
   document.querySelectorAll("nav button[data-s]").forEach(b => b.classList.toggle("on", b.dataset.s === lit));
   txt($("ttl"), sec.dataset.title || "");
   hid($("back"), !under); document.body.classList.toggle("sub", under);
@@ -1280,6 +1370,8 @@ function go(id, quiet) {
   if (id === "s-pics" || (side && tab === "s-pics")) loadReceived().catch(e => toast(e.message));
   if (id === "s-pkt") pkPoll();
   if (id === "s-dmr") { dmRev = null; dmPoll(); }
+  if (id === "s-ball") ballLoad();
+  if (id === "s-bset") bsLoad();
   if (id === "s-aprs") apShow();
   if (id === "s-msg") mSeg(msgSeg);
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
@@ -1723,7 +1815,7 @@ async function pkPoll() {
 function drawPk(j) {
   const st = j.status, s = j.settings;
   let state, note = "", warn = false;
-  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Ballistics > Weather station: it runs the programming cable."; warn = true; }
   else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tramper Nav Basic on it)."; }
   else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no packet radio: update Tramper Nav Basic."; warn = true; }
   else if (!s.on && !st.on) { state = "Off"; note = "APRS messages work with packet off. Turn it on for the terminal, the mailbox, the chat and the stations heard."; }
@@ -1937,7 +2029,7 @@ async function dmPoll() {
 function drawDm(j) {
   const st = j.status, s = j.settings;
   let state, note = "", warn = false;
-  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Ballistics > Weather station: it runs the programming cable."; warn = true; }
   else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tramper Nav Basic on it)."; }
   else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no DMR data: update Tramper Nav Basic."; warn = true; }
   else if (!s.on && st.on && st.mail) { state = "On for mail";
@@ -2319,7 +2411,7 @@ $("ap-bfix").onclick = async () => {
 function drawAprsHead(j) {
   const st = j.status, on = !!(j.settings && j.settings.on), now = apNow();
   let state, note = "", tone = "";
-  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; tone = "warn"; }
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Ballistics > Weather station: it runs the programming cable."; tone = "warn"; }
   else if (!st || !st.radio) { state = "Radio not on the cable"; note = "The Pi hears APRS through the radio: plug in its programming cable."; tone = "warn"; }
   else if (st.supported === false) { state = "Not on this radio"; note = "Update Tramper Nav Basic: this firmware has no packet mode."; tone = "warn"; }
   else if (!on) { state = "Not listening"; note = "Turn on Listen to hear the stations around you."; }
@@ -3009,6 +3101,7 @@ function drawMore(j) {
   txt($("mo-dmr"), j.dmr_on ? "On" : "Off");
   txt($("mo-aprs"), j.aprs_heard ? j.aprs_heard + " heard" : j.packet_on ? "Listening" : "");
   txt($("mo-wx"), j.bridge.service !== "active" ? "Stopped" : j.bridge.state === "connected" ? "Running" : "Running, no DROP");
+  txt($("mo-ball"), (j.bridge.rangefinder || {}).connected ? "Rangefinder" : j.bridge.state === "connected" ? "DROP" : "");
   txt($("mo-call"), j.settings.callsign || "not set");
   txt($("mo-snd"), j.settings.level + " %");
   txt($("mo-pi"), j.pi.cpu_c ? j.pi.cpu_c.toFixed(0) + " °C" : "");
@@ -3493,6 +3586,230 @@ $("ms-addappb").onclick = async () => {
     drawMailSet(); toast(r.addr + " approved" + (r.let ? ": " + r.let + " held " + (r.let === 1 ? "email goes" : "emails go") + " to the field" : "")); }
   catch (e) { toast(e.message); } };
 
+// --- Ballistics: the Sight (sight.html, over HTTPS), what the radio's calculator gets from it, setting up a phone ---
+let ballT = 0;
+// --- Ballistics settings: the radio's calculator (ball_profile.py), shown and changed, in step with the radio while
+// it is on the cable. Its rows come from the profile described (from the radio's own tables); a change goes as the
+// value is stored. The page asks the Pi in a long poll: an answer as soon as the radio's calculator changes (the
+// radio's own change, or ours taken), so both stay in step within about a second ---
+const BS = { desc: null, j: null, wait: 0, sentSerial: null, sending: new Set(), drawn: "", note: null, loop: false,
+  dope: false };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function bsLoad() {
+  if (BS.loop) return;
+  BS.loop = true;
+  try {
+    while (cur === "s-bset") {
+      let q = "?desc=" + (BS.desc ? "0" : "1") + (BS.dope ? "&dope=1" : "");
+      const j0 = BS.j, live = j0 && j0.serial != null;
+      if (live) q += "&wait=1&since=" + j0.serial + "&flags=" + j0.flags +
+        (BS.dope ? "&rows=" + (j0.rows && j0.rows.serial != null ? j0.rows.serial : -1) : "");
+      let j;
+      BS.abort = new AbortController();
+      try { j = await api("/api/ballistics/profile" + q, { signal: BS.abort.signal }); }
+      catch (e) {
+        if (e.name === "AbortError") continue;          // asked again at once (the chart shown or hidden)
+        txt($("bs-state"), e.message); await sleep(2000); continue;
+      }
+      if (cur !== "s-bset") break;
+      bsGot(j);
+      if (j.serial == null) await sleep(2500);    // a radio without the live state: its saved profile, now and then
+    }
+  } finally { BS.loop = false; }
+}
+function bsGot(j) {
+  if (j.description) BS.desc = j.description;
+  BS.j = j;
+  // what was sent, taken: the radio's state moved on (or its saved profile read again), or 6 s on
+  if (BS.wait && ((j.serial != null && j.serial !== BS.sentSerial && !j.pending) ||
+      (j.serial == null && j.read && j.read * 1000 > BS.wait + 600) || Date.now() - BS.wait > 6000)) {
+    BS.wait = 0; BS.sending.clear();
+    if (j.sent && j.sent.error) toast(j.sent.error);
+  }
+  bsDraw();
+}
+function bsVal(key) {
+  const v = BS.desc.values.find(x => x.key === key);
+  return v && BS.j.values ? BS.j.values[v.index] : null;
+}
+function bsChoices(v) {
+  const D = BS.desc, val = BS.j.values;
+  if (v.kind === "pick") {
+    if (v.picker === "gun") return D.guns;
+    if (v.picker === "cal") return D.calibres.filter(c => c.guns.includes(bsVal("gun")) || c.value === val[v.index]);
+    if (v.picker === "load") return [{ value: -1, text: D.own_load }].concat(D.loads.filter(l => l.cal === bsVal("cal")));
+    return null;
+  }
+  if (v.key === "cclick" && bsVal("cunit") === 1 && v.choices_moa) return v.choices_moa;
+  return v.choices || null;
+}
+const fixedNum = (v, dec) => (v / Math.pow(10, dec)).toFixed(dec);
+// An angle in the scope's unit as the radio shows it (optics.c's opt_urad_to_m, then a tenth): "1.4"
+function bsAngle(urad, moa) {
+  const d = moa ? 290888 : 1000000, p = Math.abs(urad) * 1000000, m = Math.floor((p + Math.floor(d / 2)) / d);
+  return { text: Math.floor((m + 50) / 1000) + "." + (Math.floor((m + 50) / 100) % 10), shows: Math.floor((m + 50) / 100) !== 0 };
+}
+function bsRow(v) {
+  const now = BS.j.values[v.index], row = document.createElement("div");
+  row.className = "bs-row" + (BS.sending.has(v.key) ? " sending" : "");
+  const l = document.createElement("div"); l.className = "l"; l.textContent = v.label;
+  const hint = { lat: "Used without a GPS fix", bear: "From true north", incl: "Up +, down −" }[v.key];
+  if (hint) { const s = document.createElement("small"); s.textContent = hint; l.append(s); }
+  row.append(l);
+  const off = !BS.j.takes || !!BS.wait;
+  const ch = bsChoices(v);
+  if (ch) {
+    const sel = document.createElement("select");
+    for (const c of ch) { const o = document.createElement("option"); o.value = c.value; o.textContent = c.text; sel.append(o); }
+    sel.value = String(now); sel.disabled = off;
+    sel.onchange = () => bsSend(v, Number(sel.value));
+    row.append(sel);
+  } else {
+    const box = document.createElement("div"); box.className = "num";
+    const inp = document.createElement("input");
+    inp.type = "text"; inp.inputMode = v.lo < 0 ? "text" : "decimal"; inp.value = fixedNum(now, v.dec); inp.disabled = off;
+    inp.onchange = () => {
+      const x = Number(inp.value.replace(",", ".").replace("−", "-"));
+      const stored = Math.round(x * Math.pow(10, v.dec));
+      if (!inp.value.trim() || !isFinite(x) || stored < v.lo || stored > v.hi) {
+        toast(v.label + ": " + fixedNum(v.lo, v.dec) + " to " + fixedNum(v.hi, v.dec) + v.unit);
+        inp.value = fixedNum(now, v.dec);
+        return;
+      }
+      if (stored !== now) bsSend(v, stored);
+    };
+    box.append(inp);
+    if (v.unit.trim()) { const u = document.createElement("span"); u.textContent = v.unit.trim(); box.append(u); }
+    row.append(box);
+  }
+  return row;
+}
+// A line of the radio's own text under a card's title (the solution, the effect, the sensor's reading)
+function bsLines(text, cls) {
+  const box = document.createElement("div"); box.className = "bs-text" + (cls ? " " + cls : "");
+  for (const line of String(text || "").split("\n")) {
+    const d = document.createElement("div"); d.textContent = line; box.append(d);
+  }
+  return box;
+}
+// The dope chart as the radio works it out: the range, up and the wind in the scope's unit, fps, ft-lb
+function bsChart() {
+  const j = BS.j, card = document.createElement("div"); card.className = "card";
+  const h = document.createElement("h2"); h.textContent = "Dope chart"; card.append(h);
+  const btn = document.createElement("button"); btn.className = "wide";
+  btn.textContent = BS.dope ? "Hide the chart" : "Show the chart";
+  btn.onclick = () => { BS.dope = !BS.dope; BS.drawn = ""; bsDraw(); if (BS.abort) BS.abort.abort(); };
+  if (!BS.dope) { card.append(btn); return card; }
+  const rows = j.rows && j.rows.rows, moa = (j.rows ? j.rows.unit : j.unit) === 1;
+  if (!rows) {
+    card.append(bsLines(j.serial == null ? "The chart needs the radio's newest firmware" : "Working it out…", "dim"));
+  } else {
+    const t = document.createElement("table"); t.className = "bs-dope";
+    const head = ["m", moa ? "MOA" : "mil", "wind", "fps", "ft-lb"];
+    const tr0 = document.createElement("tr");
+    for (const x of head) { const th = document.createElement("th"); th.textContent = x; tr0.append(th); }
+    t.append(tr0);
+    const range = bsVal("range");
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      if (r.m === range) tr.className = "here";
+      if (!r.ok) tr.className += " out";
+      const up = bsAngle(r.up, moa), wind = bsAngle(r.wind, moa);
+      const cells = [r.m, !r.ok ? "-" : (r.up < 0 && up.shows ? "-" : "") + up.text,
+        !r.ok ? "-" : (wind.shows ? (r.wind < 0 ? "L" : "R") : "") + wind.text, r.ok ? r.fps : "-", r.ok ? r.ftlb : "-"];
+      for (const c of cells) { const td = document.createElement("td"); td.textContent = c; tr.append(td); }
+      t.append(tr);
+    }
+    card.append(t);
+    if (j.flags & 0x10) card.append(bsLines("40 rows at most: a bigger step reaches To", "dim"));
+  }
+  card.append(btn);
+  return card;
+}
+function bsDraw() {
+  const j = BS.j, D = BS.desc;
+  txt($("bs-state"), !j.answering ? "Not on the programming cable" : !j.takes ? (j.newer ?
+    "Its firmware is newer than this Pi knows" : "Its firmware doesn't take settings yet") : BS.wait ? "Sending…" :
+    j.serial != null ? "In step" : "Ready");
+  txt($("bs-read"), !j.read ? "Not read yet" : j.live && j.serial != null ? "Live" :
+    ago(Date.now() / 1000 - j.read) + (j.live ? "" : ", off the cable since"));
+  txt($("b-set"), j.values ? (D.calibres.find(c => c.value === bsVal("cal")) || {}).text || "" : "");
+  const key = JSON.stringify([j.values, j.takes, !!BS.wait, [...BS.sending], j.main, j.effect, j.sensor, j.rows && j.rows.serial,
+    BS.dope]);
+  // not under a finger: a number being typed keeps what is typed
+  if (key === BS.drawn || (document.activeElement && document.activeElement.closest("#bs-pages input"))) return;
+  BS.drawn = key;
+  const box = $("bs-pages");
+  if (BS.note === null) BS.note = $("bs-note").textContent;
+  txt($("bs-note"), !j.values ? "The radio's settings show here once it has been on the programming cable." :
+    !j.takes && j.answering && !j.newer ? "Update the radio's firmware (More > Firmware) to change them from here." :
+    j.newer ? "Update the Pi (More > The Pi) to change them from here." : BS.note);
+  if (!j.values) { box.replaceChildren(); return; }
+  const gun = bsVal("gun"), firearm = gun === 2 ? "pistol" : gun === 1 ? "shotgun" : "rifle";
+  const cards = [];
+  for (const p of D.pages) {
+    if (["rifle", "pistol", "shotgun"].includes(p.key) && p.key !== firearm) continue;
+    const card = document.createElement("div"); card.className = "card";
+    const h = document.createElement("h2"); h.textContent = p.key === "shot" ? "The shot" : p.title; card.append(h);
+    if (p.key === "shot" && j.serial != null)
+      card.append(bsLines(j.flags & 0x02 ? j.main : "Working it out…", j.flags & 0x02 ? "sol" : "dim"));
+    if (p.key === "weather" && j.serial != null)
+      card.append(bsLines(j.sensor ? "Sensor: " + j.sensor : "Sensor: no reading", j.sensor ? "" : "dim"));
+    for (const i of p.rows) card.append(bsRow(D.values[i]));
+    if (p.key === "coriolis" && j.serial != null && j.effect) card.append(bsLines(j.effect, "dim"));
+    cards.push(card);
+    if (p.key === "dope") cards.push(bsChart());
+  }
+  box.replaceChildren(...cards);
+}
+async function bsSend(v, value) {
+  try {
+    BS.sentSerial = BS.j ? BS.j.serial : null;
+    await api("/api/ballistics/set", { body: { changes: [{ key: v.key, value }] } });
+    BS.sending.add(v.key); BS.wait = Date.now();
+    BS.drawn = ""; bsDraw();
+  } catch (e) {
+    toast(e.message);
+    BS.drawn = ""; bsDraw();
+  }
+}
+
+async function ballLoad() {
+  ballT = Date.now();
+  let j;
+  try { j = await api("/api/ballistics"); } catch (e) { return; }
+  const t = j.tls || {}, r = j.radio || {}, a = j.aim;
+  // The Sight on this page's own name or address: the Pi's certificate has them all
+  $("b-sight").href = "https://" + location.hostname + (t.port && t.port !== 443 ? ":" + t.port : "") + "/sight";
+  hid($("b-sight"), !t.on); hid($("b-ca"), !t.on);
+  hid($("b-https"), t.on); txt($("b-https"), "HTTPS isn't running on the Pi" + (t.error ? ": " + t.error : "") +
+    ". The Sight needs it. Restart the Pi, or update it (More > The Pi).");
+  txt($("b-ca-name"), t.ca || "–"); txt($("b-ca-name2"), t.ca || "Tramper Pi"); txt($("b-fp"), t.fingerprint || "–");
+  txt($("b-radio"), !r.answering ? (r.service && r.service !== "active" ? "The bridge is stopped" : r.cable ?
+    "Not answering on the cable" : "No programming cable") : r.takes_aims ? "Ready" :
+    "Its firmware doesn't take aims yet: update it (More > Firmware)");
+  txt($("b-angle"), j.rangefinder ? "The rangefinder (connected)" : "The phone (no rangefinder connected)");
+  txt($("b-decl"), j.declination == null ? "Unknown until the radio has a GPS fix, or the phone gives its position" :
+    Math.abs(j.declination).toFixed(1) + "° " + (j.declination >= 0 ? "east" : "west") + " where the radio is");
+  txt($("b-last"), !a ? "Nothing yet" : a.error ? a.error : a.sent ? "Sent to the radio " + ago(Date.now() / 1000 - a.sent) :
+    "Waiting for the radio");
+  const recs = j.recordings || [];
+  hid($("b-rf"), !recs.length);
+  const key = recs.map(r => r.name + r.size).join();
+  if (key !== $("b-rf-list").dataset.key) {
+    $("b-rf-list").dataset.key = key;
+    $("b-rf-list").replaceChildren(...recs.map(r => {
+      const el = document.createElement("a");
+      el.href = "/rangefinder/" + encodeURIComponent(r.name);
+      el.setAttribute("download", r.name);
+      const name = document.createElement("span"); name.className = "grow"; name.textContent = r.name;
+      const val = document.createElement("span"); val.className = "val"; val.textContent = Math.max(1, Math.round(r.size / 1024)) + " KB";
+      el.append(name, val);
+      return el;
+    }));
+  }
+}
+
 // --- Status ---
 // One status request at a time: one asked for meanwhile (a button's poll()) goes as soon as it's back, and the
 // polling carries on as one loop, not two side by side
@@ -3517,6 +3834,8 @@ async function poll() {
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
     if (cur === "s-gps") loadGps().catch(() => {});
     if (cur === "s-sum" && Date.now() - sumT > 4000) sumLoad();
+    if (cur === "s-ball" && Date.now() - ballT > 3000) ballLoad();
+    if (cur === "s-bset") bsLoad();       // its long poll, started again if it stopped
   } catch (e) {
     if (Date.now() - lastOk > 4000) for (const c of ["conn", "conn2"]) { txt($(c), "not connected"); cls($(c), "bad"); }
   } finally { polling = false; }

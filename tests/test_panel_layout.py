@@ -47,17 +47,26 @@ class TestPanelPage(unittest.TestCase):
         tabs = re.findall(r'<button data-s="([^"]+)"', self.html)
         self.assertEqual(tabs, ["s-sum", "s-msg", "s-pics", "s-gps", "s-more"])
         self.assertTrue(set(tabs) <= names)
+        under = {}
         for sid, attrs in sections:
             self.assertIn('data-title="', attrs, sid)
             parent = re.search(r'data-tab="([^"]+)"', attrs)
             if parent:
-                self.assertIn(parent.group(1), tabs, sid)
+                under[sid] = parent.group(1)
+        for sid, parent in under.items():
+            # under a tab, or under a page that is (Ballistics > Weather station): one level more at most
+            self.assertTrue(parent in tabs or under.get(parent) in tabs, sid)
         for target in re.findall(r'data-go="([^"]+)"', self.html):
             self.assertIn(target, names)
         # every page under More has its row there, and nothing is left without a way to it
         more = [s for s, a in sections if 'data-tab="s-more"' in a]
         go = set(re.findall(r'data-go="([^"]+)"', self.html))
         self.assertEqual(sorted(set(more) - go), [])
+        # a page under one of More's has its row on that page
+        body = dict(re.findall(r'<section id="([^"]+)"[^>]*>(.*?)</section>', self.html, re.S))
+        for sid, parent in under.items():
+            if parent not in tabs:
+                self.assertIn('data-go="%s"' % sid, body[parent], sid)
 
     def test_questions_in_the_page(self):
         # The window an iPhone opens as it joins the Pi's Wi-Fi never shows the browser's own pop-ups: confirm()

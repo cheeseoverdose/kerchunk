@@ -1,4 +1,5 @@
-# /etc/systemd/system/tramper-pi.service - the phone panel at http://10.42.0.1 (install.sh puts it here).
+# /etc/systemd/system/tramper-pi.service - the phone panel at http://10.42.0.1 (install.sh puts it here), and the
+# same at https://10.42.0.1 for the Sight page, with the Pi's own certificate (/var/lib/tramper-pi/tls).
 # Logs: journalctl -u tramper-pi -f
 [Unit]
 Description=Tramper Pi phone panel

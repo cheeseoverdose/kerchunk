@@ -24,6 +24,14 @@
 # Voice memos on FM through the cable (radio_voice.py): a recording the panel leaves in VOICE_SPOOL is played by the
 # radio itself on the channel it is on (it keys, no PTT to hold), its callsign in Morse after it.
 #
+# A phone's aim for the radio's ballistic calculator (aim.py, the panel's Sight page): the bearing and the angle the
+# panel leaves in aim.SPOOL go to the radio as a sentence, like the weather's, once the radio answers and its features
+# say it takes them (BALL_AIM).
+#
+# The calculator's settings page (ball_profile.py): its changes go to the radio as sentences too (BALL_SET), and while
+# the page is open the calculator as it is now is read twice a second (BALL, 0x2E: only reads; BALL_LIVE), else its
+# saved profile now and then (CPKV GET).
+#
 # The radio's debug link (docs/spec/debuglink.md in the firmware): frames A5 5A cmd seq len16 payload crc16. The radio
 # takes a frame where a request may begin, so a frame never follows a weather sentence without a short gap, and
 # nothing is sent while a reply is due (request and answer in turn: on this radio the cable's line is its PTT too,
@@ -39,8 +47,16 @@ import sys
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import aim  # noqa: E402
+import ball_profile  # noqa: E402
+
 SOF = b"\xA5\x5A"
-PING, VERSION, INFO_CHIP, NAV = 0x01, 0x02, 0x0B, 0x29
+PING, VERSION, INFO_CHIP, NAV, CPKV = 0x01, 0x02, 0x0B, 0x29, 0x23
+CPKV_GET = 1                        # a codeplug settings key read (the calculator's profile, ball_profile.py)
+BALL_READ_EVERY_S = 5.0             # the profile read this often while the settings page is open (a radio without BALL)
+BALL_POLL_S = 0.5                   # ... the calculator as it is now, with BALL
+BALL_STATUS_S = 5.0                 # ... its unchanged state said again this often (the page sees it is fresh)
 NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES = range(4)
 NAV_NONE, SLOT_END = 0xFFFFFFFF, 0xFFFF
 FLAGS = {0x01: "ready", 0x02: "fix", 0x04: "recording", 0x08: "lock", 0x10: "moving"}
@@ -281,6 +297,11 @@ class RadioLink(threading.Thread):
         self.cps_fast = None            # the build's tools/cps_fast.py, once loaded
         self.backups = backups          # back up the codeplug (codeplug_store.py)
         self.next_voice = 0.0
+        self.ball_reads = []            # when the profile is read back after the settings page's changes
+        self.ball_next = None           # the profile's first read once a radio answers
+        self.ball_last = 0.0            # its last read
+        self.ball = None                # the calculator as the radio last gave it (BALL), and when it was said
+        self.ball_said = 0.0
         for d in (SSTV_SPOOL, VOICE_SPOOL):
             try:
                 os.makedirs(d, exist_ok=True)
@@ -309,8 +330,147 @@ class RadioLink(threading.Thread):
         self.last_line = time.monotonic()
         self.status(sentence=line.strip(), sent=time.time())
 
+    def _flush_aim(self):
+        """An aim from the Sight page, three times (the radio takes it once), once the radio answers and its firmware
+        takes them; given up after aim.WAIT_S with no radio, at once with one that doesn't take them"""
+        job = aim.peek()
+        if job is None:
+            return
+        try:
+            line = aim.sentence(job["seq"], job.get("source") or "P", job.get("bearing"), job.get("ref") or "T",
+                                job.get("incline"), job.get("range"))
+        except (KeyError, TypeError, ValueError) as e:
+            aim.drop()
+            self.status(aim={"seq": job.get("seq"), "sent": None, "error": "Not an aim: %s" % e})
+            return
+        if self.dry_run:
+            aim.drop()
+            self.log(line.strip())
+            self.status(aim={"seq": job["seq"], "sent": time.time(), "error": None})
+            return
+        if self.ser is None or self.radio is None:
+            if time.time() - job.get("t", 0) > aim.WAIT_S:
+                aim.drop()
+                self.status(aim={"seq": job["seq"], "sent": None,
+                                 "error": "No radio answered on the cable" if self.ser is not None else
+                                 "No programming cable"})
+            return
+        aim.drop()
+        if aim.FEATURE not in self.features:
+            self.status(aim={"seq": job["seq"], "sent": None,
+                             "error": "The radio's firmware doesn't take aims yet: update it (More > Firmware)"})
+            return
+        for k in range(aim.SENDS):
+            if k:
+                time.sleep(0.15)
+            self.ser.write(line.encode())
+            self.ser.flush()
+        self.last_line = time.monotonic()
+        self.log("Aim:", line.strip())
+        self.status(aim={"seq": job["seq"], "sent": time.time(), "error": None})
+
+    def _flush_ball(self):
+        """The settings page's changes (ball_profile.py), each three times (the radio takes each once), once the radio
+        answers and its firmware takes them; then the profile read back twice. Given up after ball_profile.WAIT_S with
+        no radio, at once with one whose firmware doesn't take them"""
+        ops = ball_profile.peek()
+        if not ops:
+            return
+        if self.dry_run:
+            for op in ball_profile.take():
+                self.log(ball_profile.sentence(op["seq"], op["index"], op["value"]).strip())
+            return
+        if self.ser is None or self.radio is None:
+            if time.time() - ops[0].get("t", 0) > ball_profile.WAIT_S:
+                ball_profile.take()
+                self.status(ball_set={"sent": None, "error": "No radio answered on the cable" if self.ser is not None
+                                      else "No programming cable"})
+            return
+        ops = ball_profile.take()
+        if ball_profile.FEATURE not in self.features:
+            self.status(ball_set={"sent": None,
+                                  "error": "The radio's firmware doesn't take settings yet: update it (More > Firmware)"})
+            return
+        sent = 0
+        for op in ops:
+            try:
+                line = ball_profile.sentence(op["seq"], op["index"], op["value"]).encode()
+            except (KeyError, TypeError, ValueError):
+                continue
+            for k in range(ball_profile.SENDS):
+                if k:
+                    time.sleep(0.04)
+                self.ser.write(line)
+                self.ser.flush()
+            sent += 1
+            time.sleep(0.04)
+        self.last_line = time.monotonic()
+        # what the radio made of them: at once as it is now (BALL), else saved
+        live = ball_profile.LIVE in self.features
+        self.ball_reads = [self.last_line + 0.15, self.last_line + 0.6] if live else \
+            [self.last_line + 1.0, self.last_line + 3.5]
+        self.log("Ballistics settings sent:", sent)
+        self.status(ball_set={"seq": ops[-1].get("seq"), "count": sent, "sent": time.time(), "error": None})
+
+    def _ball_due(self, now):
+        if self.radio is None or "BALL_AIM" not in self.features:
+            return False
+        if self.ball_reads and now >= self.ball_reads[0]:
+            return True
+        if self.ball_next is not None and now >= self.ball_next:
+            return True
+        every = BALL_POLL_S if ball_profile.LIVE in self.features else BALL_READ_EVERY_S
+        return ball_profile.watched() is not None and now - self.ball_last >= every
+
+    def _ball_read(self):
+        """The calculator for the settings page: as it is now with BALL (the values, the solution and the effect as
+        the radio shows them, the sensor's reading, the chart's rows when the page wants them), else its profile as
+        saved (CPKV GET)"""
+        now = time.monotonic()
+        self.ball_reads = [t for t in self.ball_reads if t > now]
+        self.ball_next = None
+        self.ball_last = now
+        if ball_profile.LIVE in self.features:
+            self._ball_live()
+            return
+        try:
+            d = self._request(CPKV, struct.pack("<BHH", CPKV_GET, ball_profile.KEY, 0))
+        except LinkError as e:
+            if str(e) != "unavailable":
+                raise
+            d = b"\0\0"                # no profile saved: the radio's defaults
+        n = d[0] | d[1] << 8 if len(d) >= 2 else 0
+        self.status(ballistics={"rec": bytes(d[2:2 + n]).hex(), "length": n, "read": time.time(),
+                                "radio": self.radio["id"]})
+
+    def _ball_live(self):
+        """BALL: the state (its head alone when nothing changed), the chart's rows when the page wants them and they
+        are new; the status written when something changed, and every BALL_STATUS_S"""
+        wants = ball_profile.watched()
+        wants = ball_profile.WANT_EFFECT if wants is None else wants
+        have = (self.ball["serial"], self.ball["flags"]) if self.ball else None
+        st = ball_profile.decode_state(self._request(ball_profile.CMD, ball_profile.state_request(wants, have)))
+        new = self.ball is None or "values" in st
+        if new:
+            if not st["flags"] & ball_profile.LOADED:
+                st.update(values=None, main="", effect="", sensor="")
+            elif "values" not in st:        # the radio has nothing newer than we do, but we had nothing
+                st = ball_profile.decode_state(self._request(ball_profile.CMD, ball_profile.state_request(wants)))
+            old_rows = self.ball.get("rows") if self.ball else None
+            self.ball = dict(st, rows=old_rows if old_rows and old_rows.get("serial") == st["serial"] else None)
+        if (wants & ball_profile.WANT_DOPE) and (st["flags"] & ball_profile.DOPE) and \
+                (not self.ball.get("rows") or self.ball["rows"]["serial"] != st["serial"]):
+            self.ball["rows"] = ball_profile.decode_rows(self._request(ball_profile.CMD, bytes([ball_profile.OP_ROWS])))
+            new = True
+        now = time.monotonic()
+        if new or now - self.ball_said >= BALL_STATUS_S:
+            self.ball_said = now
+            self.status(ballistics=dict(self.ball, live=True, read=time.time(), radio=self.radio["id"]))
+
     def _request(self, cmd, payload=b""):
         self._flush_weather()
+        self._flush_aim()               # between the requests of a long GPS copy too: an aim is wanted at once
+        self._flush_ball()              # ... and the settings page's changes
         wait = GAP_S - (time.monotonic() - self.last_line)
         if wait > 0:
             time.sleep(wait)
@@ -373,12 +533,18 @@ class RadioLink(threading.Thread):
             try:
                 if self.dry_run:
                     self._flush_weather()
+                    self._flush_aim()
+                    self._flush_ball()
                     time.sleep(0.2)
                     continue
                 if self.ser is None and not self._open():
+                    self._flush_aim()           # to give up on one in time
+                    self._flush_ball()
                     time.sleep(3)
                     continue
                 self._flush_weather()
+                self._flush_aim()
+                self._flush_ball()
                 now = time.monotonic()
                 if self.packet is not None:
                     self.packet.tick()
@@ -396,6 +562,8 @@ class RadioLink(threading.Thread):
                     self._sstv_poll()
                 elif self.hearing is not None and now >= self.next_track:
                     self._sstv_track()
+                elif self._ball_due(now):
+                    self._ball_read()
                 elif self._data_step(now):
                     pass
                 elif self.radio is not None and "HOST_VOICE" in self.features and now >= self.next_voice:
@@ -436,8 +604,12 @@ class RadioLink(threading.Thread):
             uid = self._request(INFO_CHIP)[6:18].hex()
         except LinkError:
             uid = "radio"
-        self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", "")}
         self.features = kv.get("features", "").split(",")
+        self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", ""),
+                      "aims": aim.FEATURE in self.features,     # its calculator takes the Sight page's aims
+                      "sets": ball_profile.FEATURE in self.features}    # ... and the settings page's changes
+        self.ball_next = time.monotonic() + 2.0 if "BALL_AIM" in self.features else None
+        self.ball = None
         self.backup_due = time.monotonic() + BACKUP_AFTER_S if self.backups and "CPS_FAST" in self.features else None
         self.misses = 0
         self.sstv = None
