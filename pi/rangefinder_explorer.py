@@ -32,6 +32,9 @@ import sys
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ble_agent  # noqa: E402
+
 HINTS = ("titan", "element", "elm", "lrf", "range", "rf")      # names a rangefinder may advertise
 YARD = 0.9144
 OUT_DIR = "/var/lib/tramper-pi/rangefinder"
@@ -197,90 +200,18 @@ def short(uuid):
     return u[4:8] if u.startswith("0000") and u.endswith("-0000-1000-8000-00805f9b34fb") else u
 
 
-# --- Pairing: a BlueZ agent that asks you for the code the rangefinder shows ---------------------------------------
+# --- Pairing: a BlueZ agent that asks you for the code the rangefinder shows (ble_agent.py) --------------------------
 
 AGENT_PATH = "/tramper/rangefinder_agent"
 
 
 async def agent_start(console, log):
     """Register as BlueZ's pairing agent (keyboard and display) for this run: None where there is no BlueZ"""
-    try:
-        from dbus_fast import BusType
-        from dbus_fast.aio import MessageBus
-        from dbus_fast.service import ServiceInterface, method
-    except ImportError:
-        try:
-            from dbus_next import BusType
-            from dbus_next.aio import MessageBus
-            from dbus_next.service import ServiceInterface, method
-        except ImportError:
-            return None
-
-    class Agent(ServiceInterface):
-        # Plain (not async) methods: a prompt holds everything up until you answer, which is what pairing wants
-        def __init__(self):
-            super().__init__("org.bluez.Agent1")
-
-        @method()
-        def Release(self):
-            pass
-
-        @method()
-        def RequestPinCode(self, device: "o") -> "s":
-            log("PAIR", "the rangefinder asks for a PIN code")
-            return console.ask("Type the PIN code the rangefinder shows (or its manual gives), then Enter: ", 60) or ""
-
-        @method()
-        def RequestPasskey(self, device: "o") -> "u":
-            log("PAIR", "the rangefinder asks for a passkey")
-            got = console.ask("Type the 6 digits the rangefinder shows, then Enter (30 s): ", 60) or "0"
-            return int(re.sub(r"\D", "", got) or "0")
-
-        @method()
-        def DisplayPasskey(self, device: "o", passkey: "u", entered: "q"):
-            log("PAIR", "type %06d on the rangefinder" % passkey)
-
-        @method()
-        def DisplayPinCode(self, device: "o", pincode: "s"):
-            log("PAIR", "type %s on the rangefinder" % pincode)
-
-        @method()
-        def RequestConfirmation(self, device: "o", passkey: "u"):
-            log("PAIR", "the codes are %06d: accepted (if the rangefinder shows another, say so)" % passkey)
-
-        @method()
-        def RequestAuthorization(self, device: "o"):
-            pass
-
-        @method()
-        def AuthorizeService(self, device: "o", uuid: "s"):
-            pass
-
-        @method()
-        def Cancel(self):
-            log("PAIR", "pairing cancelled")
-
-    try:
-        bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
-        bus.export(AGENT_PATH, Agent())
-        obj = bus.get_proxy_object("org.bluez", "/org/bluez", await bus.introspect("org.bluez", "/org/bluez"))
-        mgr = obj.get_interface("org.bluez.AgentManager1")
-        await mgr.call_register_agent(AGENT_PATH, "KeyboardDisplay")
-        await mgr.call_request_default_agent(AGENT_PATH)
-        return bus, mgr
-    except Exception as e:
-        log("INFO", "no pairing agent (%s): if pairing fails, pair with bluetoothctl first (see the README)" % e)
-        return None
+    return await ble_agent.start(AGENT_PATH, lambda kind, prompt: console.ask(prompt, 60), log, "rangefinder")
 
 
 async def agent_stop(agent):
-    if agent:
-        bus, mgr = agent
-        try:
-            await mgr.call_unregister_agent(AGENT_PATH)
-        except Exception:
-            pass
-        bus.disconnect()
+    await ble_agent.stop(agent)
 
 
 # --- The run --------------------------------------------------------------------------------------------------------
