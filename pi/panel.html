@@ -3921,10 +3921,13 @@ $("ch-use").onclick = () => {
   chDo(body, r => toast("To the radio: " + r.fps + " fps" + (body.temp != null ? " at " + Math.round(body.temp) + "°C" : "")));
 };
 
+// Open the Sight works before the page has heard from the Pi: HTTPS on its usual port, on this page's own name
+$("b-sight").href = "https://" + location.hostname + "/sight";
 async function ballLoad() {
   ballT = Date.now();
   let j;
-  try { j = await api("/api/ballistics"); } catch (e) { return; }
+  try { j = await api("/api/ballistics"); }
+  catch (e) { txt($("b-radio"), "The Pi didn't answer: " + e.message); return; }
   const ch = j.chrono || {};
   txt($("b-chrono"), ch.listening ? "Listening" : ch.avg ? Math.round(ch.avg) + " fps" : "");
   const t = j.tls || {}, r = j.radio || {}, a = j.aim;

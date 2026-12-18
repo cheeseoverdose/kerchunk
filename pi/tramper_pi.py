@@ -2477,22 +2477,39 @@ def rf_recording(name):
     return send_from_directory(RF_DIR, name, mimetype="text/plain", as_attachment=True, max_age=0)
 
 
+def part(what, fn, default=None):
+    """One part of a page's answer, or `default` when working it out failed (said in the log): the rest of the page
+    still shows. A ValueError is the request's own fault, and goes back as one"""
+    try:
+        return fn()
+    except ValueError:
+        raise
+    except Exception as e:
+        print("%s: %r" % (what, e), flush=True)
+        return default
+
+
+def chrono_summary():
+    stats = chrono_string()["stats"]
+    return {"listening": chrono_listening() is not None, "state": chrono_status().get("state"),
+            "avg": stats and stats["avg"], "n": stats and stats["n"]}
+
+
 @app.route("/api/ballistics")
 def api_ballistics():
     """For the Ballistics page and the Sight page: the declination (at ?lat=&lon=, the phone's, or where the radio is),
-    whether the radio takes aims, the last aim and what came of it, HTTPS"""
+    whether the radio takes aims, the last aim and what came of it, HTTPS, the chronograph's string"""
     lat, lon = request.args.get("lat", type=float), request.args.get("lon", type=float)
-    d, src = declination(lat, lon)
+    d, src = part("The declination", lambda: declination(lat, lon), (None, None))
     st = bridge_status()
     radio = (st.get("gps") or {}).get("radio")
-    stats = chrono_string()["stats"]
     return jsonify(ok=True, declination=d, declination_from=src, aim=st.get("aim"),
                    rangefinder=aim.rangefinder_connected(st),
                    radio={"answering": radio is not None, "takes_aims": bool(radio and radio.get("aims")),
                           "cable": st.get("cable"), "service": st.get("service")},
-                   tls=tls_info(), recordings=rf_recordings(),
-                   chrono={"listening": chrono_listening() is not None, "state": chrono_status().get("state"),
-                           "avg": stats and stats["avg"], "n": stats and stats["n"]})
+                   tls=part("HTTPS", tls_info, {"on": _tls["on"], "port": _tls["port"], "error": None}),
+                   recordings=part("The rangefinder's recordings", rf_recordings, []),
+                   chrono=part("The chronograph", chrono_summary))
 
 
 @app.route("/api/ballistics/aim", methods=["POST"])
@@ -2842,18 +2859,50 @@ def api_chrono_do():
     raise ValueError("Not something the chronograph does")
 
 
+TLS_HELLO_S = 10.0              # a connection's TLS handshake: done in this long, or it goes
+TLS_IDLE_S = 60.0               # a connection kept open between requests
+
+
+def tls_server(host, port, ctx):
+    """The panel over HTTPS, each connection's TLS handshake in its own thread with a time limit. Werkzeug's own
+    server makes the handshake as it accepts, with none: one client that connects and says nothing (a phone's
+    speculative connection, one cut off) holds up every other for good, and the Sight never opens"""
+    import socket
+    from werkzeug.serving import ThreadedWSGIServer
+
+    class Server(ThreadedWSGIServer):
+        def finish_request(self, request, client_address):
+            request.settimeout(TLS_HELLO_S)
+            try:
+                conn = ctx.wrap_socket(request, server_side=True)
+            except OSError:         # no hello in time, not TLS, or the phone gave up: let it go
+                return
+            try:
+                conn.settimeout(TLS_IDLE_S)
+                super().finish_request(conn, client_address)
+            finally:
+                try:
+                    conn.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                conn.close()
+
+    srv = Server(host, port, app)
+    srv.ssl_context = ctx           # its requests are HTTPS ones (werkzeug reads this): the listening socket stays plain
+    return srv
+
+
 def start_https(host, port):
     """The same panel over HTTPS beside it, with the Pi's own certificate (certs.py), checked every two minutes for
     the Pi's names and addresses: when they change it is made again and new connections take it"""
     import logging
     import ssl
     try:
-        from werkzeug.serving import make_server
         cert, key = certs.ensure(TLS_DIR, own_hosts())
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cert, key)
-        srv = make_server(host, port, app, threaded=True, ssl_context=ctx)
+        srv = tls_server(host, port, ctx)
     except Exception as e:          # no openssl, the port taken: the panel goes on over HTTP, the page says why
         _tls.update(on=False, error=str(e))
         print("HTTPS: not started:", e, flush=True)
