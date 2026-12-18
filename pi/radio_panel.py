@@ -7,7 +7,8 @@
 #   Codeplug  the backups (codeplug_store.py; the bridge makes them by itself, radio_link.py), Back up now, Download and
 #             Restore
 #   Editing   the Pi's own codeplug editor (codeplug_edit.py, /api/cpedit): a working copy of the newest backup,
-#             edited record by record, then written to the radio after a backup
+#             edited record by record, then written to the radio after a backup, all but the codeplug settings area
+#             (the radio's own settings, as the ballistics calculator's, stay as the radio has them)
 #   Editor    RadioFoundry's Codeplug Editor from the newest build, at /editor/codeplug/, with pi_link.js: its link to
 #             the radio is the Pi's programming cable (/api/link/*), so it runs in Safari on a phone
 #   Repeaters NZART's repeater maps, and Band plans its 2 m / 70 cm band plan (nzart_store.py keeps them on the Pi)
@@ -646,7 +647,10 @@ def api_codeplug_delete(uid, bid):
 
 # --- The Pi's own codeplug editor (codeplug_edit.py) ---------------------------------------------------------------
 # A working copy of the radio's newest backup, changed record by record from the panel, then written to the radio as
-# a restore is, after a backup: unless asked to, not over a codeplug that changed on the radio since the edits began
+# a restore is, after a backup: unless asked to, not over a codeplug that changed on the radio since the edits began.
+# The codeplug settings area is the radio's: the editor never edits it, and the radio changes it whenever one of its
+# own settings changes (the ballistics calculator's often, from its keys or the Ballistics settings page). So a write
+# leaves the area as the radio has it, and a change there since the edits began doesn't stop the write
 cpedit_lock = threading.Lock()
 
 
@@ -761,16 +765,25 @@ def job_cpwrite(uid, force):
             if before["uid"] != uid:
                 raise JobError("The radio on the cable isn't the one these edits are for")
             _, now_img = codeplug_store.read(uid, before["id"])
+            # The radio's own settings as it has them now, in what is compared and in what is written
+            s, e = codeplug_store.SETTINGS
+            kept = bytes(img[s:e]) != bytes(now_img[s:e])
+            img = codeplug_store.with_settings(img, now_img)
+            if base_img is not None:
+                base_img = codeplug_store.with_settings(base_img, now_img)
             if not force and (base_img is None or not codeplug_store.same(now_img, base_img)):
                 raise JobError("The codeplug on the radio changed since your edits began (on the radio itself, or in "
                                "another editor). Write anyway to put yours on it, or discard your edits and start "
                                "again from the radio's", code="changed")
+            if kept:
+                job.log("The radio's own settings (the ballistics calculator's and the like) changed since your edits "
+                        "began: they stay as the radio has them")
             job.step = "Writing your edits"
             with tempfile.TemporaryDirectory(prefix="tramper-cp-") as tmp:
                 path = os.path.join(tmp, "edited.bin")
                 with open(path, "wb") as f:
                     f.write(img)
-                r = tool(job, "--port", port, "restore", "--image", path)
+                r = tool(job, "--port", port, "restore", "--image", path, "--keep-settings")
             # The radio has it now, compared block by block: a backup of it, and the edits are done with
             codeplug_store.add(uid, img, "written by the editor", firmware=before.get("firmware"),
                                board=before.get("board"))

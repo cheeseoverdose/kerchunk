@@ -42,7 +42,8 @@ class FakeRadio:
         self.stopped = False
         self.seen = []                      # the debug link commands that came
         threading.Thread(target=self._host, daemon=True).start()
-        threading.Thread(target=self._radio, daemon=True).start()
+        self.reader = threading.Thread(target=self._radio, daemon=True)
+        self.reader.start()
 
     def _send(self, data):
         with self.lock:
@@ -113,6 +114,9 @@ class FakeRadio:
             self.sim.wait(5)
         except subprocess.TimeoutExpired:
             self.sim.kill()
+            self.sim.wait(5)
+        self.reader.join(5)                 # cpsSim gone: its output ends, so does the reader
+        self.sim.stdout.close()
         for fd in (self.master, self.slave):
             try:
                 os.close(fd)

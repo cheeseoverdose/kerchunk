@@ -60,7 +60,10 @@ class FakeRadio:
             return {"uid": self.uid, "git": "b0c7aef5", "board": "DM-32UV", "moved": 2, "seconds": 0.4}
         if cmd == "restore":
             with open(a[a.index("--image") + 1], "rb") as f:
-                self.codeplug = f.read()
+                img = f.read()
+            if "--keep-settings" in a:                  # the radio's settings area as it is
+                img = codeplug_store.with_settings(img, self.codeplug)
+            self.codeplug = img
             return {"uid": self.uid, "written": 3}
         if cmd == "update":
             return {"route": "stub", "git": "c0ffee00", "expected_git": "c0ffee00", "codec": "dm32-049"}
@@ -179,6 +182,7 @@ class TestRadioPanel(unittest.TestCase):
         j = self.finish()
         self.assertIsNone(j["error"], j)
         self.assertEqual(self.radio.codeplug, image(5))
+        self.assertNotIn("--keep-settings", self.radio.calls[-1])  # a restore puts the settings area back too
         undo = codeplug_store.read(UID, j["result"]["undo"])
         self.assertEqual(undo[1], image(2))             # what the radio had, kept first
         self.assertEqual(undo[0]["reason"], "before a restore")
@@ -258,6 +262,53 @@ class TestRadioPanel(unittest.TestCase):
         # Only from the panel
         r = self.c.post("/api/cpedit/channel", json={"name": "X", "rx_hz": 146500000}, base_url="http://localhost")
         self.assertEqual(r.status_code, 403)
+
+    def settings(self, img, fill):
+        s, e = codeplug_store.SETTINGS
+        return img[:s] + bytes([fill]) * (e - s) + img[e:]
+
+    def test_cpedit_keeps_settings(self):
+        """The radio's own settings (its settings area: the ballistics calculator's) changed while edits wait: the
+        write goes ahead and leaves them as the radio has them"""
+        s, e = codeplug_store.SETTINGS
+        ed = codeplug_edit.Editor(b"\xff" * codeplug_store.IMAGE_SIZE)
+        ed.channel({"name": "Hamilton", "rx_hz": 146625000, "tx_hz": 146025000, "mode": "fm"})
+        self.radio.codeplug = self.settings(bytes(ed.img), 0x11)
+        codeplug_store.add(UID, self.radio.codeplug, "automatic", now=1000)
+        self.post("/api/cpedit/channel", {"n": 1, "name": "Hamilton 2", "rx_hz": 146625000, "tx_hz": 146025000,
+                                          "mode": "fm"})
+        self.radio.codeplug = self.settings(self.radio.codeplug, 0x22)  # the range changed on the radio, say
+        self.post("/api/cpedit/write")
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertEqual(codeplug_edit.read_channel(self.radio.codeplug, 1)["name"], "Hamilton 2")
+        self.assertEqual(self.radio.codeplug[s:e], b"\x22" * (e - s))       # not put back
+        self.assertIn("--keep-settings", self.radio.calls[-1])
+        self.assertTrue(any("stay as the radio has them" in x for x in j["log"]), j["log"])
+        newest = codeplug_store.backups(UID)[0]
+        self.assertEqual(newest["reason"], "written by the editor")
+        self.assertEqual(codeplug_store.read(UID, newest["id"])[1], self.radio.codeplug)  # what the radio has
+        # A channel changed on the radio still stops it; Write anyway still leaves the settings area
+        self.post("/api/cpedit/channel", {"n": 1, "name": "Hamilton 3", "rx_hz": 146625000, "tx_hz": 146025000,
+                                          "mode": "fm"})
+        other = codeplug_edit.Editor(self.radio.codeplug)
+        other.channel({"n": 2, "name": "Changed here", "rx_hz": 147250000, "mode": "fm"})
+        self.radio.codeplug = self.settings(bytes(other.img), 0x33)
+        self.post("/api/cpedit/write")
+        j = self.finish()
+        self.assertEqual(j["code"], "changed", j)
+        self.post("/api/cpedit/write", {"force": True})
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertEqual(codeplug_edit.read_channel(self.radio.codeplug, 1)["name"], "Hamilton 3")
+        self.assertEqual(self.radio.codeplug[s:e], b"\x33" * (e - s))
+        # Nothing changed on the radio since: no line about its settings
+        self.post("/api/cpedit/channel", {"n": 1, "name": "Hamilton 4", "rx_hz": 146625000, "tx_hz": 146025000,
+                                          "mode": "fm"})
+        self.post("/api/cpedit/write")
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertFalse(any("stay as the radio has them" in x for x in j["log"]), j["log"])
 
     def test_install(self):
         tag = self.make_build()

@@ -20,9 +20,14 @@ ROOT = os.path.join(DATA, "codeplug")
 KEEP = 30
 
 IMAGE_SIZE = 0x120000
+# The codeplug settings area (Tramper Nav Basic's docs/spec/codeplug-settings.md): settings the radio sets itself and
+# keeps in its codeplug too, as the ballistics calculator's and the sound tones
+SETTINGS = (0x0E000, 0x0F000)
 # What a backup reads and a restore writes: the regions qdmr transfers and the codeplug settings area (tools/cps_client.py
 # REGIONS["radio"], the editor's EDITOR_REGIONS)
-REGIONS = [(0x00080, 0x06060), (0x07500, 0x0B000), (0x0E000, 0x0F000), (0x20000, 0x211A0), (0x9B000, 0xAEE60)]
+REGIONS = [(0x00080, 0x06060), (0x07500, 0x0B000), SETTINGS, (0x20000, 0x211A0), (0x9B000, 0xAEE60)]
+# The same without the settings area: what the Pi's codeplug editor writes (radio_panel.py)
+REGIONS_NOT_SETTINGS = [r for r in REGIONS if r != SETTINGS]
 VFO_A = (0x7590, 0x7590 + 56)
 GENERAL = 0xE0                  # the radio's name (8 bytes) and DMR ID (8 BCD digits, big endian) (cps_client.py)
 BANK0_BITMAP = 0x3780           # channels 1-128; banks 1-7 at 0x9B1B0 + 16 + 128 * 56 apart (cps_client.channel_addr)
@@ -45,6 +50,16 @@ def _norm(img):
 
 def same(a, b):
     return _norm(a) == _norm(b)
+
+
+def with_settings(img, frm):
+    """img with frm's settings area: the radio's own settings as frm holds them"""
+    b = bytearray(img)
+    s, e = SETTINGS
+    if len(b) < e:
+        b += b"\xff" * (e - len(b))
+    b[s:e] = bytes(frm[s:e]).ljust(e - s, b"\xff")
+    return bytes(b)
 
 
 def summary(img):

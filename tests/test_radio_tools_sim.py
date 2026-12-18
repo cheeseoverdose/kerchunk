@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 # test_radio_tools_sim.py - the panel's radio jobs (pi/radio_tools.py) with RadioFoundry's real tools against a
 # simulated DM-32UV (fake_radio.py: RadioFoundry's cpsSim on a pseudo-terminal): the radio found, its codeplug read over
-# the fast protocol, read again with the backup as cache (one block moves), a restore written and compared.
+# the fast protocol, read again with the backup as cache (one block moves), a restore written and compared, and the
+# codeplug editor's restore, which leaves the radio's settings area as it is.
 #
 # Needs a Tramper Nav Basic checkout with cpsSim built (make -C tests/host cpsSim):
 #   RFOUNDRY_CHECKOUT=../tramper-nav-basic python3 -m unittest discover -s tests
 
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -21,6 +24,13 @@ from fake_radio import FakeRadio  # noqa: E402
 
 CHECKOUT = os.environ.get("RFOUNDRY_CHECKOUT", "")
 CPSSIM = os.path.join(CHECKOUT, "tests", "host", "cpsSim")
+
+
+def area(value):
+    """A valid codeplug settings area (docs/spec/codeplug-settings.md 2) holding the ballistics profile key"""
+    entries = struct.pack("<HH", 0x000A, len(value)) + value
+    head = b"RFKV" + bytes([1, 16]) + struct.pack("<HI", len(entries), zlib.crc32(entries)) + bytes(4)
+    return (head + entries).ljust(0x1000, b"\xff")
 
 
 def tools(*args):
@@ -68,6 +78,45 @@ class TestRadioToolsSim(unittest.TestCase):
             self.assertEqual(back[name_at:name_at + 16], b"Tramper Pi test".ljust(16, b"\xff"))
             self.assertEqual(end["result"]["moved"], 1)
         tmp.cleanup()
+
+    def test_keep_settings(self):
+        """restore --keep-settings (the Pi's codeplug editor's write) leaves the radio's settings area as the radio
+        has it and writes the rest; a plain restore (a backup put back) writes the area too"""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lo, hi = codeplug_store.SETTINGS
+        name_at = 0x3790                        # channel 1's name
+        path = os.path.join(tmp.name, "img.bin")
+        with FakeRadio(CPSSIM) as radio:
+            end, _ = tools("--port", radio.port, "backup", "--out", path)
+            self.assertIn("result", end, end)
+            with open(path, "rb") as f:
+                img = bytearray(f.read())
+            # A plain restore: the area goes in (the ballistics profile key, as the radio would have saved it)
+            radios = area(b"\x03\x01\x64\x00")
+            img[lo:hi] = radios
+            self.restore(radio, path, img)
+            self.assertEqual(self.read(radio, tmp)[lo:hi], radios)
+            # --keep-settings: a channel renamed and an older area, the channel goes in and the radio's area stays
+            img[name_at:name_at + 16] = b"Keep settings".ljust(16, b"\xff")
+            img[lo:hi] = area(b"\x03\x01\xc8\x00")
+            self.restore(radio, path, img, "--keep-settings")
+            back = self.read(radio, tmp)
+            self.assertEqual(back[name_at:name_at + 16], b"Keep settings".ljust(16, b"\xff"))
+            self.assertEqual(back[lo:hi], radios)
+
+    def restore(self, radio, path, img, *more):
+        with open(path, "wb") as f:
+            f.write(img)
+        end, _ = tools("--port", radio.port, "restore", "--image", path, *more)
+        self.assertIn("result", end, end)
+
+    def read(self, radio, tmp):
+        out = os.path.join(tmp.name, "back.bin")
+        end, _ = tools("--port", radio.port, "backup", "--out", out)
+        self.assertIn("result", end, end)
+        with open(out, "rb") as f:
+            return f.read()
 
     def test_no_radio(self):
         master, slave = os.openpty()

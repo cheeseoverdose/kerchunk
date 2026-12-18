@@ -6,7 +6,7 @@
 #
 #   radio_tools.py --tools DIR --port DEV probe
 #   radio_tools.py --tools DIR --port DEV backup --out FILE [--cache FILE]
-#   radio_tools.py --tools DIR --port DEV restore --image FILE
+#   radio_tools.py --tools DIR --port DEV restore --image FILE [--keep-settings]
 #   radio_tools.py --tools DIR --port DEV update --image BIN --manifest JSON [--route auto|bootloader]
 #                                                [--stock FILE] [--wait 120]
 #   radio_tools.py --tools DIR stock --stock FILE
@@ -14,7 +14,9 @@
 # probe     the running firmware: board, commit, codec, chip ID, whether it offers stub entry
 # backup    the codeplug (codeplug_store.REGIONS) over the fast codeplug protocol, into a flat image; with a cache (an
 #           earlier backup) only the blocks that changed are read
-# restore   the codeplug back: only the 4 KB blocks that differ, then compared with the radio's again
+# restore   the codeplug back: only the 4 KB blocks that differ, then compared with the radio's again; with
+#           --keep-settings not the codeplug settings area (the Pi's codeplug editor: the radio's own settings, as
+#           the ballistics calculator's, stay as the radio has them)
 # update    the firmware, as rfoundry flash does on the serial route (RadioFoundry's tools/rfoundry/rfoundry/
 #           serialflash.py): auto through stub entry, with the radio running RadioFoundry (no keys to hold, the codec and
 #           the codeplug stay), and nothing else; bootloader through Baofeng's update mode (PTT and SK1 at power-on),
@@ -136,6 +138,7 @@ def cmd_restore(a, out):
         img = bytearray(f.read())
     if len(img) < codeplug_store.IMAGE_SIZE:
         img += b"\xff" * (codeplug_store.IMAGE_SIZE - len(img))
+    regions = codeplug_store.REGIONS_NOT_SETTINGS if a.keep_settings else codeplug_store.REGIONS
     p = need_rfoundry(a.port)
     link = fast_link(a.port)
     t0 = time.monotonic()
@@ -144,10 +147,9 @@ def cmd_restore(a, out):
         if not info.get("writable"):
             raise JobError("The radio's codeplug storage can't be written now (storage not ready)")
         out.state("Writing the codeplug")
-        n, sent = link.write_image(img, codeplug_store.REGIONS,
-                                   progress=lambda d, t: out.progress(d, t, "blocks written"))
+        n, sent = link.write_image(img, regions, progress=lambda d, t: out.progress(d, t, "blocks written"))
         out.state("Comparing")
-        bad = link.verify(img, codeplug_store.REGIONS)
+        bad = link.verify(img, regions)
     finally:
         link.close()
     if bad:
@@ -265,6 +267,7 @@ def main(argv=None, stream=None):
     b.add_argument("--cache")
     r = sub.add_parser("restore")
     r.add_argument("--image", required=True)
+    r.add_argument("--keep-settings", action="store_true", help="leave the radio's codeplug settings area as it is")
     u = sub.add_parser("update")
     u.add_argument("--image", required=True)
     u.add_argument("--manifest", required=True)

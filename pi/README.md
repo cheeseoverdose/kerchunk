@@ -752,10 +752,17 @@ Each change is kept on the Pi at once; the page counts them. **Write to the
 radio** backs up what the radio has, then writes yours and compares, block by
 block. If the radio's codeplug changed since you began (on its keypad, or in
 another editor), the Pi stops and asks: **Write anyway**, or **Discard
-changes** and start again from the radio's. Everything the editor doesn't
-show (APRS settings, locations, talker alias, the radio's own settings) stays
-as it was. The format is RadioFoundry's open-firmware codeplug, as Tramper
-Nav Basic's `docs/spec/open-firmware-cps.md` describes it.
+changes** and start again from the radio's. Everything else the editor
+doesn't show (APRS settings, locations, talker alias) stays as it was.
+
+The radio's own settings that it keeps in its codeplug (its settings area:
+the ballistics calculator's, the sound tones) are the radio's, not the
+editor's. A write leaves them as the radio has them, so changing them while
+your edits wait (on the radio, or on the Ballistics settings page) doesn't
+stop the write, and nothing you set there is undone.
+
+The format is RadioFoundry's open-firmware codeplug, as Tramper Nav Basic's
+`docs/spec/open-firmware-cps.md` describes it.
 
 **RadioFoundry's editor** opens RadioFoundry's Codeplug Editor from the newest
 build, in a new tab, for what the Pi's doesn't do (CSV and CHIRP files, other
@@ -797,7 +804,8 @@ would (a load brings its BC, drag model, weight and velocity, a calibre its
 first load), says "From the Pi: Zero range 200 m", and the page shows what
 the radio made of it and the new solution, about half a second on. Change one
 on the radio and the phone shows it within about a second. With the radio off
-the cable the page shows the settings as last read, to look at.
+the cable the page shows the settings as last read, to look at. A write from
+the Pi's codeplug editor leaves them as the radio has them.
 
 The page's rows come from the radio's own tables: each firmware build carries
 a description of them (`ballistics-profile.json` in its tools), so the page
