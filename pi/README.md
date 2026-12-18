@@ -21,7 +21,9 @@ it directly (no router) and runs everything from Safari:
   through an ordinary, **uncut** programming cable.
 - **Ballistics:** the Sight, your phone's camera with a reticle: aim at the
   target and send the angle up or down to it and its bearing to the radio's
-  ballistic calculator. With the Kestrel DROP's weather, under one menu.
+  ballistic calculator. Its settings on your phone, in step with the radio; a
+  radar chronograph's string and its average into the radio's Velocity. With
+  the Kestrel DROP's weather, under one menu.
 - **APRS:** the stations around you on the map (cars, walkers, digipeaters,
   iGates, weather stations, repeaters), each with its symbol, trail, distance
   and bearing, comment and weather, and the APRS messenger beside them.
@@ -787,8 +789,8 @@ Pi takes turns.
 ## Ballistics
 
 **More > Ballistics** has what the radio's ballistic calculator gets from the
-Pi: the **Sight**, its **Settings**, and the **Weather station** (the Kestrel
-DROP).
+Pi: the **Sight**, its **Settings**, the **Chronograph**, and the **Weather
+station** (the Kestrel DROP).
 
 ### Settings
 
@@ -823,6 +825,52 @@ $PTNBS,<sequence>,<index>,<value>*hh                              $PTNBS,41823,7
 
 the value's index in the profile and the value as stored (200: the zero range,
 200 m), three times with one sequence number.
+
+### Chronograph
+
+A radar chronograph's shots, heard by the Pi over Bluetooth: FX's **Pocket
+Chronograph Pro** (rifles too: 200 to 4,500 fps) and its **Pocket D1** and
+**V2**. Tap **Listen** and fire: each shot shows as it comes, with the string's
+average, SD (of a sample) and spread, in fps and m/s. **Drop** a wild one (Keep
+brings it back); **New string** starts again. Listening stops by itself after
+four hours, or with **Stop listening**.
+
+**Put it in the radio** sends the string's average to the radio's Velocity,
+with the temperature it was measured at (the weather station's, else the
+radio's own; type another if the powder was warmer or colder), as a change on
+the Settings page goes: the radio needs to be on the programming cable, with
+Tools > APRS > **KISS on USB off**. A factory load becomes your own load,
+keeping its BC; the Settings page shows the new velocity at once.
+
+- **Pocket Chronograph Pro**: it connects, and pairs the first time. When the
+  page asks, open **About** on the chronograph and type the 6 digits it shows,
+  within about 25 seconds (the code can go in early: it waits for the next
+  try). After that they know each other. Close the FX Radar app on your phone
+  while the Pi listens: the Pro talks to one at a time.
+- **Pocket D1 and V2**: nothing to pair. They broadcast each shot, and the Pi
+  counts a shot when their shot counter moves on (a shot it missed shows as
+  "missed before" on the next one). Broadcasts aren't one device's: the FX
+  Radar app can listen at the same time, to compare.
+- **An older Pocket Chronograph** (an air rifle's, 3 AAA batteries, an
+  ON/OFF button and two lights) is read the same way when it broadcasts as the
+  V2 does. If the page says it hears it but not its shots, fire a few, then on
+  the Pi `journalctl -u tramper-chrono -n 40` shows what it sent: send that
+  on, and the reader can be written. The radio's calculator takes 300 fps and
+  up, so a slow air pistol's string won't go in.
+
+The Pi's side is `chrono.py`, a service (`tramper-chrono`) that does nothing
+until the page asks. It keeps every shot in
+`/var/lib/tramper-pi/chrono/shots.jsonl` (the newest 2,000), so a string
+survives the page closing. What the chronographs send is as the MIT-licensed
+Chrono Lite client documents it (github.com/winedarksea/flutter-fx-pocket-chrono):
+the Pro notifies each shot as text, `2787.4,1.5,0.000,0` (fps, its angle, the
+BC it works out below 1,280 fps and the drag model); the D1 and V2 put the
+shot counter and the last velocity in what they broadcast. It only reads the
+chronograph (and pairs with the Pro). Logs: `journalctl -u tramper-chrono -f`.
+To try it by hand: `sudo systemctl stop tramper-chrono`, then
+`sudo python3 /opt/tramper-pi/chrono.py --now` (it asks for the Pro's code
+there). If the Pro won't pair, `sudo bluetoothctl remove AA:BB:CC:DD:EE:FF` with
+its address and try again.
 
 ### The Sight
 

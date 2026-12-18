@@ -101,6 +101,14 @@ table.bs-dope th { color:var(--dim); font-weight:500; font-size:13px; text-align
 table.bs-dope td { text-align:right; padding:5px 6px; border-top:1px solid var(--line); }
 table.bs-dope tr.here td { color:var(--accent); font-weight:600; }
 table.bs-dope tr.out td { color:var(--dim); }
+table.ch-shots { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; margin:4px 0 10px; }
+table.ch-shots td { padding:7px 6px; border-top:1px solid var(--line); text-align:right; }
+table.ch-shots td:first-child { text-align:left; color:var(--dim); width:2.5em; }
+table.ch-shots td b { font-size:18px; } table.ch-shots td small { color:var(--dim); }
+table.ch-shots td .ms { display:block; color:var(--dim); font-size:12.5px; }
+table.ch-shots tr.dropped td { color:var(--dim); text-decoration:line-through; }
+table.ch-shots td:last-child { width:44px; padding-right:0; }
+table.ch-shots button { min-height:34px; padding:4px 10px; font-size:14px; font-weight:500; }
 .portal { background:#1f2b23; border:1px solid var(--accent); border-radius:var(--radius); padding:10px 12px;
   margin:0 0 14px; font-size:14px; }
 .warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
@@ -947,6 +955,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
   <div class="card rows">
     <a href="#" data-go="s-bset"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="grow">Settings</span><span class="val" id="b-set"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-chrono"><svg class="ic" viewBox="0 0 24 24"><path d="M4 16h10M14 12l5 4-5 4"/><path d="M6 12a6 6 0 0 1 12 0"/><path d="M12 6v2"/></svg><span class="grow">Chronograph</span><span class="val" id="b-chrono"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
   <div class="card" id="b-rf" hidden>
@@ -991,6 +1000,45 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note" id="bs-note">The radio's ballistic calculator, as it has it. A change goes to the radio at once: it takes it as its own row would (a load brings its BC and velocity, a calibre its first load) and this page shows what it made of it.</p>
   </div>
   <div id="bs-pages"></div>
+</section>
+
+<!-- A radar chronograph (chrono.py): the Pi listens while asked, the string here, its average to the radio's Velocity -->
+<section id="s-chrono" data-tab="s-ball" data-title="Chronograph">
+  <div class="card">
+    <div class="kv">
+      <div>Chronograph</div><div id="ch-state">–</div>
+      <div>Listening</div><div id="ch-until">–</div>
+    </div>
+    <p class="note warn" id="ch-err" hidden></p>
+    <div id="ch-pair" hidden>
+      <p class="note" id="ch-pair-t">On the chronograph, open About: type the 6 digits it shows.</p>
+      <div class="btns"><input type="text" id="ch-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7"
+        placeholder="6 digits"><button class="primary" id="ch-code-go">Pair</button></div>
+    </div>
+    <div class="btns"><button class="primary" id="ch-listen">Listen</button></div>
+    <p class="note">For an FX Pocket Chronograph Pro, D1 or V2. A Pro pairs once: the Pi asks for the 6 digits its About
+      screen shows. A D1 or V2 needs nothing. Close the FX Radar app while the Pi listens.</p>
+  </div>
+  <div class="card">
+    <h2>The string</h2>
+    <div class="wx"><div><small>Average</small><b id="ch-avg">–</b></div><div><small>SD</small><b id="ch-sd">–</b></div>
+      <div><small>Spread</small><b id="ch-es">–</b></div></div>
+    <p class="note" id="ch-sum" style="margin:0 0 4px">No shots yet</p>
+    <table class="ch-shots" id="ch-shots"></table>
+    <div class="btns"><button id="ch-new">New string</button></div>
+  </div>
+  <div class="card">
+    <h2>To the radio</h2>
+    <div class="kv">
+      <div>Velocity</div><div id="ch-mv">–</div>
+      <div>The radio has</div><div id="ch-has">–</div>
+    </div>
+    <div class="bs-row"><div class="l">Measured at<small id="ch-temp-from"></small></div>
+      <div class="num"><input type="text" id="ch-temp" inputmode="decimal"><span>°C</span></div></div>
+    <div class="btns"><button class="primary" id="ch-use" disabled>Put it in the radio</button></div>
+    <p class="note" id="ch-use-note">The string's average becomes the radio's Velocity, with the temperature it was
+      measured at. A factory load becomes your own load, its BC kept.</p>
+  </div>
 </section>
 
 <section id="s-wx" data-tab="s-ball" data-title="Weather station">
@@ -1372,6 +1420,7 @@ function go(id, quiet) {
   if (id === "s-dmr") { dmRev = null; dmPoll(); }
   if (id === "s-ball") ballLoad();
   if (id === "s-bset") bsLoad();
+  if (id === "s-chrono") chLoad();
   if (id === "s-aprs") apShow();
   if (id === "s-msg") mSeg(msgSeg);
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
@@ -3774,10 +3823,110 @@ async function bsSend(v, value) {
   }
 }
 
+// --- Chronograph: a radar chronograph's shots (chrono.py on the Pi listens while asked), the string, and its average
+// to the radio's Velocity with the temperature it was measured at. The page asks the Pi every second while it shows ---
+const CH = { j: null, loop: false, tempTyped: false, drawn: "" };
+const CH_STATE = { off: "Not listening", looking: "Looking for it…", hearing: "Hearing %", connecting: "Connecting to %…",
+  pairing: "Pairing with %…", connected: "Connected to %", unread: "Hearing %, but not its shots" };
+const chMs = fps => (fps * 0.3048).toFixed(1);
+const chFps = x => x.kind === "pro" || x.fps % 1 ? x.fps.toFixed(1) : String(x.fps);   // the Pro gives tenths
+async function chLoad() {
+  if (CH.loop) return;
+  CH.loop = true;
+  try {
+    while (cur === "s-chrono") {
+      try { chGot(await api("/api/ballistics/chrono")); }
+      catch (e) { txt($("ch-state"), e.message); }
+      await sleep(1000);
+    }
+  } finally { CH.loop = false; }
+}
+function chGot(j) {
+  CH.j = j;
+  const st = j.status || {}, on = j.listening != null, down = j.service !== "active";
+  let state = down ? "The listener isn't running: update the Pi (More > The Pi)" :
+    (CH_STATE[st.state] || "–").replace("%", st.device || "the chronograph");
+  if (!down && st.state === "hearing" && st.battery != null) state += ", battery " + st.battery + "%";
+  txt($("ch-state"), state);
+  txt($("ch-until"), on ? "Until " + new Date(j.listening * 1000).toTimeString().slice(0, 5) : "No");
+  txt($("ch-listen"), on ? "Stop listening" : "Listen"); cls($("ch-listen"), on ? "" : "primary");
+  $("ch-listen").disabled = down;
+  const err = !on ? "" : st.error || (st.state === "unread" ? "It may be a model the Pi doesn't read yet. Fire a few " +
+    "shots, then on the Pi: journalctl -u tramper-chrono -n 40, and send what it shows." : "");
+  hid($("ch-err"), !err); txt($("ch-err"), err);
+  hid($("ch-pair"), !(on && st.kind === "pro" && (st.passkey || st.state === "pairing" || /pair/i.test(st.error || ""))));
+  txt($("ch-pair-t"), st.passkey ? "The chronograph asks now: open About on it and type the 6 digits it shows." :
+    "On the chronograph, open About: type the 6 digits it shows.");
+  const str = j.string, s = str.stats;
+  txt($("ch-avg"), s ? s.avg.toFixed(1) : "–");
+  txt($("ch-sd"), s && s.sd != null ? s.sd.toFixed(1) : "–");
+  txt($("ch-es"), s ? s.es.toFixed(1) : "–");
+  txt($("ch-sum"), !str.shots.length ? (on ? "No shots yet: fire away" : "No shots yet") : !s ? "Every shot dropped" :
+    "In fps, from " + s.n + " shot" + (s.n === 1 ? "" : "s") + ". Average " + chMs(s.avg) + " m/s");
+  const key = JSON.stringify(str.shots.map(x => [x.t, x.dropped]));
+  if (key !== CH.drawn) { CH.drawn = key; chShots(str.shots); }
+  const r = j.radio || {}, used = str.used;
+  txt($("ch-mv"), s ? Math.round(s.avg) + " fps" : "–");
+  txt($("ch-has"), r.mv == null ? "–" : r.mv + " fps at " + r.mvtemp + "°C");
+  if (!CH.tempTyped && document.activeElement !== $("ch-temp")) $("ch-temp").value = j.temp ? String(Math.round(j.temp.c)) : "";
+  txt($("ch-temp-from"), CH.tempTyped ? "As you typed it" : !j.temp ? "Type it" : j.temp.from === "station" ?
+    "The weather station's" : "The radio's calculator's");
+  $("ch-use").disabled = !s || !r.answering || !r.takes;
+  const rest = "A factory load becomes your own load, its BC kept.";
+  txt($("ch-use-note"), !r.answering ? "The radio isn't on the programming cable." : !r.takes ?
+    "The radio's firmware doesn't take settings yet: update it (More > Firmware)." : used ? "Put in the radio " +
+    ago(Date.now() / 1000 - used.t) + ": " + used.fps + " fps" + (used.temp != null ? " at " + used.temp + "°C" : "") +
+    ". " + rest : "The string's average becomes the radio's Velocity, with the temperature it was measured at. " + rest);
+}
+function chShots(shots) {
+  $("ch-shots").replaceChildren(...shots.slice().reverse().map(x => {
+    const tr = document.createElement("tr"); if (x.dropped) tr.className = "dropped";
+    const n = document.createElement("td"); n.textContent = x.i;
+    const v = document.createElement("td"), b = document.createElement("b"), u = document.createElement("small"),
+      m = document.createElement("span");
+    b.textContent = chFps(x); u.textContent = " fps"; m.className = "ms"; m.textContent = chMs(x.fps) + " m/s";
+    v.append(b, u, m);
+    const when = document.createElement("td"); when.textContent = new Date(x.t * 1000).toTimeString().slice(0, 8);
+    if (x.missed) { const k = document.createElement("span"); k.className = "ms"; k.textContent = x.missed + " missed before"; when.append(k); }
+    const act = document.createElement("td"), btn = document.createElement("button");
+    btn.textContent = x.dropped ? "Keep" : "Drop";
+    btn.onclick = () => chDo({ op: "drop", t: x.t, back: x.dropped });
+    act.append(btn);
+    tr.append(n, v, when, act);
+    return tr;
+  }));
+}
+async function chDo(body, done) {
+  try {
+    const r = await api("/api/ballistics/chrono", { body });
+    if (done) done(r);
+    chGot(await api("/api/ballistics/chrono"));
+  } catch (e) { toast(e.message); }
+}
+$("ch-listen").onclick = () => chDo({ op: "listen", on: !(CH.j && CH.j.listening != null) });
+$("ch-code-go").onclick = () => chDo({ op: "passkey", code: $("ch-code").value },
+  () => { $("ch-code").value = ""; toast("The Pi pairs with it now"); });
+$("ch-new").onclick = async () => {
+  if (CH.j && CH.j.string.shots.length && !await ask("Start a new string? This one's shots stay in the Pi's log.", "New string")) return;
+  chDo({ op: "new" });
+};
+$("ch-temp").oninput = () => { CH.tempTyped = $("ch-temp").value.trim() !== ""; };
+$("ch-use").onclick = () => {
+  const t = $("ch-temp").value.trim().replace(",", ".").replace("−", "-"), body = { op: "use" };
+  if (t) {
+    const x = Number(t);
+    if (!isFinite(x)) { toast("Measured at: a temperature in °C"); return; }
+    body.temp = x;
+  }
+  chDo(body, r => toast("To the radio: " + r.fps + " fps" + (body.temp != null ? " at " + Math.round(body.temp) + "°C" : "")));
+};
+
 async function ballLoad() {
   ballT = Date.now();
   let j;
   try { j = await api("/api/ballistics"); } catch (e) { return; }
+  const ch = j.chrono || {};
+  txt($("b-chrono"), ch.listening ? "Listening" : ch.avg ? Math.round(ch.avg) + " fps" : "");
   const t = j.tls || {}, r = j.radio || {}, a = j.aim;
   // The Sight on this page's own name or address: the Pi's certificate has them all
   $("b-sight").href = "https://" + location.hostname + (t.port && t.port !== 443 ? ":" + t.port : "") + "/sight";
@@ -3836,6 +3985,7 @@ async function poll() {
     if (cur === "s-sum" && Date.now() - sumT > 4000) sumLoad();
     if (cur === "s-ball" && Date.now() - ballT > 3000) ballLoad();
     if (cur === "s-bset") bsLoad();       // its long poll, started again if it stopped
+    if (cur === "s-chrono") chLoad();     // its own loop, started again if it stopped
   } catch (e) {
     if (Date.now() - lastOk > 4000) for (const c of ["conn", "conn2"]) { txt($(c), "not connected"); cls($(c), "bad"); }
   } finally { polling = false; }

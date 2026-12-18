@@ -2485,11 +2485,14 @@ def api_ballistics():
     d, src = declination(lat, lon)
     st = bridge_status()
     radio = (st.get("gps") or {}).get("radio")
+    stats = chrono_string()["stats"]
     return jsonify(ok=True, declination=d, declination_from=src, aim=st.get("aim"),
                    rangefinder=aim.rangefinder_connected(st),
                    radio={"answering": radio is not None, "takes_aims": bool(radio and radio.get("aims")),
                           "cable": st.get("cable"), "service": st.get("service")},
-                   tls=tls_info(), recordings=rf_recordings())
+                   tls=tls_info(), recordings=rf_recordings(),
+                   chrono={"listening": chrono_listening() is not None, "state": chrono_status().get("state"),
+                           "avg": stats and stats["avg"], "n": stats and stats["n"]})
 
 
 @app.route("/api/ballistics/aim", methods=["POST"])
@@ -2630,7 +2633,12 @@ def api_ball_set():
     """Changes from the settings page, [{key, value as stored}], each checked as the radio's row or picker takes it,
     queued for the cable's owner. A calibre with the firearm changed with it is checked against that firearm"""
     j = request.get_json(force=True) or {}
-    changes = j.get("changes")
+    return ok(seqs=ball_queue(j.get("changes")))
+
+
+def ball_queue(changes):
+    """Changes to the radio's calculator, [{key, value as stored}], checked against what it has now and queued for the
+    cable's owner: their sequence numbers"""
     if not isinstance(changes, list) or not 1 <= len(changes) <= 8:
         raise ValueError("One to eight changes")
     st = bridge_status()
@@ -2649,8 +2657,189 @@ def api_ball_set():
         index, value = ball_profile.check(desc, values, str(c.get("key")), c.get("value"))
         values[keys.index(c["key"])] = value        # what follows is checked against it (a firearm, then its calibre)
         out.append((index, value))
-    seqs = ball_profile.put(out)
-    return ok(seqs=seqs)
+    return ball_profile.put(out)
+
+
+# --- Ballistics: a radar chronograph (chrono.py, tramper-chrono.service). It listens while the page asks and logs
+# each shot; here, the string the page shows (the shots since New string, less those dropped), and its average put in
+# the radio's Velocity with the temperature it was measured at, as the settings page's changes go ----------------------
+
+CHRONO_UNIT = "tramper-chrono.service"
+CHRONO_RUN = os.environ.get("CHRONO_RUN", "/run/tramper-chrono")
+CHRONO_SHOTS = os.path.join(os.environ.get("CHRONO_DIR", os.path.join(DATA, "chrono")), "shots.jsonl")
+CHRONO_STRING = os.path.join(BALL_DIR, "chrono.json")
+LISTEN_S = 4 * 3600             # Listen: a day at the bench, then it stops by itself
+_chrono_log = {"key": None, "shots": []}
+
+
+def chrono_log():
+    """Every shot the listener logged, oldest first (read again only when the log changes)"""
+    try:
+        st = os.stat(CHRONO_SHOTS)
+    except OSError:
+        return []
+    key = (st.st_size, st.st_mtime)
+    if key != _chrono_log["key"]:
+        shots = []
+        with open(CHRONO_SHOTS) as f:
+            for line in f:
+                try:
+                    s = json.loads(line)
+                    if isinstance(s.get("t"), (int, float)) and isinstance(s.get("fps"), (int, float)):
+                        shots.append(s)
+                except ValueError:
+                    pass
+        _chrono_log.update(key=key, shots=shots)
+    return _chrono_log["shots"]
+
+
+def chrono_string_state():
+    try:
+        with open(CHRONO_STRING) as f:
+            s = json.load(f)
+        return {"from": float(s.get("from", 0)), "dropped": [float(t) for t in s.get("dropped", [])],
+                "used": s.get("used")}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {"from": 0.0, "dropped": [], "used": None}
+
+
+def chrono_string_save(s):
+    os.makedirs(BALL_DIR, exist_ok=True)
+    with open(CHRONO_STRING + ".part", "w") as f:
+        json.dump(s, f)
+    os.replace(CHRONO_STRING + ".part", CHRONO_STRING)
+
+
+def chrono_stats(fps):
+    """n, the average, the standard deviation (of a sample: n - 1), the spread (extreme spread) and the ends"""
+    n = len(fps)
+    if not n:
+        return None
+    avg = sum(fps) / n
+    sd = (sum((v - avg) ** 2 for v in fps) / (n - 1)) ** 0.5 if n > 1 else None
+    return {"n": n, "avg": round(avg, 1), "sd": None if sd is None else round(sd, 1),
+            "es": round(max(fps) - min(fps), 1), "lo": min(fps), "hi": max(fps)}
+
+
+def chrono_string():
+    """The string: its shots (oldest first, each numbered, those dropped marked), what counts of it, when it began"""
+    s = chrono_string_state()
+    drop = s["dropped"]
+    shots = [dict(x) for x in chrono_log() if x["t"] >= s["from"]][-200:]
+    for i, x in enumerate(shots):
+        x["i"] = i + 1
+        x["dropped"] = any(abs(x["t"] - d) < 0.0005 for d in drop)
+    return {"from": s["from"] or None, "shots": shots, "used": s["used"],
+            "stats": chrono_stats([x["fps"] for x in shots if not x["dropped"]])}
+
+
+def chrono_status():
+    try:
+        with open(os.path.join(CHRONO_RUN, "status.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def chrono_listening():
+    """Until when the listener is asked to listen (seconds since 1970), or None"""
+    try:
+        with open(os.path.join(CHRONO_RUN, "listen.json")) as f:
+            until = float(json.load(f).get("until", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return until if until > time.time() else None
+
+
+def chrono_temp(st, desc, values):
+    """The temperature to say the velocity was measured at: the weather station's (the Kestrel DROP, a reading under
+    ten minutes old), else the radio's calculator's: {c, from}, or None"""
+    r = st.get("reading")
+    if r and r.get("temp_c") is not None:
+        return {"c": round(r["temp_c"], 1), "from": "station"}
+    if values is not None:
+        keys = [v["key"] for v in desc["values"]]
+        if "temp" in keys:
+            return {"c": values[keys.index("temp")], "from": "radio"}
+    return None
+
+
+@app.route("/api/ballistics/chrono")
+def api_chrono():
+    """The Chronograph page: what the listener is doing, whether it is asked to listen, the string and its numbers,
+    the temperature to put with it, and what the radio has now"""
+    st = bridge_status()
+    radio = (st.get("gps") or {}).get("radio")
+    desc, _ = ball_description()
+    got = ball_cached(st)
+    values = ball_values(desc, got) if (desc and got) else None
+    keys = [v["key"] for v in desc["values"]] if desc else []
+    have = {k: values[keys.index(k)] for k in ("mv", "mvtemp", "tsens") if values is not None and k in keys}
+    code, out = run("systemctl", "is-active", CHRONO_UNIT)
+    return jsonify(ok=True, service=out.splitlines()[0] if out else "unknown", status=chrono_status(),
+                   listening=chrono_listening(), string=chrono_string(),
+                   temp=chrono_temp(st, desc, values) if desc else None,
+                   radio={"answering": radio is not None, "takes": bool(radio and radio.get("sets")), **have})
+
+
+@app.route("/api/ballistics/chrono", methods=["POST"])
+def api_chrono_do():
+    """listen (on: true or false), passkey (code: the Pro's 6 digits), new (a new string), drop (t: a shot's time; back:
+    true to count it again), use (temp: °C, or none: the string's average to the radio's Velocity)"""
+    j = request.get_json(force=True) or {}
+    op = j.get("op")
+    if op in ("listen", "passkey"):
+        if not os.path.isdir(CHRONO_RUN):
+            raise ValueError("The chronograph's listener isn't running: update the Pi (More > The Pi)")
+        if op == "listen":
+            path = os.path.join(CHRONO_RUN, "listen.json")
+            if j.get("on"):
+                with open(path + ".part", "w") as f:
+                    json.dump({"until": time.time() + LISTEN_S}, f)
+                os.replace(path + ".part", path)
+            elif os.path.exists(path):
+                os.remove(path)
+            return ok(listening=chrono_listening())
+        code = re.sub(r"\D", "", str(j.get("code", "")))
+        if len(code) != 6:
+            raise ValueError("The code is the 6 digits the chronograph's About screen shows")
+        path = os.path.join(CHRONO_RUN, "passkey")
+        fd = os.open(path + ".part", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(code)
+        os.replace(path + ".part", path)
+        return ok()
+    s = chrono_string_state()
+    if op == "new":
+        chrono_string_save({"from": time.time(), "dropped": [], "used": None})
+        return ok()
+    if op == "drop":
+        t = number(j, "t")
+        if t is None:
+            raise ValueError("Which shot?")
+        s["dropped"] = [d for d in s["dropped"] if abs(d - t) >= 0.0005] + ([] if j.get("back") else [t])
+        chrono_string_save(s)
+        return ok()
+    if op == "use":
+        stats = chrono_string()["stats"]
+        if stats is None:
+            raise ValueError("No shots in this string")
+        temp = number(j, "temp")
+        desc, _ = ball_description()
+        if desc is None:
+            raise ValueError("The calculator's description isn't on the Pi: update it (More > The Pi)")
+        mv = ball_profile.by_key(desc, "mv")
+        if not mv["lo"] <= round(stats["avg"]) <= mv["hi"]:
+            raise ValueError("The radio's calculator takes %d to %d fps" % (mv["lo"], mv["hi"]))
+        changes = [{"key": "mv", "value": int(round(stats["avg"]))}]
+        if temp is not None:
+            changes.append({"key": "mvtemp", "value": int(round(temp))})
+        seqs = ball_queue(changes)
+        s["used"] = {"t": time.time(), "fps": changes[0]["value"], "temp": None if temp is None else int(round(temp)),
+                     "n": stats["n"]}
+        chrono_string_save(s)
+        return ok(seqs=seqs, fps=changes[0]["value"])
+    raise ValueError("Not something the chronograph does")
 
 
 def start_https(host, port):

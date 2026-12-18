@@ -26,6 +26,9 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   the angle up or down to it and its bearing to the radio's ballistic
   calculator (a rangefinder's angle instead, once one is connected). See
   [pi/README.md](pi/README.md#ballistics).
+- **A radar chronograph** (FX Pocket Chronograph Pro, D1, V2) heard over
+  Bluetooth: the string's shots, average, SD and spread on the phone, and its
+  average into the radio's Velocity with one tap.
 - **APRS on the map**: the stations the radio hears (positions, Mic-E,
   objects, weather stations, digipeaters, iGates) on the radio's own map with
   their trails, distance and bearing, and the APRS messenger beside them.
