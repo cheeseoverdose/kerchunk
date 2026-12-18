@@ -9,10 +9,7 @@
 #   (4000 values a second, 32 ms a block): the colour decoder (sstv_rx.py's, past its demodulator) reads the pictures
 #   from it and keeps them with the rest, marked as come through the radio.
 
-import json
-import os
 import struct
-import time
 
 import numpy as np
 
