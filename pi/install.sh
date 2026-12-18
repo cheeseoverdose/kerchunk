@@ -5,21 +5,23 @@
 # repeater maps and band plans, with its own Wi-Fi hotspot and a control panel for your phone, all started at power-up
 # and nothing else. Run it once, with the Pi on the internet by Ethernet:
 #
-#     sudo sh install.sh                                   asks for a password for the Pi's Wi-Fi
-#     sudo sh install.sh --wifi-password 'longpassword'    the same without asking
-#     sudo sh install.sh --wifi-name MyPi                  another network name (default TramperPi)
+#     sudo sh install.sh                                   asks for a password for the Pi's Wi-Fi (the first time)
+#     sudo sh install.sh --wifi-password 'longpassword'    the same without asking, or a new one
+#     sudo sh install.sh --wifi-name MyPi                  another network name (default TramperPi; the panel can
+#                                                          rename it too: More > The Pi)
 #     sudo sh install.sh --name mypi                       the Pi's name: the panel at http://mypi.local (default
 #                                                          tramper: http://tramper.local, and ssh user@tramper.local)
 #     sudo sh install.sh --readonly                        also make the SD card read-only, so pulling the plug
 #                                                          can't hurt it (photos and settings then last until a reboot)
 #
-# Run it again to update the programs or change the Wi-Fi password. Undo the read-only card with:
+# Run it again to update the programs: the Wi-Fi keeps its name and password unless given. Undo the read-only card
+# with:
 #     sudo raspi-config nonint disable_overlayfs && sudo reboot
 set -e
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo sh install.sh"; exit 1; }
 
-SSID=TramperPi
+SSID=
 NAME=tramper
 PASS=
 READONLY=
@@ -32,6 +34,10 @@ while [ $# -gt 0 ]; do
 	*) echo "Unknown option: $1"; exit 1 ;;
 	esac
 done
+# An update keeps the hotspot's name and password (the panel may have renamed it), unless given above
+[ -n "$SSID" ] || SSID=$(nmcli -e no -g 802-11-wireless.ssid connection show tramper-hotspot 2>/dev/null || true)
+[ -n "$SSID" ] || SSID=TramperPi
+[ -n "$PASS" ] || PASS=$(nmcli -s -e no -g 802-11-wireless-security.psk connection show tramper-hotspot 2>/dev/null || true)
 while [ ${#PASS} -lt 8 ]; do
 	[ -n "$PASS" ] && echo "At least 8 characters, please."
 	printf "A password for the Pi's Wi-Fi \"%s\" (8 or more characters): " "$SSID"
@@ -106,7 +112,7 @@ nmcli connection add type wifi ifname '*' con-name tramper-hotspot autoconnect y
 	wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp wifi-sec.pmf disable \
 	wifi-sec.psk "$PASS" >/dev/null
 if nmcli connection up tramper-hotspot >/dev/null 2>&1; then
-	echo "Hotspot up. A phone that joined it before the update: forget TramperPi on it, then join again."
+	echo "Hotspot up. A phone that joined it before the update: forget $SSID on it, then join again."
 else
 	echo "The hotspot starts when the Pi has Wi-Fi that can be an access point: its own (a Pi 3 or newer) or a USB"
 	echo "adapter (see README.md)."

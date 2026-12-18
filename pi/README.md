@@ -129,14 +129,16 @@ curl -L https://github.com/cheeseoverdose/tramper-pi/archive/refs/heads/main.tar
 sudo sh tramper-pi-main/pi/install.sh
 ```
 
-It asks for a password for the Pi's Wi-Fi (8 or more characters), installs
+The first time, it asks for a password for the Pi's Wi-Fi (8 or more
+characters); an update keeps the Wi-Fi's name and password. It installs
 everything, and starts the bridge, the SSTV receiver, the hotspot and the
 panel. While it still has the internet it then fetches the newest firmware
 build and NZART's maps in the background (a few minutes). It also renames the Pi **tramper**: from now on it is `tramper.local`
 (in Termius too: change the host from `raspberrypi.local`). Run it again any
-time to update them or change the password: copy the new `pi` folder over the
-old one first (`scp -r pi user@tramper.local:` puts it in your home folder;
-then `sudo sh pi/install.sh`), or run the two GitHub lines again.
+time to update them: copy the new `pi` folder over the old one first
+(`scp -r pi user@tramper.local:` puts it in your home folder; then
+`sudo sh pi/install.sh`), or run the two GitHub lines again. Add
+`--wifi-password 'newpassword'` to change the Wi-Fi's password.
 
 ## 3. Your phone
 
@@ -159,6 +161,12 @@ too, and the panel is also at tramper.local on your home Wi-Fi.
 If the phone sees **TramperPi** but can't join, run the install again (step 2,
 the two GitHub lines, with the Ethernet cable in), then on the phone tap the
 (i) beside TramperPi, **Forget This Network**, and join it again.
+
+**Another name for the Wi-Fi:** More > The Pi > **Wi-Fi**: type the new name
+and **Rename**. The Pi's Wi-Fi starts again under it within a few seconds, so
+the phone drops off: join the new name (the password stays the same), then open
+tramper.local again. An update keeps the new name. On a card made read-only
+(`--readonly`) it lasts only until the Pi restarts: the page says so.
 
 ## Sending a picture
 

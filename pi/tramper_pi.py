@@ -1342,14 +1342,78 @@ _slow = {"at": 0.0, "v": None}
 
 
 def pi_slow():
-    """The Pi's addresses, whether its clock is set from the internet, its sound card: a command each, and they change
-    seldom, so asked every 10 s rather than on each poll of the page (a Pi 3 has little to spare while it sends)"""
+    """The Pi's addresses, whether its clock is set from the internet, its sound card, its Wi-Fi's name: a command
+    each, and they change seldom, so asked every 10 s rather than on each poll of the page (a Pi 3 has little to spare
+    while it sends)"""
     now = time.monotonic()
     if _slow["v"] is None or now - _slow["at"] > 10:
         code, out = run("timedatectl", "show", "-p", "NTPSynchronized", "--value")
         _slow.update(at=now, v={"addresses": run("hostname", "-I")[1].split(), "clock_synced": out.strip() == "yes",
-                                "card": sound_card()[1]})
+                                "card": sound_card()[1], "wifi_name": hotspot_name(),
+                                "read_only": card_read_only()})
     return dict(_slow["v"])
+
+
+def card_read_only(mounts="/proc/mounts"):
+    """Whether the SD card was made read-only (install.sh --readonly: the root an overlay in memory), so that what is
+    changed lasts only until the Pi restarts"""
+    try:
+        with open(mounts) as f:
+            return any(line.split()[1:3] == ["/", "overlay"] for line in f)
+    except OSError:
+        return False
+
+
+# --- The Pi's own Wi-Fi: the hotspot install.sh makes (NetworkManager's tramper-hotspot). Renamed from the Pi page; an
+# update keeps the name and the password ----------------------------------------------------------------------------
+
+HOTSPOT = "tramper-hotspot"
+_wifi = {"error": None, "t": 0.0}
+
+
+def hotspot_name():
+    """The hotspot's name (its SSID), or None where there is none"""
+    try:
+        p = subprocess.run(("nmcli", "-e", "no", "-g", "802-11-wireless.ssid", "connection", "show", HOTSPOT),
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    name = p.stdout.rstrip("\n")
+    return name if p.returncode == 0 and name else None
+
+
+def hotspot_restart():
+    """The hotspot up again under its new name, if it was up (every phone on it drops off and joins the new one)"""
+    code, out = run("nmcli", "-g", "NAME", "connection", "show", "--active")
+    if code == 0 and HOTSPOT in out.splitlines():
+        code, out = run("nmcli", "connection", "up", HOTSPOT, timeout=60)
+        if code != 0:
+            _wifi.update(error=out or "nmcli connection up failed", t=time.time())
+            print("The hotspot didn't come up again:", out, flush=True)
+
+
+@app.route("/api/wifi", methods=["POST"])
+def api_wifi():
+    """A new name for the Pi's Wi-Fi: set at once, the hotspot started again under it a second and a half after the
+    answer has gone (the phone asking drops off with the rest). Only from the panel (X-Tramper)"""
+    if request.headers.get("X-Tramper") != "1":
+        return jsonify(ok=False, error="Only from the Tramper Pi panel"), 403
+    name = str((request.get_json(force=True) or {}).get("name", "")).strip()
+    if not name:
+        raise ValueError("A name, please")
+    if len(name.encode("utf-8")) > 32:
+        raise ValueError("A Wi-Fi name is 32 bytes at most (fewer letters with accents or emoji)")
+    if any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise ValueError("Letters, numbers, spaces and punctuation only")
+    if hotspot_name() is None:
+        raise ValueError("The Pi has no hotspot to rename: update it (More > The Pi)")
+    code, out = run("nmcli", "connection", "modify", HOTSPOT, "802-11-wireless.ssid", name)
+    if code != 0:
+        raise ValueError("NetworkManager said no: " + (out or "nmcli failed"))
+    _slow["v"] = None                       # the Pi page shows the new name at its next look
+    _wifi.update(error=None, t=time.time())
+    threading.Timer(1.5, hotspot_restart).start()
+    return ok(name=name)
 
 
 def pi_status():
@@ -1373,6 +1437,8 @@ def pi_status():
     st["name"] = os.uname().nodename + ".local"
     if _power["error"] and time.time() - _power["t"] < 300:
         st["power_error"] = ("Didn't restart: " if _power["action"] == "reboot" else "Didn't shut down: ") + _power["error"]
+    if _wifi["error"] and time.time() - _wifi["t"] < 300:
+        st["wifi_error"] = "The hotspot didn't start again: " + _wifi["error"]
     return st
 
 

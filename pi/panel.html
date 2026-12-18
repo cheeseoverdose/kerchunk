@@ -1275,6 +1275,17 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note">With no internet the Pi takes the time from the radio's GPS while the programming cable is in, or from your phone when you open this page.</p>
   </div>
   <div class="card">
+    <h2>Wi-Fi</h2>
+    <div class="kv"><div>Name</div><div id="p-wifi">–</div></div>
+    <div class="btns"><input type="text" id="p-wifi-new" maxlength="32" placeholder="A new name" autocomplete="off"
+      autocapitalize="off" spellcheck="false"><button id="p-wifi-go">Rename</button></div>
+    <p class="note warn" id="p-wifi-err" hidden></p>
+    <p class="note warn" id="p-wifi-ro" hidden>The SD card is read-only: a new name lasts until the Pi restarts, then
+      the old one is back.</p>
+    <p class="note">The phone drops off as the Pi's Wi-Fi starts again under the new name: join it (the password stays
+      the same), then open <span class="pname">tramper.local</span> again. An update keeps the name and the password.</p>
+  </div>
+  <div class="card">
     <div class="row"><button id="reboot">Restart</button><button class="danger" id="poweroff">Shut down</button></div>
     <p class="note warn" id="p-power" hidden></p>
     <p class="note">Shut down before you pull the power, unless the SD card was made read-only.</p>
@@ -3086,7 +3097,22 @@ function drawPi(p) {
   $("p-ip").textContent = (p.addresses || []).join(" ");
   if (p.name) document.querySelectorAll(".pname").forEach(e => { e.textContent = p.name; });
   txt($("p-power"), p.power_error || ""); hid($("p-power"), !p.power_error);     // systemctl said no: why
+  txt($("p-wifi"), p.wifi_name || "–");
+  txt($("p-wifi-err"), p.wifi_error || ""); hid($("p-wifi-err"), !p.wifi_error);
+  hid($("p-wifi-ro"), !p.read_only);
 }
+$("p-wifi-go").onclick = async () => {
+  const name = $("p-wifi-new").value.trim();
+  if (!name) { toast("Type the new name first"); return; }
+  if (new TextEncoder().encode(name).length > 32) { toast("A Wi-Fi name is 32 bytes at most"); return; }
+  if (!await ask("Rename the Pi's Wi-Fi to \u201c" + name + "\u201d? This phone drops off: join \u201c" + name +
+    "\u201d with the same password, then open " + document.querySelector(".pname").textContent + " again.", "Rename")) return;
+  try {
+    await api("/api/wifi", { body: { name } });
+    $("p-wifi-new").value = ""; txt($("p-wifi"), name);
+    toast("Renamed: join \u201c" + name + "\u201d now");
+  } catch (e) { toast(e.message); }
+};
 $("reboot").onclick = async () => await ask("Restart the Pi? This page comes back in about a minute.", "Restart") &&
   api("/api/system/reboot", { body: {} }).then(() => toast("Restarting…")).catch(e => toast(e.message));
 $("poweroff").onclick = async () => await ask("Shut the Pi down? Wait for its green light to stop before pulling the power.", "Shut down", true) &&
