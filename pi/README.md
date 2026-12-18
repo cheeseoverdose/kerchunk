@@ -751,6 +751,20 @@ Pi fetches (any newer than tnb-20261218-ca0be32), not with the radio's
 firmware: with only older builds on the Pi, the page says to check for a new
 one.
 
+**Several radios** (on the Firmware page) are for a programming cable on each
+radio: four in the Pi's USB sockets, more through a USB hub (the cables don't
+power the radios, so a plain hub does). **Find the radios** asks each cable
+who is there and lists them by the name and DMR ID in their codeplugs. Then
+**Install the newest on N radios** puts the newest build on the ticked ones at once,
+each backed up first, the way without keys, in the time one takes; **Load the
+contour map on N radios** does the same with the map. Each radio shows its own
+step, bar and outcome, and one that stops doesn't stop the others; a map load
+a radio turns down for its DMR ID database offers **Load it anyway on those**.
+A radio on Baofeng's firmware, or one that won't start, still goes through
+update mode on its own. With several cables in, everything else (weather, the
+GPS copy, packet, one-radio installs, backups, the editor, the Contour map
+box) uses the first cable, which the page names.
+
 **Codeplug backups** lists them. The bridge backs the codeplug up whenever the
 radio comes onto the cable and checks it every 10 minutes (only the parts
 that changed are read, so a check takes a moment); one the same as the last

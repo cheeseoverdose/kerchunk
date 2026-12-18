@@ -102,6 +102,14 @@ table.bs-dope td { text-align:right; padding:5px 6px; border-top:1px solid var(-
 table.bs-dope tr.here td { color:var(--accent); font-weight:600; }
 table.bs-dope tr.out td { color:var(--dim); }
 button.bs-big { font-size:19px; min-height:58px; margin-top:12px; }
+.rrow { display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-top:1px solid var(--line); }
+.rrow:first-child { border-top:0; }
+.rrow input { margin-top:3px; width:20px; height:20px; flex:none; }
+.rrow .note { margin:2px 0 0; }
+.jpart { padding:10px 0 4px; border-top:1px solid var(--line); }
+.jpart .jph { display:flex; justify-content:space-between; gap:8px; }
+.jpart .bar { margin:6px 0 2px; }
+.jpart .note { margin:4px 0 0; }
 .bs-chart { margin-top:12px; }
 table.ch-shots { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; margin:4px 0 10px; }
 table.ch-shots td { padding:7px 6px; border-top:1px solid var(--line); text-align:right; }
@@ -441,6 +449,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="big" id="r-jstep" style="font-size:21px"></div>
   <div class="bar" id="r-jbar" hidden style="margin:10px 0"><i></i></div>
   <p class="note" id="r-jnote"></p>
+  <div id="r-jparts" hidden></div>
   <pre id="r-jlog" hidden></pre>
   <div class="row" style="margin-top:10px"><button id="r-jlogb">Show the log</button><button id="r-jdone" hidden>OK</button></div>
 </div>
@@ -1105,6 +1114,17 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="btns" id="f-manybox" hidden><button class="danger" id="f-many" data-dm32>Load it anyway</button></div>
     <p class="note">The height map the radio draws its contour lines from (Navigation settings &gt; Contour lines), the same file as the phone's maps. Over the programming cable it takes about 20 minutes, with the radio on and the cable in; weather, the GPS copy and packet wait till it's done. Stopped part way? Load the map again: it goes on from the blocks already there.</p>
     <div class="btns"><button class="danger" id="f-merase" data-dm32 hidden>Remove it from the radio</button></div>
+  </div>
+  <div class="card">
+    <h2>Several radios</h2>
+    <p class="note" style="margin-top:0">With a programming cable for each radio (four in the Pi, more through a USB hub), the Pi installs the newest build on all of them at once, or loads the contour map onto them, in the time one takes. Each is backed up first.</p>
+    <div id="f-rlist"></div>
+    <p class="note" id="f-rnone" hidden>No cables found: plug them in, switch the radios on, then look again.</p>
+    <div class="btns"><button class="primary" id="f-rinst" hidden></button><button id="f-rmap" hidden></button></div>
+    <p class="note warn" id="f-rwhy" hidden></p>
+    <div class="btns" id="f-ranybox" hidden><button class="danger" id="f-rany">Load it anyway on those</button></div>
+    <div class="btns"><button id="f-rfind">Find the radios</button></div>
+    <p class="note" id="f-rfirst" hidden></p>
   </div>
   <details class="card">
     <summary>The radio won't start?</summary>
@@ -2719,6 +2739,7 @@ function drawFw() {
     (st.ok === false ? ": " + st.error : st.latest ? ", newest " + st.latest : "") + "." : "Not checked yet.");
   $("f-check").disabled = !!ck.running;
   drawTopo(f, busy);
+  drawRadios(f, busy);
   txt($("f-stock"), f.stock ? "On the Pi: your stock file (" + (f.stock.name || f.stock.file) + ")." : "No stock file on the Pi.");
   hid($("f-stockdel"), !f.stock); txt($("f-stockadd").firstChild, f.stock ? "Replace it" : "Add your stock file");
   $("f-boot").disabled = busy || !f.stock || !newest;
@@ -2754,6 +2775,67 @@ $("f-mload").onclick = async () => await ask("Load the contour map onto the radi
 $("f-mcheck").onclick = () => mapJob("check");
 $("f-many").onclick = async () => await ask("Load the map and wipe the radio's DMR ID database? One of about 17,000 callsigns or fewer fits beside it afterwards.", "Load anyway", true) && mapJob("load", true);
 $("f-merase").onclick = async () => await ask("Remove the contour map from the radio? Its contour lines are gone until you load it again.", "Remove", true) && mapJob("erase");
+// Several radios, a cable each: who is on which (Find the radios: each one's name and DMR ID from its codeplug), then
+// the ticked ones get the newest build, or the contour map, all at once
+const rPick = new Set();
+let rLook = null;
+function radioName(r) { return r.name || (r.uid ? "Radio " + r.uid.slice(-4) : "No radio"); }
+function drawRadios(f, busy) {
+  const rv = f.radios || {}, list = rv.radios || [], newest = (f.builds || [])[0];
+  if (rv.time !== rLook) { rLook = rv.time; rPick.clear(); for (const r of list) if (r.ok) rPick.add(r.port); }
+  $("f-rlist").replaceChildren(...list.map(r => {
+    const row = document.createElement("label"); row.className = "rrow";
+    const cb = document.createElement("input"); cb.type = "checkbox";
+    cb.checked = r.ok && rPick.has(r.port); cb.disabled = !r.ok || busy;
+    cb.onchange = () => { if (cb.checked) rPick.add(r.port); else rPick.delete(r.port); drawRadios(f, busy); };
+    const t = document.createElement("div"), name = document.createElement("b"), sub = document.createElement("p");
+    name.textContent = radioName(r); sub.className = "note";
+    sub.textContent = [r.dmr_id ? "DMR ID " + r.dmr_id : "", r.answer === false ? "" : r.tag || (r.git ? short(r.git) : ""),
+      r.map === "loaded" ? "contour map on it" : "", r.label].filter(Boolean).join(" · ");
+    t.append(name, sub);
+    if (r.why) { const w = document.createElement("p"); w.className = "note warn"; w.textContent = r.why; t.append(w); }
+    row.append(cb, t); return row;
+  }));
+  hid($("f-rnone"), !(rv.time && !list.length));
+  const picked = list.filter(r => r.ok && rPick.has(r.port)), n = picked.length, them = n === 1 ? "1 radio" : n + " radios";
+  txt($("f-rinst"), newest ? "Install the newest on " + them : "No build on the Pi");
+  txt($("f-rmap"), "Load the contour map on " + them);
+  hid($("f-rinst"), !list.length); hid($("f-rmap"), !list.length || !(f.map && f.map.file));
+  $("f-rinst").disabled = busy || !n || !newest; $("f-rmap").disabled = busy || !n;
+  $("f-rfind").disabled = busy; txt($("f-rfind"), rv.time ? "Look again" : "Find the radios");
+  const first = list[0];
+  txt($("f-rfirst"), list.length > 1 ? "With several cables in, the rest of the Pi uses the first: " + radioName(first) +
+    " (" + first.label + "). That's weather, the GPS copy, packet, one-radio installs, backups, the editor and the contour map box." : "");
+  hid($("f-rfirst"), list.length < 2);
+  // a map load some radios turned down (their DMR ID database needs the room): Load it anyway on those
+  const j = f.job, refused = j && !j.running && j.kind === "topo" && (j.parts || []).length && rJobSeen !== j.id ?
+    j.parts.filter(p => p.code === "database") : [];
+  hid($("f-ranybox"), !refused.length); hid($("f-rwhy"), !refused.length);
+  txt($("f-rwhy"), refused.length ? refused.map(p => p.name + ": " + p.error).join(" ") : "");
+  $("f-rany").onclick = async () => await ask("Load the map on " + refused.map(p => p.name).join(", ") +
+    " and wipe their DMR ID databases? One of about 17,000 callsigns or fewer fits beside it afterwards.", "Load anyway", true) &&
+    radiosJob({ op: "map", anyway: true, radios: refused.map(p => ({ port: p.port, uid: p.uid })) });
+}
+async function radiosJob(body) {
+  try { await api("/api/firmware/radios", { body }); rJobSeen = null; poll(); }
+  catch (e) { toast(e.message); }
+}
+function rPicked() {
+  const list = (RF && RF.radios && RF.radios.radios) || [];
+  return list.filter(r => r.ok && rPick.has(r.port)).map(r => ({ port: r.port, uid: r.uid }));
+}
+$("f-rfind").onclick = () => radiosJob({ op: "find" });
+$("f-rinst").onclick = async () => {
+  const newest = ((RF && RF.builds) || [])[0], them = rPicked();
+  if (newest && await ask("Install " + newest.tag + " on " + (them.length === 1 ? "1 radio" : them.length + " radios") +
+    " at once? Each is backed up first. Keep them on with their cables in until all are done.", "Install"))
+    radiosJob({ op: "install", tag: newest.tag, radios: them });
+};
+$("f-rmap").onclick = async () => {
+  const them = rPicked();
+  if (await ask("Load the contour map onto " + (them.length === 1 ? "1 radio" : them.length + " radios") +
+    " at once? About 20 minutes: keep them on with their cables in.", "Load")) radiosJob({ op: "map", radios: them });
+};
 async function install(tag, route) {
   const steps = route === "bootloader" ? "\n\nThen: switch the radio off, hold PTT and SK1, switch it on and let go. The Pi waits two minutes."
     : "\n\nKeep the radio on and the cable in until it restarts.";
@@ -3116,17 +3198,39 @@ function drawRadioJob(rs) {
   if (!j.running && !j.error) note = res.note || (res.tag ? "The radio runs " + res.tag + (res.git ? " (" + short(res.git) + ")" : "") + "." :
     res.restored ? "Written. What the radio had is the newest backup, if you want it back." : res.backup ? (res.new ? "Kept as a new backup." : "The same as the last backup: nothing new to keep.") : "");
   if (j.running && /update mode/i.test(j.step)) note = "Switch the radio off, hold PTT and SK1, switch it on, then let go. The screen stays dark.";
-  else if (j.running && p) note = p.done + " of " + p.total + " " + (p.what || "") + jobLeft(j, p);
+  else if (j.running && p) note = p.done + " of " + p.total + " " + (p.what || "") + jobLeft(j.id, p);
   txt($("r-jnote"), note);
+  const parts = j.parts || [];
+  hid($("r-jparts"), !parts.length);
+  if (parts.length) $("r-jparts").replaceChildren(...parts.map((pt, i) => {
+    const d = document.createElement("div"), h = document.createElement("div"), n = document.createElement("b"),
+      st = document.createElement("span");
+    d.className = "jpart"; h.className = "jph"; n.textContent = pt.name || pt.label;
+    st.className = pt.done ? (pt.error ? "bad" : "good") : "dim";
+    st.textContent = pt.done ? (pt.error ? "Didn't work" : "Done") : pt.step;
+    h.append(n, st); d.append(h);
+    const pp = !pt.done && pt.progress;
+    if (pp) {
+      const bar = document.createElement("div"); bar.className = "bar"; bar.append(document.createElement("i"));
+      bar.firstChild.style.width = Math.min(100, 100 * pp.done / Math.max(1, pp.total)) + "%"; d.append(bar);
+    }
+    const r = pt.result || {}, say = pt.error || (pp ? pp.done + " of " + pp.total + " " + (pp.what || "") +
+      jobLeft(j.id + "/" + i, pp) : pt.done ? r.note || (r.tag ? "Runs " + r.tag + "." : r.answer === false ? "Nothing answered." : "") : "");
+    if (say) { const q = document.createElement("p"); q.className = "note" + (pt.error ? " warn" : ""); q.textContent = say; d.append(q); }
+    return d;
+  }));
   if (!$("r-jlog").hidden) txt($("r-jlog"), (j.log || []).join("\n"));
   hid($("r-jdone"), j.running);
 }
-// The time a long job has left, from its pace so far: ", about 14 min to go" (once it has gone a while)
-let rPace = null;
-function jobLeft(j, p) {
+// The time a long job (or one radio's share of it: key) has left, from its pace so far: ", about 14 min to go" (once it
+// has gone a while)
+const rPace = new Map();
+function jobLeft(key, p) {
   const now = Date.now() / 1000;
-  if (!rPace || rPace.id !== j.id || p.done < rPace.done) rPace = { id: j.id, t: now, done: p.done };
-  const went = now - rPace.t, did = p.done - rPace.done, left = p.total - p.done;
+  let pace = rPace.get(key);
+  if (!pace || p.done < pace.done) rPace.set(key, pace = { t: now, done: p.done });
+  if (rPace.size > 40) rPace.delete(rPace.keys().next().value);
+  const went = now - pace.t, did = p.done - pace.done, left = p.total - p.done;
   if (went < 15 || did < 5 || left < 20) return "";
   const min = Math.round(left * went / did / 60);
   return min < 1 ? ", under a minute to go" : ", about " + min + " min to go";

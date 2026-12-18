@@ -54,12 +54,19 @@ class TestRadioToolsSim(unittest.TestCase):
             self.assertEqual(end["result"]["board"], "DM-32UV", end)
             self.assertEqual(end["result"]["uid"], bytes(range(0x30, 0x3C)).hex())
             self.assertFalse(end["result"]["stub"])          # cpsSim has no stub entry
+            # who: the same, a DM-32UV, with its name and DMR ID from the codeplug's first block (as a backup reads it)
+            end, _ = tools("--port", radio.port, "who")
+            who = end["result"]
+            self.assertTrue(who["answer"] and who["dm32"], who)
+            self.assertEqual(who["uid"], bytes(range(0x30, 0x3C)).hex())
             first = os.path.join(tmp.name, "first.bin")
             end, lines = tools("--port", radio.port, "backup", "--out", first)
             self.assertIn("result", end, end)
             self.assertGreater(end["result"]["moved"], 0)
             with open(first, "rb") as f:
                 img = bytearray(f.read())
+            summary = codeplug_store.summary(img)
+            self.assertEqual({k: who.get(k) for k in ("name", "dmr_id")}, {k: summary.get(k) for k in ("name", "dmr_id")})
             self.assertEqual(len(img), codeplug_store.IMAGE_SIZE)
             self.assertGreaterEqual(codeplug_store.summary(img)["channels"], 1)
             self.assertTrue(any("progress" in x for x in lines))

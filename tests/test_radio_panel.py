@@ -95,7 +95,65 @@ class FakeRadio:
         raise AssertionError(a)
 
 
-class TestRadioPanel(unittest.TestCase):
+class FakeCables:
+    """radio_tools.py over several cables: a radio on each (by its port), what was asked of which, all at once"""
+
+    def __init__(self):
+        self.radios = {
+            "/dev/ttyUSB0": {"uid": "aaaa0001", "name": "ALPHA", "dmr_id": 5300001, "git": "b0c7aef5"},
+            "/dev/ttyUSB1": {"uid": "bbbb0002", "name": "BRAVO", "dmr_id": 5300002, "git": "b0c7aef5"},
+            "/dev/ttyUSB2": {"uid": "cccc0003", "answer": False},            # switched off
+        }
+        self.calls = []
+        self.busy = 0               # how many radios were being written at once, most
+        self.now = 0
+        self.lock = threading.Lock()
+        self.fail_update = set()    # ports whose install stops
+        self.db_big = set()         # ports whose DMR ID database needs the map's room
+
+    def ports(self):
+        return [{"device": d, "label": "USB 1-1.%d" % (i + 2)} for i, d in enumerate(sorted(self.radios))]
+
+    def tool(self, job, *args, timeout=None):
+        a = [str(x) for x in args]
+        port, cmd = a[1], a[2]
+        r = self.radios[port]
+        with self.lock:
+            self.calls.append((port, cmd, timeout, "--anyway" in a))
+        if cmd in ("who", "probe"):
+            if r.get("answer") is False:
+                return {"answer": False}
+            return {"answer": True, "uid": r["uid"], "git": r["git"], "board": "DM-32UV", "dm32": True, "stub": True,
+                    "features": "FM,DMR,CPS_FAST", **({"name": r["name"], "dmr_id": r["dmr_id"]} if cmd == "who" else {})}
+        if cmd == "backup":
+            with open(a[a.index("--out") + 1], "wb") as f:
+                f.write(image(1))
+            return {"uid": r["uid"], "git": r["git"], "board": "DM-32UV", "moved": 2, "seconds": 0.1}
+        with self.lock:
+            self.now += 1
+            self.busy = max(self.busy, self.now)
+        try:
+            time.sleep(0.15)        # the others start meanwhile
+            if cmd == "update":
+                if port in self.fail_update:
+                    raise radio_panel.JobError("The radio stopped answering")
+                r["git"] = "c0ffee00"
+                return {"route": "stub", "git": "c0ffee00"}
+            if cmd == "topo":
+                if port in self.db_big and "--anyway" not in a:
+                    raise radio_panel.JobError("The radio's DMR ID database (21000 callsigns) needs the room the map "
+                                               "takes", code="database")
+                return {"uid": r["uid"], "state": "loaded", "written": 1576, "have": 1576, "blocks": 1576,
+                        "seconds": 1100.0, "database": None}
+        finally:
+            with self.lock:
+                self.now -= 1
+        raise AssertionError(a)
+
+
+class PanelCase(unittest.TestCase):
+    """The panel with the radio jobs' world in a temporary folder, the bridge and radio_tools.py stand-ins"""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         d = self.tmp.name
@@ -180,6 +238,8 @@ class TestRadioPanel(unittest.TestCase):
                        "manifest": name[:-4] + ".json", "bytes": len(img), "sha256": hashlib.sha256(img).hexdigest()}, f)
         return tag
 
+
+class TestRadioPanel(PanelCase):
     def test_backup(self):
         r = self.post("/api/codeplug/backup")
         self.assertEqual(r.status_code, 200, r.get_json())
@@ -538,3 +598,124 @@ class TestRadioPanel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSeveralRadios(PanelCase):
+    """Several radios, a cable each: found (who is on which), the newest build installed on the ticked ones at once
+    (each backed up first, the one that stops said apart), the contour map loaded on them, a DMR ID database that needs
+    its room refused until asked, the radios changed since the look refused"""
+
+    def setUp(self):
+        super().setUp()
+        self.cables = FakeCables()
+        radio_panel.tool = self.cables.tool
+        self.saved_ports = radio_panel.radio_link.find_ports
+        radio_panel.radio_link.find_ports = self.cables.ports
+        radio_panel.radio_link.find_port = lambda: self.cables.ports()[0]["device"]
+        radio_panel._radios.update(time=None, radios=[])
+
+    def tearDown(self):
+        radio_panel.radio_link.find_ports = self.saved_ports
+        radio_panel._radios.update(time=None, radios=[])
+        super().tearDown()
+
+    def find(self):
+        self.assertEqual(self.post("/api/firmware/radios", {"op": "find"}).status_code, 200)
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        return j, self.get("/api/firmware").get_json()["radios"]["radios"]
+
+    def test_find(self):
+        j, radios = self.find()
+        self.assertEqual([r["name"] for r in radios], ["ALPHA", "BRAVO", None])
+        self.assertEqual([r["ok"] for r in radios], [True, True, False])
+        self.assertIn("Nothing answers", radios[2]["why"])
+        self.assertEqual((radios[0]["dmr_id"], radios[0]["label"], radios[0]["uid"]), (5300001, "USB 1-1.2", "aaaa0001"))
+        self.assertEqual(len(j["parts"]), 3)
+        self.assertIn("3 cable(s): 2 radio(s) ready", j["result"]["note"])
+        self.assertEqual(self.bridge["calls"], ["stop", "start"])          # the cables lent, then given back
+
+    def tick(self, radios, *names):
+        return [{"port": r["port"], "uid": r["uid"]} for r in radios if r["name"] in names]
+
+    def test_install_several(self):
+        self.make_build()
+        _, radios = self.find()
+        r = self.post("/api/firmware/radios", {"op": "install", "tag": "tnb-20261217-c0ffee0",
+                                               "radios": self.tick(radios, "ALPHA", "BRAVO")})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertEqual(j["title"], "Installing tnb-20261217-c0ffee0 on 2 radios")
+        self.assertEqual([p["name"] for p in j["parts"]], ["ALPHA", "BRAVO"])
+        self.assertTrue(all(p["done"] and p["result"]["tag"] == "tnb-20261217-c0ffee0" for p in j["parts"]))
+        self.assertEqual(self.cables.busy, 2)                               # at once
+        for port in ("/dev/ttyUSB0", "/dev/ttyUSB1"):                      # each backed up first, then written
+            cmds = [c[1] for c in self.cables.calls if c[0] == port]
+            self.assertEqual(cmds[-3:], ["probe", "backup", "update"], cmds)
+        self.assertEqual({u: len(codeplug_store.backups(u)) for u in ("aaaa0001", "bbbb0002")},
+                         {"aaaa0001": 1, "bbbb0002": 1})
+        self.assertNotIn("/dev/ttyUSB2", [c[0] for c in self.cables.calls if c[1] in ("backup", "update")])
+        self.assertEqual(fw_store.state()["installed"]["tag"], "tnb-20261217-c0ffee0")
+        listed = self.get("/api/firmware").get_json()["radios"]["radios"]
+        self.assertEqual([x["tag"] for x in listed[:2]], ["tnb-20261217-c0ffee0"] * 2)
+
+    def test_install_one_stops(self):
+        self.make_build()
+        _, radios = self.find()
+        self.cables.fail_update.add("/dev/ttyUSB1")
+        self.post("/api/firmware/radios", {"op": "install", "tag": "tnb-20261217-c0ffee0",
+                                           "radios": self.tick(radios, "ALPHA", "BRAVO")})
+        j = self.finish()
+        self.assertIn("1 of 2 radio(s) didn't", j["error"])
+        alpha, bravo = j["parts"]
+        self.assertIsNone(alpha["error"])
+        self.assertIn("stopped answering", bravo["error"])
+        self.assertEqual(fw_store.state()["installed"]["tag"], "tnb-20261217-c0ffee0")   # ALPHA has it
+
+    def test_another_radio_on_the_cable(self):
+        self.make_build()
+        _, radios = self.find()
+        self.cables.radios["/dev/ttyUSB0"]["uid"] = "dddd0004"               # swapped since the look
+        self.post("/api/firmware/radios", {"op": "install", "tag": "tnb-20261217-c0ffee0",
+                                           "radios": self.tick(radios, "ALPHA")})
+        j = self.finish()
+        self.assertIn("Another radio is on this cable", j["parts"][0]["error"])
+        self.assertNotIn("update", [c[1] for c in self.cables.calls])
+
+    def test_refused(self):
+        self.make_build()
+        _, radios = self.find()
+        for body in ({"op": "install", "tag": "tnb-20261217-c0ffee0", "radios": []},
+                     {"op": "install", "tag": "nonesuch", "radios": self.tick(radios, "ALPHA")},
+                     {"op": "install", "tag": "tnb-20261217-c0ffee0",
+                      "radios": [{"port": "/dev/ttyUSB2", "uid": "cccc0003"}]},         # nothing answered there
+                     {"op": "install", "tag": "tnb-20261217-c0ffee0",
+                      "radios": [{"port": "/dev/ttyUSB0", "uid": "bbbb0002"}]},         # not who was there
+                     {"op": "nonesuch"}):
+            with self.subTest(body=body):
+                r = self.post("/api/firmware/radios", body)
+                self.assertEqual(r.status_code, 400, r.get_json())
+        r = self.c.post("/api/firmware/radios", json={"op": "find"}, base_url="http://localhost")
+        self.assertEqual(r.status_code, 403)                               # a page from anywhere else
+
+    def test_map_several(self):
+        _, radios = self.find()
+        self.cables.db_big.add("/dev/ttyUSB1")
+        self.post("/api/firmware/radios", {"op": "map", "radios": self.tick(radios, "ALPHA", "BRAVO")})
+        j = self.finish()
+        self.assertEqual(j["kind"], "topo")
+        self.assertEqual(j["code"], "database")                            # BRAVO's database needs the room
+        alpha, bravo = j["parts"]
+        self.assertIn("Loaded: 1576 block(s)", alpha["result"]["note"])
+        self.assertEqual(bravo["code"], "database")
+        self.assertEqual({c[2] for c in self.cables.calls if c[1] == "topo"}, {radio_panel.TOPO_TIMEOUT_S})
+        listed = self.get("/api/firmware").get_json()["radios"]["radios"]
+        self.assertEqual([x["map"] for x in listed[:2]], ["loaded", None])
+        self.post("/api/firmware/radios", {"op": "map", "anyway": True, "radios": self.tick(radios, "BRAVO")})
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertEqual(j["result"]["note"], "It holds the contour map.")
+        self.assertTrue(self.cables.calls[-1][3])                          # --anyway
+        self.assertEqual(self.get("/api/firmware").get_json()["radios"]["radios"][1]["map"], "loaded")
+

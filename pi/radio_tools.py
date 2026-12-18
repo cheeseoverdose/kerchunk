@@ -11,6 +11,7 @@
 #                                                [--stock FILE] [--wait 120]
 #   radio_tools.py --tools DIR stock --stock FILE
 #   radio_tools.py --tools DIR --port DEV topo --map FILE [--check | --erase] [--anyway]
+#   radio_tools.py --tools DIR --port DEV who
 #
 # probe     the running firmware: board, commit, codec, chip ID, whether it offers stub entry
 # backup    the codeplug (codeplug_store.REGIONS) over the fast codeplug protocol, into a flat image; with a cache (an
@@ -24,6 +25,8 @@
 #           which erases the codec slot, so it needs the codec made from the stock firmware file. Then the radio's
 #           VERSION after its restart
 # stock     check a stock firmware file holds the codec the update mode route needs
+# who       the radio on a cable, to tell it from the others on the Pi's other cables: what probe says, and its name and
+#           DMR ID from its codeplug (its first 4 KB block over the fast codeplug protocol)
 # topo      the contour map (the height grids the radio draws its contour lines from, docs/spec/navigate.md 9.5) with
 #           the build's topo_write.py: what the radio holds (--check), taken off (--erase), or loaded: only the 4 KB
 #           blocks the radio doesn't hold already, all compared after; a load stopped part way goes on from there. The
@@ -120,6 +123,28 @@ def fast_link(dev):
 def cmd_probe(a, out):
     p = probe(a.port)
     return {"answer": bool(p), **(p or {})}
+
+
+def cmd_who(a, out):
+    p = probe(a.port)
+    if not p:
+        return {"answer": False}
+    from rfoundry import boards
+    b = boards.from_debuglink_name(p.get("board") or "")
+    res = {"answer": True, **p, "dm32": b is not None and b.id == BOARD}
+    if "CPS_FAST" in str(p.get("features", "")).split(","):
+        import cps_fast
+        try:
+            link = fast_link(a.port)
+            try:
+                block = bytes(link.read_block(0))
+            finally:
+                link.close()
+            s = codeplug_store.summary(block)
+            res.update({k: s[k] for k in ("name", "dmr_id") if k in s})
+        except (cps_fast.FastError, OSError) as e:
+            out.log("No name read from its codeplug (%s)" % e)
+    return res
 
 
 def cmd_backup(a, out):
@@ -350,7 +375,7 @@ def cmd_topo(a, out):
 
 
 COMMANDS = {"probe": cmd_probe, "backup": cmd_backup, "restore": cmd_restore, "update": cmd_update,
-            "stock": cmd_stock, "topo": cmd_topo}
+            "stock": cmd_stock, "topo": cmd_topo, "who": cmd_who}
 
 
 def main(argv=None, stream=None):
@@ -373,6 +398,7 @@ def main(argv=None, stream=None):
     u.add_argument("--wait", type=int, default=120)
     s = sub.add_parser("stock")
     s.add_argument("--stock", required=True)
+    sub.add_parser("who")
     t = sub.add_parser("topo")
     t.add_argument("--map", help="the height grid file (the Pi's maps/north-island.topo)")
     t.add_argument("--check", action="store_true", help="what the radio holds: write nothing")

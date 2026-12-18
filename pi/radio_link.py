@@ -105,18 +105,26 @@ def frame(cmd, seq, payload=b""):
 
 def find_port():
     """The first USB serial port (a programming cable), or None"""
+    ports = find_ports()
+    return ports[0]["device"] if ports else None
+
+
+def find_ports():
+    """Every USB serial port, a programming cable each, in a steady order (the first is find_port's): [{"device",
+    "label"}], the label where it is on the Pi's USB ("USB 1-1.3": its bus and port path)"""
     try:
         from serial.tools import list_ports
-        ports = [p.device for p in list_ports.comports() if p.vid is not None]
-        if ports:
-            return sorted(ports)[0]
+        found = sorted((p for p in list_ports.comports() if p.vid is not None), key=lambda p: p.device)
+        if found:
+            return [{"device": p.device, "label": "USB " + (p.location or os.path.basename(p.device)).split(":")[0]}
+                    for p in found]
     except Exception:
         pass
     for pattern in ("/dev/serial/by-id/*", "/dev/ttyUSB*", "/dev/ttyACM*"):
         found = sorted(glob.glob(pattern))
         if found:
-            return found[0]
-    return None
+            return [{"device": d, "label": os.path.basename(d)} for d in found]
+    return []
 
 
 def low_latency(port):

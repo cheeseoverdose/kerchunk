@@ -12,6 +12,10 @@
 #   Editor    RadioFoundry's Codeplug Editor from the newest build, at /editor/codeplug/, with pi_link.js: its link to
 #             the radio is the Pi's programming cable (/api/link/*), so it runs in Safari on a phone
 #   Repeaters NZART's repeater maps, and Band plans its 2 m / 70 cm band plan (nzart_store.py keeps them on the Pi)
+#   Several radios  a programming cable for each (four in the Pi, more through a USB hub): Find the radios asks each
+#             cable who is there (radio_tools.py who: its name and DMR ID from its codeplug), then a build installs on
+#             the ticked ones at once (each backed up first, the way without keys), or the contour map loads onto them;
+#             each radio's step, bar and outcome on its own. Everything else takes the first cable, as with one
 #   Contour map  the height map the radio draws its contour lines from (the Pi's maps/north-island.topo, the phone's
 #             maps' own), loaded through the programming cable with the build's topo_write.py: Check, Load (about 20
 #             minutes; a load stopped part way goes on from there), Remove
@@ -144,6 +148,12 @@ class Cable:
             self.give_back()
             raise
 
+    def take_all(self, owner):
+        """As take, but every cable: [{"device", "label"}] (none: JobError)"""
+        first = self.take(owner)
+        ports = radio_link.find_ports() or [{"device": first, "label": first}]
+        return ports
+
     def give_back(self):
         with self.lock:
             was, self.bridge_was, self.owner = self.bridge_was, False, None
@@ -180,8 +190,51 @@ class Job:
     def as_dict(self):
         return {"id": self.id, "kind": self.kind, "title": self.title, "step": self.step, "log": self.lines[-40:],
                 "progress": self.progress, "result": self.result, "error": self.error, "code": self.code,
-                "started": self.started,
+                "started": self.started, "parts": [p.as_dict() for p in getattr(self, "parts", [])],
                 "finished": self.finished, "running": self.finished is None}
+
+
+class Part:
+    """One radio's share of a job over several cables: what tool() writes into a job (its step, bar, log lines: the
+    job's log, with the radio's name before them), and how it ended"""
+
+    def __init__(self, job, port, label, uid=None, name=None):
+        self.job, self.port, self.label, self.uid, self.name = job, port, label, uid, name
+        self.step = "Waiting"
+        self.progress = None
+        self.result = self.error = self.code = None
+        self.done = False
+
+    def log(self, text):
+        self.job.log("%s: %s" % (self.name or self.label, text))
+
+    def as_dict(self):
+        return {"port": self.port, "label": self.label, "uid": self.uid, "name": self.name, "step": self.step,
+                "progress": self.progress, "result": self.result, "error": self.error, "code": self.code,
+                "done": self.done}
+
+
+def run_parts(parts, fn):
+    """fn(part) for every part at once, each on its own thread: its result, or its error and code; back when all are"""
+    def one(part):
+        try:
+            part.result = fn(part)
+            part.step = "Done"
+        except (JobError, Busy, OSError) as e:
+            part.error, part.code = str(e), getattr(e, "code", None)
+            part.step = "Stopped"
+            part.log("Error: %s" % e)
+        except Exception as e:        # a bug here: shown, not hidden
+            part.error = "%s: %s" % (type(e).__name__, e)
+            part.step = "Stopped"
+            part.log("Error: %s" % part.error)
+        finally:
+            part.done = True
+    threads = [threading.Thread(target=one, args=(p,), daemon=True, name="radio-part") for p in parts]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
 
 
 class Jobs:
@@ -268,11 +321,11 @@ def tool(job, *args, timeout=JOB_TIMEOUT_S):
     return result
 
 
-def backup(job, port, reason):
-    """The codeplug into codeplug_store: (meta, new). The newest backup of the radio the bridge saw last is the cache, so
-    only the blocks that changed are read"""
-    seen = radio_seen() or {}
-    cache = codeplug_store.newest_image(seen["id"]) if seen.get("id") else None
+def backup(job, port, reason, uid=None):
+    """The codeplug into codeplug_store: (meta, new). The newest backup of the radio (uid, else the one the bridge saw
+    last) is the cache, so only the blocks that changed are read"""
+    uid = uid or (radio_seen() or {}).get("id")
+    cache = codeplug_store.newest_image(uid) if uid else None
     with tempfile.TemporaryDirectory(prefix="tramper-cp-") as tmp:
         args = ["--port", port, "backup", "--out", os.path.join(tmp, "now.bin")]
         if cache is not None:
@@ -379,15 +432,19 @@ def topo_states():
         return {}
 
 
+_topo_lock = threading.Lock()
+
+
 def topo_save(uid, **kw):
     """What a job found on a radio, kept by its UID: the state, the blocks it holds, its DMR ID database, when"""
-    allv = topo_states()
-    allv[uid] = dict(allv.get(uid) or {}, **kw, checked=time.time())
-    os.makedirs(os.path.dirname(TOPO_STATE), exist_ok=True)
-    tmp = TOPO_STATE + ".part"
-    with open(tmp, "w") as f:
-        json.dump(allv, f)
-    os.replace(tmp, TOPO_STATE)
+    with _topo_lock:
+        allv = topo_states()
+        allv[uid] = dict(allv.get(uid) or {}, **kw, checked=time.time())
+        os.makedirs(os.path.dirname(TOPO_STATE), exist_ok=True)
+        tmp = TOPO_STATE + ".part"
+        with open(tmp, "w") as f:
+            json.dump(allv, f)
+        os.replace(tmp, TOPO_STATE)
 
 
 def topo_view():
@@ -459,6 +516,186 @@ def api_firmware_map():
              "erase": "Removing the contour map"}[op]
     try:
         job = jobs.start("topo", title, job_topo(op, bool(j.get("anyway"))))
+    except Busy as e:
+        return jsonify(ok=False, error=str(e)), 409
+    return ok(job=job.id)
+
+
+# --- Several radios: a cable each ----------------------------------------------------------------------------------------
+
+_radios = {"time": None, "radios": []}      # the last Find the radios: what answered on each cable
+
+
+def radio_entry(port, label, r):
+    """One cable's radio as the page lists it: who it is (its name and DMR ID from its codeplug, its UID), its firmware
+    (and the build's tag the Pi has for it), and whether it can take a build the way without keys ("ok"; else "why")"""
+    from_tag = fw_store.by_git(r.get("git"))
+    e = {"port": port, "label": label, "uid": r.get("uid"), "name": r.get("name"), "dmr_id": r.get("dmr_id"),
+         "git": r.get("git"), "tag": from_tag["tag"] if from_tag else None, "board": r.get("board")}
+    if not r.get("answer"):
+        why = "Nothing answers: switched on, with its cable in? A radio on Baofeng's firmware installs on its own " \
+              "(update mode)"
+    elif not r.get("dm32"):
+        why = "Not a DM-32UV (it says %s)" % r.get("board")
+    elif not r.get("stub"):
+        why = "Its firmware can't take an update without keys: install it on its own (update mode)"
+    elif "CPS_FAST" not in str(r.get("features", "")).split(","):
+        why = "Its firmware is too old for this: install it on its own first"
+    else:
+        why = None
+    e.update(ok=why is None, why=why)
+    return e
+
+
+def radios_view():
+    """The last look at the cables, each radio with what the Pi knows of its contour map"""
+    maps = topo_states()
+    out = []
+    for e in _radios["radios"]:
+        m = maps.get(e.get("uid") or "") or {}
+        out.append(dict(e, map=m.get("state")))
+    return {"time": _radios["time"], "radios": out}
+
+
+def job_find(job):
+    ports = cable.take_all("job")
+    try:
+        job.step = "Asking each cable who is there"
+        job.parts = [Part(job, p["device"], p["label"]) for p in ports]
+
+        def ask(part):
+            part.step = "Asking"
+            return tool(part, "--port", part.port, "who")
+        run_parts(job.parts, ask)
+        found = []
+        for part in job.parts:
+            e = radio_entry(part.port, part.label, part.result or {})
+            part.uid, part.name = e["uid"], e["name"] or (e["uid"] and "Radio " + e["uid"][-4:])
+            found.append(e)
+        _radios.update(time=time.time(), radios=found)
+        n = sum(1 for e in found if e["ok"])
+        return {"note": "%d cable(s): %d radio(s) ready." % (len(found), n) if found else "No cables."}
+    finally:
+        cable.give_back()
+
+
+def chosen(radios):
+    """The page's ticked radios against the last look: [entry], each still ready; ValueError otherwise"""
+    if not isinstance(radios, list) or not radios:
+        raise ValueError("Tick a radio first")
+    by_port = {e["port"]: e for e in _radios["radios"]}
+    out = []
+    for r in radios:
+        e = by_port.get((r or {}).get("port"))
+        if e is None or e.get("uid") != r.get("uid") or not e.get("ok"):
+            raise ValueError("The radios changed since the Pi looked: Find the radios again")
+        out.append(e)
+    return out
+
+
+def radios_n(radios):
+    return "1 radio" if len(radios) == 1 else "%d radios" % len(radios)
+
+
+def several(job, radios, fn):
+    """fn(part) for each of the radios at once, each on its own cable (it must still have the same radio); the job's
+    error says how many didn't"""
+    ports = {p["device"] for p in cable.take_all("job")}
+    try:
+        job.parts = [Part(job, e["port"], e["label"], uid=e["uid"], name=e["name"] or "Radio " + e["uid"][-4:])
+                     for e in radios]
+        job.step = "On %s at once" % radios_n(radios)
+
+        def one(part):
+            if part.port not in ports:
+                raise JobError("Its cable has gone from the Pi")
+            part.step = "Asking who is there"
+            r = tool(part, "--port", part.port, "probe")
+            if not r.get("answer"):
+                raise JobError("Doesn't answer: switched on, with its cable in?")
+            if r.get("uid") != part.uid:
+                raise JobError("Another radio is on this cable now: Find the radios again")
+            return fn(part)
+        run_parts(job.parts, one)
+        bad = [p for p in job.parts if p.error]
+        if bad:
+            raise JobError("%d of %d radio(s) didn't: each says why below" % (len(bad), len(job.parts)),
+                           code=bad[0].code if all(p.code == bad[0].code for p in bad) else None)
+    finally:
+        cable.give_back()
+
+
+def job_update_several(tag, radios):
+    def work(job):
+        r = fw_store.get(tag)
+        if r is None:
+            raise JobError("The Pi no longer has %s" % tag)
+        image, manifest = fw_store.image_paths(r)
+        stock = STOCK_FILE if os.path.exists(STOCK_FILE) else None
+
+        def install(part):
+            part.step = "Backing up the codeplug first"
+            try:
+                backup(part, part.port, "before a firmware update", uid=part.uid)
+            except JobError as e:
+                part.log("No codeplug backup first (%s)" % e)
+            args = ["--port", part.port, "update", "--image", image, "--manifest", manifest, "--route", "auto"]
+            res = tool(part, *(args + (["--stock", stock] if stock else [])))
+            for e in _radios["radios"]:
+                if e["port"] == part.port:
+                    e.update(git=res.get("git") or r["git"], tag=tag)
+            return dict(res, tag=tag)
+        try:
+            several(job, radios, install)
+        finally:
+            if any(p.result for p in getattr(job, "parts", [])):
+                fw_store._update_state(installed={"tag": tag, "git": r["git"], "time": time.time()},
+                                       radio_git=r["git"])
+        return {"tag": tag, "note": ("It runs %s." if len(radios) == 1 else "All %d radios run %%s." % len(radios))
+                % tag}
+    return work
+
+
+def job_topo_several(radios, anyway):
+    def work(job):
+        fil = topo_file()
+        if fil is None:
+            raise JobError("The Pi has no map file: update the Pi (More > The Pi)")
+
+        def load(part):
+            r = tool(part, "--port", part.port, "topo", "--map", TOPO_FILE, *(["--anyway"] if anyway else []),
+                     timeout=TOPO_TIMEOUT_S)
+            topo_save(r.get("uid") or part.uid, state=r.get("state"), have=r.get("have"), blocks=r.get("blocks"),
+                      database=r.get("database"), crc=fil["crc"] if r.get("state") == "loaded" else None)
+            return dict(r, note="Held the map already: nothing written." if not r.get("written") else
+                        "Loaded: %d block(s) in %.0f s." % (r["written"], r.get("seconds", 0)))
+        several(job, radios, load)
+        return {"note": "It holds the contour map." if len(radios) == 1 else
+                "All %d radios hold the contour map." % len(radios)}
+    return work
+
+
+@bp.route("/api/firmware/radios", methods=["POST"])
+def api_firmware_radios():
+    j = request.get_json(force=True) or {}
+    op = j.get("op")
+    if op == "find":
+        kind, title, work = "find", "Finding the radios", job_find
+    elif op == "install":
+        tag = str(j.get("tag", ""))
+        if fw_store.get(tag) is None:
+            raise ValueError("No such build on the Pi")
+        radios = chosen(j.get("radios"))
+        kind, title, work = "update", "Installing %s on %s" % (tag, radios_n(radios)), \
+            job_update_several(tag, radios)
+    elif op == "map":
+        radios = chosen(j.get("radios"))
+        kind, title, work = "topo", "Loading the contour map on %s" % radios_n(radios), \
+            job_topo_several(radios, bool(j.get("anyway")))
+    else:
+        raise ValueError("op: find, install or map")
+    try:
+        job = jobs.start(kind, title, work)
     except Busy as e:
         return jsonify(ok=False, error=str(e)), 409
     return ok(job=job.id)
@@ -633,7 +870,7 @@ def api_firmware():
         k: st.get(k) for k in ("checked", "ok", "error", "latest", "installed")},
         radio={"git": git, "connected": seen is not None, "tag": on_radio["tag"] if on_radio else None},
         tools=fw_store.tools_dir() is not None, editor=fw_store.editor_dir() is not None, stock=stock_info(),
-        check=_check, job=jobs.status(), cable=cable.owner, map=topo_view())
+        check=_check, job=jobs.status(), cable=cable.owner, map=topo_view(), radios=radios_view())
 
 
 @bp.route("/api/firmware/check", methods=["POST"])
