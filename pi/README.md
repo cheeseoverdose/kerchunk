@@ -735,6 +735,22 @@ update mode**, switch the radio off, hold PTT and SK1, switch it on and let
 go: the screen stays dark while it writes. This way hasn't been tried through
 the Pi on a radio yet; the RadioFoundry web installer is the tried way back.
 
+**Contour map** (on the Firmware page) loads the height map the radio draws
+its contour lines from (Navigation settings > Contour lines): the North
+Island, 6.5 MB, the same file as the phone's maps, so the Pi needs nothing
+from the internet for it. **Load the map** writes it over the programming
+cable with the radio on: about 20 minutes, a bar and the time left showing,
+while the weather, the GPS copy and packet wait. Only the parts the radio
+doesn't hold already are written and every one is checked after; if it stops
+part way, **Go on loading** carries on from there. **Check** says what the
+radio holds. The map takes the room of the DMR ID database beyond its first
+256 KB: a database of about 17,000 callsigns or fewer stays beside it, and a
+bigger one stops the load first (**Load it anyway** wipes it). **Remove it
+from the radio** gives the room back. The loader comes with the builds the
+Pi fetches (any newer than tnb-20261218-ca0be32), not with the radio's
+firmware: with only older builds on the Pi, the page says to check for a new
+one.
+
 **Codeplug backups** lists them. The bridge backs the codeplug up whenever the
 radio comes onto the cable and checks it every 10 minutes (only the parts
 that changed are read, so a check takes a moment); one the same as the last

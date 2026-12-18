@@ -10,6 +10,7 @@
 #   radio_tools.py --tools DIR --port DEV update --image BIN --manifest JSON [--route auto|bootloader]
 #                                                [--stock FILE] [--wait 120]
 #   radio_tools.py --tools DIR stock --stock FILE
+#   radio_tools.py --tools DIR --port DEV topo --map FILE [--check | --erase] [--anyway]
 #
 # probe     the running firmware: board, commit, codec, chip ID, whether it offers stub entry
 # backup    the codeplug (codeplug_store.REGIONS) over the fast codeplug protocol, into a flat image; with a cache (an
@@ -23,10 +24,16 @@
 #           which erases the codec slot, so it needs the codec made from the stock firmware file. Then the radio's
 #           VERSION after its restart
 # stock     check a stock firmware file holds the codec the update mode route needs
+# topo      the contour map (the height grids the radio draws its contour lines from, docs/spec/navigate.md 9.5) with
+#           the build's topo_write.py: what the radio holds (--check), taken off (--erase), or loaded: only the 4 KB
+#           blocks the radio doesn't hold already, all compared after; a load stopped part way goes on from there. The
+#           map takes the DMR ID database's room past its first 256 KB: a database that needs more is refused first
+#           (code "database") unless --anyway
 
 import argparse
 import json
 import os
+import struct
 import sys
 import time
 
@@ -38,7 +45,9 @@ BOARD = "dm32"
 
 
 class JobError(Exception):
-    pass
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code        # for the panel: what it can offer ("database": Load anyway)
 
 
 class Out:
@@ -252,8 +261,96 @@ def cmd_update(a, out):
     return result
 
 
+def database(link, iddb_read):
+    """The radio's DMR ID database beside the map: {"format", "count" (as written), "fits" (within its first 256 KB,
+    the room the map leaves it), "shown" (the radio's own count: none while one that needs the map's room is beside
+    the map; None where its firmware can't say)}, or None for none"""
+    import cps_fast
+    info = link.info()
+    cache = {}
+
+    def get(addr, n):
+        out = b""
+        while n > 0:
+            base = addr - addr % 4096
+            if base not in cache:
+                cache[base] = bytes(link.read_block(base))
+            part = cache[base][addr - base:addr - base + n]
+            out += part
+            addr, n = addr + len(part), n - len(part)
+        return out
+    db = iddb_read.Database(get, flash_start=info["flash_start"])
+    if db.format is None:
+        return None
+    fits = db.count <= db.per_area1 if db.format == "N" else db.size <= iddb_read.AREA1_SIZE
+    try:
+        shown = link.iddb().get("records")
+    except (cps_fast.FastError, KeyError, IndexError, struct.error):
+        shown = None
+    return {"format": db.format, "count": db.count, "fits": bool(fits), "shown": shown}
+
+
+def cmd_topo(a, out):
+    try:
+        import iddb_read
+        import topo_write
+    except ImportError:
+        raise JobError("This build's tools can't load the contour map yet: check for a new build (Check now, above)")
+    data = None
+    if not a.erase:
+        with open(a.map, "rb") as f:
+            data = f.read()
+        try:
+            topo_write.check_file(data)
+        except topo_write.TopoError as e:
+            raise JobError("The Pi's map file: %s" % e)
+    p = need_rfoundry(a.port)
+    link = fast_link(a.port)
+    t0 = time.monotonic()
+    try:
+        start, room = topo_write.place(link)
+        db = database(link, iddb_read)
+        res = {"uid": p.get("uid") or "radio", "git": p.get("git"), "database": db}
+        if a.erase:
+            out.state("Removing the contour map")
+            res.update(erased=topo_write.erase(link, start), state="none", have=0)
+            return res
+        if len(data) > room:
+            raise JobError("The map is %d bytes, and this radio has room for %d" % (len(data), room))
+        blocks = topo_write.blocks_of(data, start)
+        out.state("Comparing with the radio's")
+        bad = topo_write.differ(link, blocks)
+        res.update(blocks=len(blocks), have=len(blocks) - len(bad))
+        if a.check or not bad:
+            if not a.check:
+                res["written"] = 0          # the radio held it already
+            res["state"] = "loaded" if not bad else \
+                "other" if bytes(link.read_block(start))[:4] == topo_write.MAGIC else "part" if len(bad) < len(blocks) \
+                else "none"
+            return res
+        if db and not db["fits"] and not a.anyway:
+            raise JobError("The radio's DMR ID database (%d callsigns) needs the room the map takes: loading the map "
+                           "wipes it. A database that fits its first 256 KB (about 17,000 callsigns) can go beside the "
+                           "map" % db["count"], code="database")
+        if not link.info().get("writable"):
+            raise JobError("The radio's storage can't be written now (storage not ready)")
+        out.state("Loading the contour map")
+        n = topo_write.put(link, blocks, start, progress=lambda d, t: out.progress(d, t, "blocks written"))
+        out.state("Comparing")
+        bad = topo_write.differ(link, blocks)
+        if bad:
+            raise JobError("After the load %d block(s) differ on the radio: Load the map again" % len(bad))
+        res.update(state="loaded", written=n, have=len(blocks), seconds=round(time.monotonic() - t0, 1),
+                   database=database(link, iddb_read))
+        return res
+    except topo_write.TopoError as e:
+        raise JobError(str(e))
+    finally:
+        link.close()
+
+
 COMMANDS = {"probe": cmd_probe, "backup": cmd_backup, "restore": cmd_restore, "update": cmd_update,
-            "stock": cmd_stock}
+            "stock": cmd_stock, "topo": cmd_topo}
 
 
 def main(argv=None, stream=None):
@@ -276,7 +373,14 @@ def main(argv=None, stream=None):
     u.add_argument("--wait", type=int, default=120)
     s = sub.add_parser("stock")
     s.add_argument("--stock", required=True)
+    t = sub.add_parser("topo")
+    t.add_argument("--map", help="the height grid file (the Pi's maps/north-island.topo)")
+    t.add_argument("--check", action="store_true", help="what the radio holds: write nothing")
+    t.add_argument("--erase", action="store_true", help="take the map off the radio")
+    t.add_argument("--anyway", action="store_true", help="load it over a DMR ID database that needs the room")
     a = ap.parse_args(argv)
+    if a.cmd == "topo" and (a.check and a.erase or not a.erase and not a.map):
+        ap.error("topo: --map FILE to load or --check, or --erase")
     out = Out(stream)
     try:
         use_tools(a.tools)
@@ -285,7 +389,7 @@ def main(argv=None, stream=None):
         out.send(result=COMMANDS[a.cmd](a, out))
         return 0
     except JobError as e:
-        out.send(error=str(e))
+        out.send(error=str(e), **({"code": e.code} if e.code else {}))
     except Exception as e:      # the tools' own errors (a cable pulled out, a radio that stopped answering)
         out.send(error="%s: %s" % (type(e).__name__, e))
     return 1

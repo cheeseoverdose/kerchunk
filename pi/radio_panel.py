@@ -12,6 +12,9 @@
 #   Editor    RadioFoundry's Codeplug Editor from the newest build, at /editor/codeplug/, with pi_link.js: its link to
 #             the radio is the Pi's programming cable (/api/link/*), so it runs in Safari on a phone
 #   Repeaters NZART's repeater maps, and Band plans its 2 m / 70 cm band plan (nzart_store.py keeps them on the Pi)
+#   Contour map  the height map the radio draws its contour lines from (the Pi's maps/north-island.topo, the phone's
+#             maps' own), loaded through the programming cable with the build's topo_write.py: Check, Load (about 20
+#             minutes; a load stopped part way goes on from there), Remove
 #
 # One thing has the programming cable at a time: the bridge (kestrel-bridge.service: weather, the GPS copy, packet and
 # SSTV through the radio), a job here (radio_tools.py, its own process), or the editor. A job or the editor stops the
@@ -26,6 +29,7 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
 
 from flask import Blueprint, Response, abort, jsonify, redirect, request, send_file
 
@@ -43,6 +47,10 @@ STOCK_DIR = os.path.join(fw_store.ROOT, "stock")
 STOCK_FILE = os.path.join(STOCK_DIR, "stock.bin")
 STOCK_INFO = os.path.join(STOCK_DIR, "stock.json")
 JOB_TIMEOUT_S = 900                 # the longest a radio job may take (update mode: 2 min waiting, then the writing)
+TOPO_TIMEOUT_S = 3600               # ... but the contour map's load: about 20 minutes, an hour at most
+MAPS = os.environ.get("TRAMPER_MAPS", os.path.join(HERE, "maps"))
+TOPO_FILE = os.path.join(MAPS, "north-island.topo")
+TOPO_STATE = os.path.join(fw_store.ROOT, "topo.json")
 LINK_IDLE_S = 90.0                  # the editor's cable back to the bridge after this long without a request
 LINK_KEEP = 1 << 20                 # bytes from the radio kept for the editor's next poll
 LINK_WAIT_MAX = 25.0
@@ -217,16 +225,16 @@ class Jobs:
 jobs = Jobs()
 
 
-def tool(job, *args):
+def tool(job, *args, timeout=JOB_TIMEOUT_S):
     """radio_tools.py with the newest build's tools; its lines into the job. Returns its result"""
     tools = fw_store.tools_dir()
     if tools is None:
         raise JobError("The Pi has no Tramper Nav Basic build yet: connect it to the internet and tap Check now")
     cmd = [sys.executable, "-I", os.path.join(HERE, "radio_tools.py"), "--tools", tools] + [str(a) for a in args]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-    timer = threading.Timer(JOB_TIMEOUT_S, p.kill)
+    timer = threading.Timer(timeout, p.kill)
     timer.start()
-    result = error = None
+    result = error = code = None
     try:
         for line in p.stdout:
             try:
@@ -247,14 +255,14 @@ def tool(job, *args):
             if "result" in msg:
                 result = msg["result"]
             if "error" in msg:
-                error = msg["error"]
+                error, code = msg["error"], msg.get("code")
         p.wait(30)
     finally:
         timer.cancel()
         if p.poll() is None:
             p.kill()
     if error:
-        raise JobError(error)
+        raise JobError(error, code=code)
     if result is None:
         raise JobError("The radio tool stopped (exit %s)" % p.returncode)
     return result
@@ -339,6 +347,121 @@ def job_update(tag, route):
         finally:
             cable.give_back()
     return work
+
+
+# --- The contour map: the radio's height grids, from the Pi's own file ---------------------------------------------------
+
+_topo_crc = {"key": None, "crc": None}
+
+
+def topo_file():
+    """The Pi's map: {"label", "bytes", "blocks", "crc"} (the CRC-32 read again only when the file changes), or None"""
+    try:
+        st = os.stat(TOPO_FILE)
+    except OSError:
+        return None
+    key = (st.st_size, st.st_mtime)
+    if _topo_crc["key"] != key:
+        crc = 0
+        with open(TOPO_FILE, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                crc = zlib.crc32(chunk, crc)
+        _topo_crc.update(key=key, crc=crc & 0xFFFFFFFF)
+    return {"label": "North Island", "bytes": st.st_size, "blocks": (st.st_size + 4095) // 4096, "crc": _topo_crc["crc"]}
+
+
+def topo_states():
+    try:
+        with open(TOPO_STATE) as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def topo_save(uid, **kw):
+    """What a job found on a radio, kept by its UID: the state, the blocks it holds, its DMR ID database, when"""
+    allv = topo_states()
+    allv[uid] = dict(allv.get(uid) or {}, **kw, checked=time.time())
+    os.makedirs(os.path.dirname(TOPO_STATE), exist_ok=True)
+    tmp = TOPO_STATE + ".part"
+    with open(tmp, "w") as f:
+        json.dump(allv, f)
+    os.replace(tmp, TOPO_STATE)
+
+
+def topo_view():
+    """The Firmware page's Contour map card: the Pi's map, and what the radio holds as last checked (the radio on the
+    cable's, else the one checked last). A map loaded before the Pi's file changed is an older one"""
+    fil = topo_file()
+    allv = topo_states()
+    seen = radio_seen()
+    uid = seen["id"] if seen and seen.get("id") in allv else \
+        max(allv, key=lambda u: allv[u].get("checked", 0)) if allv else None
+    radio = dict(allv[uid], uid=uid) if uid else None
+    if radio and fil and radio.get("state") == "loaded" and radio.get("crc") != fil["crc"]:
+        radio["state"] = "older"
+    return {"file": fil and {k: fil[k] for k in ("label", "bytes", "blocks")}, "radio": radio}
+
+
+TOPO_NOTES = {"loaded": "The radio holds the contour map: Navigation settings > Contour lines draws them.",
+              "none": "The radio has no contour map.",
+              "part": "The radio holds part of the map: Load the map goes on from there.",
+              "other": "The radio holds another contour map: Load the map puts this one in its place."}
+
+
+def job_topo(op, anyway):
+    def work(job):
+        fil = topo_file()
+        if op != "erase" and fil is None:
+            raise JobError("The Pi has no map file: update the Pi (More > The Pi)")
+        port = cable.take("job")
+        try:
+            args = ["--port", port, "topo"] + (["--erase"] if op == "erase" else ["--map", TOPO_FILE]) + \
+                (["--check"] if op == "check" else []) + (["--anyway"] if anyway else [])
+            try:
+                r = tool(job, *args, timeout=TOPO_TIMEOUT_S if op == "load" else JOB_TIMEOUT_S)
+            except JobError as e:
+                if e.code == "database":
+                    job.log("Not loaded: the radio's DMR ID database needs the room")
+                raise
+            topo_save(r.get("uid") or "radio", state=r.get("state"), have=r.get("have"), blocks=r.get("blocks"),
+                      database=r.get("database"), crc=fil["crc"] if fil and r.get("state") == "loaded" else None)
+            note = TOPO_NOTES.get(r.get("state"), "")
+            db = r.get("database")
+            if op == "erase":
+                note = "Removed: the radio has no contour map now." if r.get("erased") else \
+                    "The radio had no contour map: nothing to remove."
+                if r.get("erased") and db and not db["fits"]:
+                    note += " Its DMR ID database needs writing again: the map had its room."
+            elif op == "load" and not r.get("written"):
+                note = "The radio held the map already: nothing written. " + note
+            elif op == "load":
+                job.log("Loaded the contour map: %d block(s) in %.0f s" % (r["written"], r.get("seconds", 0)))
+                if anyway:
+                    note += " Its DMR ID database was wiped: one of about 17,000 callsigns or fewer fits beside the map."
+            elif r.get("state") == "part":
+                note = "The radio holds %d of the map's %d blocks: Load the map goes on from there." % (
+                    r.get("have", 0), r.get("blocks", 0))
+            return dict(r, note=note)
+        finally:
+            cable.give_back()
+    return work
+
+
+@bp.route("/api/firmware/map", methods=["POST"])
+def api_firmware_map():
+    j = request.get_json(force=True) or {}
+    op = j.get("op")
+    if op not in ("load", "check", "erase"):
+        raise ValueError("op: load, check or erase")
+    title = {"load": "Loading the contour map", "check": "Checking the contour map",
+             "erase": "Removing the contour map"}[op]
+    try:
+        job = jobs.start("topo", title, job_topo(op, bool(j.get("anyway"))))
+    except Busy as e:
+        return jsonify(ok=False, error=str(e)), 409
+    return ok(job=job.id)
 
 
 # --- The editor's link: the cable as a byte stream over HTTP ----------------------------------------------------------
@@ -510,7 +633,7 @@ def api_firmware():
         k: st.get(k) for k in ("checked", "ok", "error", "latest", "installed")},
         radio={"git": git, "connected": seen is not None, "tag": on_radio["tag"] if on_radio else None},
         tools=fw_store.tools_dir() is not None, editor=fw_store.editor_dir() is not None, stock=stock_info(),
-        check=_check, job=jobs.status(), cable=cable.owner)
+        check=_check, job=jobs.status(), cable=cable.owner, map=topo_view())
 
 
 @bp.route("/api/firmware/check", methods=["POST"])

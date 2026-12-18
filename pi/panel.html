@@ -1092,6 +1092,20 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="btns"><button id="f-check">Check now</button></div>
     <p class="note">While the Pi has the internet (Ethernet at home) it looks for a new build every hour, and keeps the newest five and the one on the radio.</p>
   </div>
+  <div class="card">
+    <h2>Contour map</h2>
+    <div class="big" id="f-mstate" style="font-size:20px">–</div>
+    <div class="kv" style="margin-top:8px">
+      <div>The map</div><div id="f-mfile">–</div>
+      <div>Checked</div><div id="f-mchecked">–</div>
+      <div>DMR ID database</div><div id="f-mdb">–</div>
+    </div>
+    <div class="btns"><button class="primary" id="f-mload" data-dm32>Load the map</button><button id="f-mcheck" data-dm32>Check</button></div>
+    <p class="note warn" id="f-mwhy" hidden></p>
+    <div class="btns" id="f-manybox" hidden><button class="danger" id="f-many" data-dm32>Load it anyway</button></div>
+    <p class="note">The height map the radio draws its contour lines from (Navigation settings &gt; Contour lines), the same file as the phone's maps. Over the programming cable it takes about 20 minutes, with the radio on and the cable in; weather, the GPS copy and packet wait till it's done. Stopped part way? Load the map again: it goes on from the blocks already there.</p>
+    <div class="btns"><button class="danger" id="f-merase" data-dm32 hidden>Remove it from the radio</button></div>
+  </div>
   <details class="card">
     <summary>The radio won't start?</summary>
     <p class="note" style="margin-top:0">Then it can only be installed through the radio's update mode, as on Baofeng's firmware. That erases the codec slot, so it needs the codec from your stock firmware file (DM32.01.01.049 or DM32.00.01.046). The file stays on the Pi and never goes anywhere else.</p>
@@ -2704,10 +2718,42 @@ function drawFw() {
   txt($("f-checked"), ck.running ? "Checking GitHub…" : st.checked ? "Checked " + ago(Date.now() / 1000 - st.checked) +
     (st.ok === false ? ": " + st.error : st.latest ? ", newest " + st.latest : "") + "." : "Not checked yet.");
   $("f-check").disabled = !!ck.running;
+  drawTopo(f, busy);
   txt($("f-stock"), f.stock ? "On the Pi: your stock file (" + (f.stock.name || f.stock.file) + ")." : "No stock file on the Pi.");
   hid($("f-stockdel"), !f.stock); txt($("f-stockadd").firstChild, f.stock ? "Replace it" : "Add your stock file");
   $("f-boot").disabled = busy || !f.stock || !newest;
 }
+// The contour map: what the radio holds as last checked, and the buttons that load, check and remove it
+const MAP_STATE = { loaded: "On the radio", none: "Not on the radio", part: "Part loaded", other: "Another map on the radio",
+  older: "An older map on the radio" };
+function drawTopo(f, busy) {
+  const m = f.map || {}, fil = m.file, r = m.radio, db = r && r.database;
+  txt($("f-mstate"), !fil ? "No map file on the Pi" : !r ? "Not checked yet" :
+    MAP_STATE[r.state] + (r.state === "part" && r.blocks ? ": " + r.have + " of " + r.blocks + " blocks" : ""));
+  cls($("f-mstate"), "big" + (!fil ? " warn" : r && r.state === "loaded" ? " good" : r ? " warn" : ""));
+  txt($("f-mfile"), fil ? fil.label + ", " + (fil.bytes / 1e6).toFixed(1) + " MB" : "none: update the Pi");
+  txt($("f-mchecked"), r && r.checked ? ago(Date.now() / 1000 - r.checked) : "–");
+  txt($("f-mdb"), !r ? "–" : !db ? "none" : db.count.toLocaleString() + " callsigns" + (db.fits ?
+    ", fits beside the map" : db.shown === 0 ? ", off while the map is on the radio" : ": needs the map's room"));
+  cls($("f-mdb"), db && !db.fits ? "warn" : "");
+  const loaded = !!(r && r.state === "loaded");
+  txt($("f-mload"), r && r.state === "part" ? "Go on loading" : loaded ? "Load it again" : "Load the map");
+  $("f-mload").className = loaded ? "" : "primary";
+  $("f-mload").disabled = $("f-mcheck").disabled = $("f-merase").disabled = $("f-many").disabled = busy || !fil;
+  hid($("f-merase"), !(r && ["loaded", "older", "other"].includes(r.state)));
+  const j = f.job, refused = !!(j && !j.running && j.kind === "topo" && j.code === "database" && rJobSeen !== j.id);
+  hid($("f-manybox"), !refused);
+  const why = refused ? j.error : "";
+  txt($("f-mwhy"), why); hid($("f-mwhy"), !why);
+}
+async function mapJob(op, anyway) {
+  try { await api("/api/firmware/map", { body: { op, anyway: !!anyway } }); rJobSeen = null; poll(); }
+  catch (e) { toast(e.message); }
+}
+$("f-mload").onclick = async () => await ask("Load the contour map onto the radio? About 20 minutes: keep the radio on and the cable in until it's done.", "Load") && mapJob("load");
+$("f-mcheck").onclick = () => mapJob("check");
+$("f-many").onclick = async () => await ask("Load the map and wipe the radio's DMR ID database? One of about 17,000 callsigns or fewer fits beside it afterwards.", "Load anyway", true) && mapJob("load", true);
+$("f-merase").onclick = async () => await ask("Remove the contour map from the radio? Its contour lines are gone until you load it again.", "Remove", true) && mapJob("erase");
 async function install(tag, route) {
   const steps = route === "bootloader" ? "\n\nThen: switch the radio off, hold PTT and SK1, switch it on and let go. The Pi waits two minutes."
     : "\n\nKeep the radio on and the cable in until it restarts.";
@@ -3070,10 +3116,20 @@ function drawRadioJob(rs) {
   if (!j.running && !j.error) note = res.note || (res.tag ? "The radio runs " + res.tag + (res.git ? " (" + short(res.git) + ")" : "") + "." :
     res.restored ? "Written. What the radio had is the newest backup, if you want it back." : res.backup ? (res.new ? "Kept as a new backup." : "The same as the last backup: nothing new to keep.") : "");
   if (j.running && /update mode/i.test(j.step)) note = "Switch the radio off, hold PTT and SK1, switch it on, then let go. The screen stays dark.";
-  else if (j.running && p) note = p.done + " of " + p.total + " " + (p.what || "");
+  else if (j.running && p) note = p.done + " of " + p.total + " " + (p.what || "") + jobLeft(j, p);
   txt($("r-jnote"), note);
   if (!$("r-jlog").hidden) txt($("r-jlog"), (j.log || []).join("\n"));
   hid($("r-jdone"), j.running);
+}
+// The time a long job has left, from its pace so far: ", about 14 min to go" (once it has gone a while)
+let rPace = null;
+function jobLeft(j, p) {
+  const now = Date.now() / 1000;
+  if (!rPace || rPace.id !== j.id || p.done < rPace.done) rPace = { id: j.id, t: now, done: p.done };
+  const went = now - rPace.t, did = p.done - rPace.done, left = p.total - p.done;
+  if (went < 15 || did < 5 || left < 20) return "";
+  const min = Math.round(left * went / did / 60);
+  return min < 1 ? ", under a minute to go" : ", about " + min + " min to go";
 }
 $("r-jlogb").onclick = () => { const l = $("r-jlog"); l.hidden = !l.hidden; txt($("r-jlogb"), l.hidden ? "Show the log" : "Hide the log");
   if (!l.hidden && S) txt(l, ((S.radio && S.radio.job && S.radio.job.log) || []).join("\n")); };

@@ -2,9 +2,11 @@
 # test_radio_tools_sim.py - the panel's radio jobs (pi/radio_tools.py) with RadioFoundry's real tools against a
 # simulated DM-32UV (fake_radio.py: RadioFoundry's cpsSim on a pseudo-terminal): the radio found, its codeplug read over
 # the fast protocol, read again with the backup as cache (one block moves), a restore written and compared, and the
-# codeplug editor's restore, which leaves the radio's settings area as it is.
+# codeplug editor's restore, which leaves the radio's settings area as it is; and the contour map with the build's
+# topo_write.py against cpsSimTopo (a radio that draws contour lines): checked, loaded, loaded again (nothing to write),
+# refused over a DMR ID database that needs its room until asked, removed.
 #
-# Needs a Tramper Nav Basic checkout with cpsSim built (make -C tests/host cpsSim):
+# Needs a Tramper Nav Basic checkout with cpsSim and cpsSimTopo built (make -C tests/host cpsSim cpsSimTopo):
 #   RFOUNDRY_CHECKOUT=../tramper-nav-basic python3 -m unittest discover -s tests
 
 import json
@@ -24,6 +26,8 @@ from fake_radio import FakeRadio  # noqa: E402
 
 CHECKOUT = os.environ.get("RFOUNDRY_CHECKOUT", "")
 CPSSIM = os.path.join(CHECKOUT, "tests", "host", "cpsSim")
+CPSSIM_TOPO = os.path.join(CHECKOUT, "tests", "host", "cpsSimTopo")
+TOPO = os.path.join(CHECKOUT, "tests", "data", "topo", "whakapapa.topo")
 
 
 def area(value):
@@ -130,3 +134,48 @@ class TestRadioToolsSim(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(CHECKOUT and os.access(CPSSIM_TOPO, os.X_OK) and os.path.exists(TOPO),
+                     "needs RFOUNDRY_CHECKOUT with tests/host/cpsSimTopo built")
+class TestTopoSim(unittest.TestCase):
+    def topo(self, radio, *more):
+        end, lines = tools("--port", radio.port, "topo", *more)
+        return end, lines
+
+    def test_topo(self):
+        with FakeRadio(CPSSIM_TOPO) as radio:
+            end, _ = self.topo(radio, "--map", TOPO, "--check")
+            self.assertIn("result", end, end)
+            n = end["result"]["blocks"]
+            self.assertEqual((end["result"]["state"], end["result"]["have"]), ("none", 0))
+            end, lines = self.topo(radio, "--map", TOPO)
+            r = end.get("result") or self.fail(end)
+            self.assertEqual((r["state"], r["written"], r["have"]), ("loaded", n, n))
+            self.assertTrue(any("progress" in x for x in lines))
+            self.assertEqual(self.topo(radio, "--map", TOPO, "--check")[0]["result"]["state"], "loaded")
+            self.assertEqual(self.topo(radio, "--map", TOPO)[0]["result"]["written"], 0)     # held already
+            # Removed: the header's block alone goes, the rest is there for a load to go on from
+            end, _ = self.topo(radio, "--erase")
+            self.assertTrue(end["result"]["erased"], end)
+            r = self.topo(radio, "--map", TOPO, "--check")[0]["result"]
+            self.assertEqual((r["state"], r["have"]), ("part", n - 1))
+            # A DMR ID database that needs the map's room: the load refused first, then done when asked
+            sys.path.insert(0, os.path.join(CHECKOUT, "tools"))
+            import cps_client
+            import cps_fast
+            import iddb_write
+            link = cps_fast.FastLink(cps_client.SerialTransport(radio.port), timeout=2.0)
+            try:
+                iddb_write.put(link, iddb_write.encode_n(iddb_write.synthetic_records(20000)))
+            finally:
+                link.close()
+            end, _ = self.topo(radio, "--map", TOPO)
+            self.assertEqual(end.get("code"), "database", end)
+            self.assertIn("20000 callsigns", end["error"])
+            db = self.topo(radio, "--map", TOPO, "--check")[0]["result"]["database"]
+            self.assertEqual((db["format"], db["count"], db["fits"]), ("N", 20000, False))
+            end, _ = self.topo(radio, "--map", TOPO, "--anyway")
+            r = end.get("result") or self.fail(end)
+            self.assertEqual((r["state"], r["written"]), ("loaded", 1))     # the header's block: the rest was there
+            self.assertEqual(r["database"]["shown"], 0)                     # none, as the radio counts it, beside it

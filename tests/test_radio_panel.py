@@ -2,8 +2,9 @@
 # test_radio_panel.py - the panel's Radio tab (pi/radio_panel.py) through Flask's test client, with the radio jobs'
 # tool (radio_tools.py) and systemd stood in for: a backup, a restore (backed up first, the same radio only), a
 # firmware install, one job at a time, the stock file, the Codeplug Editor's link over a loopback port (bytes both
-# ways, closed, closed when idle), the editor's page with pi_link.js, NZART's files, and the Pi's own codeplug editor
-# (its edits kept, checked and written: not over a codeplug that changed on the radio, unless asked).
+# ways, closed, closed when idle), the editor's page with pi_link.js, NZART's files, the Pi's own codeplug editor
+# (its edits kept, checked and written: not over a codeplug that changed on the radio, unless asked), and the contour
+# map (checked, loaded with the long job's time, not over a DMR ID database that needs its room unless asked, removed).
 #
 #   python3 -m unittest discover -s tests
 
@@ -46,11 +47,15 @@ class FakeRadio:
         self.codeplug = image(2)
         self.uid = UID
         self.calls = []
+        self.timeouts = []
         self.hold = None            # an Event a job waits on
+        self.topo = False           # the radio holds the contour map
+        self.db = None              # its DMR ID database, as radio_tools.py tells it
 
-    def tool(self, job, *args):
+    def tool(self, job, *args, timeout=None):
         a = [str(x) for x in args]
         self.calls.append(a)
+        self.timeouts.append(timeout)
         if self.hold is not None:
             self.hold.wait(10)
         cmd = a[2] if a[0] == "--port" else a[0]
@@ -67,6 +72,21 @@ class FakeRadio:
             return {"uid": self.uid, "written": 3}
         if cmd == "update":
             return {"route": "stub", "git": "c0ffee00", "expected_git": "c0ffee00", "codec": "dm32-049"}
+        if cmd == "topo":
+            base = {"uid": self.uid, "git": "b0c7aef5", "database": self.db}
+            if "--erase" in a:
+                was, self.topo = self.topo, False
+                return dict(base, erased=was, state="none", have=0)
+            if "--check" in a:
+                return dict(base, state="loaded" if self.topo else "none", have=1576 if self.topo else 0, blocks=1576)
+            if self.db and not self.db["fits"] and "--anyway" not in a:
+                raise radio_panel.JobError("The radio's DMR ID database (%d callsigns) needs the room the map takes"
+                                           % self.db["count"], code="database")
+            written, self.topo = 0 if self.topo else 1576, True
+            if "--anyway" in a:
+                self.db = None
+            return dict(base, state="loaded", written=written, have=1576, blocks=1576, seconds=1180.0,
+                        database=self.db)
         if cmd == "stock":
             with open(a[a.index("--stock") + 1], "rb") as f:
                 if not f.read().startswith(b"BAOFENG"):
@@ -90,6 +110,11 @@ class TestRadioPanel(unittest.TestCase):
         radio_panel.STOCK_DIR = os.path.join(fw_store.ROOT, "stock")
         radio_panel.STOCK_FILE = os.path.join(radio_panel.STOCK_DIR, "stock.bin")
         radio_panel.STOCK_INFO = os.path.join(radio_panel.STOCK_DIR, "stock.json")
+        self.topo_saved = (radio_panel.TOPO_FILE, radio_panel.TOPO_STATE)
+        radio_panel.TOPO_FILE = os.path.join(d, "north-island.topo")
+        radio_panel.TOPO_STATE = os.path.join(fw_store.ROOT, "topo.json")
+        with open(radio_panel.TOPO_FILE, "wb") as f:
+            f.write(b"TNTP" + bytes(6000))
         self.radio = FakeRadio()
         self.bridge = {"active": True, "calls": []}
         self.saved = (radio_panel.tool, radio_panel.bridge_active, radio_panel.bridge_ctl,
@@ -108,6 +133,7 @@ class TestRadioPanel(unittest.TestCase):
         self.c = tramper_pi.app.test_client()
 
     def tearDown(self):
+        radio_panel.TOPO_FILE, radio_panel.TOPO_STATE = self.topo_saved
         radio_panel.link.close()
         (radio_panel.tool, radio_panel.bridge_active, radio_panel.bridge_ctl,
          radio_panel.radio_link.find_port, radio_panel.LINK_IDLE_S) = self.saved
@@ -331,6 +357,64 @@ class TestRadioPanel(unittest.TestCase):
         self.post("/api/firmware/install", {"tag": tag, "route": "bootloader"})
         self.assertIn("stock firmware file", self.finish()["error"])
         self.assertEqual(self.post("/api/firmware/install", {"tag": "nope"}).status_code, 400)
+
+    def test_map(self):
+        """The contour map: checked, loaded (the long job's time), found older once the Pi's file changes, removed"""
+        m = self.get("/api/firmware").get_json()["map"]
+        self.assertEqual(m["file"], {"label": "North Island", "bytes": 6004, "blocks": 2})
+        self.assertIsNone(m["radio"])
+        self.assertEqual(self.post("/api/firmware/map", {"op": "check"}).status_code, 200)
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertEqual((j["kind"], j["result"]["state"]), ("topo", "none"))
+        self.assertIn("--check", self.radio.calls[-1])
+        self.assertEqual(self.get("/api/firmware").get_json()["map"]["radio"]["state"], "none")
+        self.assertEqual(self.bridge["calls"], ["stop", "start"])          # the cable lent, then given back
+        self.post("/api/firmware/map", {"op": "load"})
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        a = self.radio.calls[-1]
+        self.assertEqual(a[a.index("--map") + 1], radio_panel.TOPO_FILE)
+        self.assertNotIn("--check", a)
+        self.assertEqual(self.radio.timeouts[-1], radio_panel.TOPO_TIMEOUT_S)
+        self.assertIn("holds the contour map", j["result"]["note"])
+        m = self.get("/api/firmware").get_json()["map"]["radio"]
+        self.assertEqual((m["state"], m["uid"]), ("loaded", UID))
+        self.post("/api/firmware/map", {"op": "load"})                     # again: nothing to write
+        self.assertIn("held the map already", self.finish()["result"]["note"])
+        time.sleep(0.01)
+        with open(radio_panel.TOPO_FILE, "wb") as f:                        # a new map on the Pi
+            f.write(b"TNTP" + bytes(7000))
+        self.assertEqual(self.get("/api/firmware").get_json()["map"]["radio"]["state"], "older")
+        self.post("/api/firmware/map", {"op": "erase"})
+        j = self.finish()
+        self.assertIn("Removed", j["result"]["note"])
+        self.assertEqual(self.get("/api/firmware").get_json()["map"]["radio"]["state"], "none")
+        self.assertEqual(self.post("/api/firmware/map", {"op": "nonesuch"}).status_code, 400)
+        r = self.c.post("/api/firmware/map", json={"op": "load"}, base_url="http://localhost")
+        self.assertEqual(r.status_code, 403)                               # a page from anywhere else
+
+    def test_map_database(self):
+        """A DMR ID database that needs the map's room: the load stops first (Load it anyway), then goes on asked"""
+        self.radio.db = {"format": "N", "count": 21000, "fits": False}
+        self.post("/api/firmware/map", {"op": "load"})
+        j = self.finish()
+        self.assertEqual(j["code"], "database")
+        self.assertIn("21000 callsigns", j["error"])
+        self.assertFalse(self.radio.topo)
+        self.post("/api/firmware/map", {"op": "load", "anyway": True})
+        j = self.finish()
+        self.assertIsNone(j["error"], j)
+        self.assertIn("--anyway", self.radio.calls[-1])
+        self.assertIn("wiped", j["result"]["note"])
+        self.assertTrue(self.radio.topo)
+
+    def test_map_no_file(self):
+        os.remove(radio_panel.TOPO_FILE)
+        self.assertIsNone(self.get("/api/firmware").get_json()["map"]["file"])
+        self.post("/api/firmware/map", {"op": "load"})
+        self.assertIn("no map file", self.finish()["error"])
+        self.assertEqual(self.radio.calls, [])                             # the cable never taken
 
     def test_other_pages_refused(self):
         tag = self.make_build()
