@@ -1,7 +1,8 @@
 {
   "format": 1,
-  "record": {"key": 10, "version": 3, "count": 64},
-  "builds": {"simulator": false, "shotgun": false, "weather": true, "compass": true, "navigate": true},
+  "record": {"key": 10, "version": 3, "count": 65},
+  "builds": {"simulator": false, "shotgun": false, "weather": true, "compass": true, "navigate": true, "profiles": true},
+  "profiles": {"key": 2816, "version": 1, "slots": 8, "name_max": 16, "values": [54, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 55, 56, 57, 58, 59, 34, 35, 41, 36, 37, 38, 39, 40, 42, 43, 44, 49]},
   "values": [
     {"index": 0, "key": "cal", "label": "Calibre", "kind": "pick", "def": 0, "picker": "cal"},
     {"index": 1, "key": "load", "label": "Load", "kind": "pick", "def": 0, "picker": "load"},
@@ -66,7 +67,8 @@
     {"index": 60, "key": "flags", "label": "Wind flags", "kind": "enum", "def": 1, "lo": 0, "hi": 5, "step": 1, "dec": 0, "unit": "", "choices": [{"value": 0, "text": "Off"}, {"value": 1, "text": "On"}, {"value": 2, "text": "Off"}, {"value": 3, "text": "On"}, {"value": 4, "text": "Off"}, {"value": 5, "text": "On"}]},
     {"index": 61, "key": "rider", "label": "Reptilian", "kind": "enum", "def": 0, "lo": 0, "hi": 2, "step": 1, "dec": 0, "unit": "", "choices": [{"value": 0, "text": "Off"}, {"value": 1, "text": "On"}, {"value": 2, "text": "Off"}]},
     {"index": 62, "key": "wsrc", "label": "Weather from", "kind": "enum", "def": 1, "lo": 0, "hi": 1, "step": 1, "dec": 0, "unit": "", "choices": [{"value": 0, "text": "Typed"}, {"value": 1, "text": "Sensor"}]},
-    {"index": 63, "key": "bsrc", "label": "Bearing from", "kind": "enum", "def": 0, "lo": 0, "hi": 1, "step": 1, "dec": 0, "unit": "", "choices": [{"value": 0, "text": "Typed"}, {"value": 1, "text": "Compass"}]}
+    {"index": 63, "key": "bsrc", "label": "Bearing from", "kind": "enum", "def": 0, "lo": 0, "hi": 1, "step": 1, "dec": 0, "unit": "", "choices": [{"value": 0, "text": "Typed"}, {"value": 1, "text": "Compass"}]},
+    {"index": 64, "key": "profile", "label": "Profile", "kind": "num", "def": 0, "lo": 0, "hi": 8, "step": 1, "dec": 0, "unit": "", "choices": [{"value": 0, "text": "0"}, {"value": 1, "text": "1"}, {"value": 2, "text": "2"}, {"value": 3, "text": "3"}, {"value": 4, "text": "4"}, {"value": 5, "text": "5"}, {"value": 6, "text": "6"}, {"value": 7, "text": "7"}, {"value": 8, "text": "8"}]}
   ],
   "pages": [
     {"key": "shot", "title": "Ballistics", "rows": [15, 21]},

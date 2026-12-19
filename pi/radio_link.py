@@ -30,7 +30,8 @@
 #
 # The calculator's settings page (ball_profile.py): its changes go to the radio as sentences too (BALL_SET), and while
 # the page is open the calculator as it is now is read twice a second (BALL, 0x2E: only reads; BALL_LIVE), else its
-# saved profile now and then (CPKV GET).
+# saved profile now and then (CPKV GET). Its saved profiles too (BALL_BOOK): an operation as a sentence in turn with the
+# settings, and the profiles read again (CPKV GET, a key each) whenever BALL's book counter moves.
 #
 # The radio's debug link (docs/spec/debuglink.md in the firmware): frames A5 5A cmd seq len16 payload crc16. The radio
 # takes a frame where a request may begin, so a frame never follows a weather sentence without a short gap, and
@@ -310,6 +311,7 @@ class RadioLink(threading.Thread):
         self.ball_last = 0.0            # its last read
         self.ball = None                # the calculator as the radio last gave it (BALL), and when it was said
         self.ball_said = 0.0
+        self.book_seen = None           # BALL's book counter when the saved profiles were last read
         for d in (SSTV_SPOOL, VOICE_SPOOL):
             try:
                 os.makedirs(d, exist_ok=True)
@@ -386,7 +388,7 @@ class RadioLink(threading.Thread):
             return
         if self.dry_run:
             for op in ball_profile.take():
-                self.log(ball_profile.sentence(op["seq"], op["index"], op["value"]).strip())
+                self.log(ball_profile.line_of(op).strip())
             return
         if self.ser is None or self.radio is None:
             if time.time() - ops[0].get("t", 0) > ball_profile.WAIT_S:
@@ -400,9 +402,13 @@ class RadioLink(threading.Thread):
                                   "error": "The radio's firmware doesn't take settings yet: update it (More > Firmware)"})
             return
         sent = 0
+        no_book = False
         for op in ops:
+            if "op" in op and ball_profile.BOOK_FEATURE not in self.features:
+                no_book = True              # a saved profile's operation, a firmware without them
+                continue
             try:
-                line = ball_profile.sentence(op["seq"], op["index"], op["value"]).encode()
+                line = ball_profile.line_of(op).encode()
             except (KeyError, TypeError, ValueError):
                 continue
             for k in range(ball_profile.SENDS):
@@ -418,7 +424,9 @@ class RadioLink(threading.Thread):
         self.ball_reads = [self.last_line + 0.15, self.last_line + 0.6] if live else \
             [self.last_line + 1.0, self.last_line + 3.5]
         self.log("Ballistics settings sent:", sent)
-        self.status(ball_set={"seq": ops[-1].get("seq"), "count": sent, "sent": time.time(), "error": None})
+        self.status(ball_set={"seq": ops[-1].get("seq"), "count": sent, "sent": time.time(),
+                              "error": "The radio's firmware doesn't keep saved profiles yet: update it "
+                                       "(More > Firmware)" if no_book else None})
 
     def _ball_due(self, now):
         if self.radio is None or "BALL_AIM" not in self.features:
@@ -474,6 +482,26 @@ class RadioLink(threading.Thread):
         if new or now - self.ball_said >= BALL_STATUS_S:
             self.ball_said = now
             self.status(ballistics=dict(self.ball, live=True, read=time.time(), radio=self.radio["id"]))
+        if "book" in st and st["book"] != self.book_seen and ball_profile.BOOK_FEATURE in self.features:
+            self._book_read(st["book"])
+
+    def _book_read(self, book):
+        """The saved profiles (ball_profile.py): each slot's record (CPKV GET; none saved: None), for the settings
+        page, at the book counter they were read at"""
+        slots = []
+        for n in range(ball_profile.BOOK_SLOTS):
+            try:
+                d = self._request(CPKV, struct.pack("<BHH", CPKV_GET, ball_profile.BOOK_KEY + n, 0))
+            except LinkError as e:
+                if str(e) != "unavailable":
+                    raise
+                slots.append(None)
+                continue
+            length = d[0] | d[1] << 8 if len(d) >= 2 else 0
+            slots.append(bytes(d[2:2 + length]).hex() if length else None)
+        self.book_seen = book
+        self.status(ball_book={"book": book, "slots": slots, "read": time.time(), "radio": self.radio["id"]})
+        self.log("Ballistics saved profiles read:", sum(1 for s in slots if s))
 
     def _request(self, cmd, payload=b""):
         self._flush_weather()
@@ -615,9 +643,11 @@ class RadioLink(threading.Thread):
         self.features = kv.get("features", "").split(",")
         self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", ""),
                       "aims": aim.FEATURE in self.features,     # its calculator takes the Sight page's aims
-                      "sets": ball_profile.FEATURE in self.features}    # ... and the settings page's changes
+                      "sets": ball_profile.FEATURE in self.features,    # ... and the settings page's changes
+                      "book": ball_profile.BOOK_FEATURE in self.features}   # ... and keeps saved profiles
         self.ball_next = time.monotonic() + 2.0 if "BALL_AIM" in self.features else None
         self.ball = None
+        self.book_seen = None
         self.backup_due = time.monotonic() + BACKUP_AFTER_S if self.backups and "CPS_FAST" in self.features else None
         self.misses = 0
         self.sstv = None

@@ -3,6 +3,8 @@
 # radio's own test reads (tramper-nav-basic: tests/host/compassTest.c takes this very line), the record decoded with
 # the radio's defaults for what it doesn't hold, a change checked as the radio's row or picker would take it, the
 # description from the radio's own build before another's and the copy last, the changes' spool and the page's watch.
+# The saved profiles: the operation's sentence (compassTest.c takes it too), a name as the radio takes it, a profile's
+# record decoded, an operation queued in turn with the settings, BALL's head with the book counter (version 2).
 #
 #   python3 -m unittest discover -s tests
 
@@ -45,8 +47,9 @@ class TestSentence(unittest.TestCase):
 
 class TestDescription(unittest.TestCase):
     def test_the_copy(self):
-        self.assertEqual(DESC["record"], {"key": 10, "version": 3, "count": 64})
-        self.assertEqual(len(DESC["values"]), 64)
+        self.assertEqual(DESC["record"], {"key": 10, "version": 3, "count": 65})
+        self.assertEqual(len(DESC["values"]), 65)
+        self.assertEqual(DESC["values"][64]["key"], "profile")             # the saved profile in use, last
         self.assertEqual(bp.by_key(DESC, "zero")["index"], 7)
         self.assertIn("rifle", [p["key"] for p in DESC["pages"]])
 
@@ -75,7 +78,7 @@ class TestValues(unittest.TestCase):
         v = defaults()
         v[7] = 200
         got = bp.decode(record(v))
-        self.assertEqual((got["version"], got["values"][7], len(got["values"])), (3, 200, 64))
+        self.assertEqual((got["version"], got["values"][7], len(got["values"])), (3, 200, 65))
         self.assertEqual(bp.decode(record([-1, 5]))["values"], [-1, 5])
 
     def test_defaults_for_what_isnt_there(self):
@@ -85,9 +88,9 @@ class TestValues(unittest.TestCase):
         short[7] = 250
         got = bp.values_of(DESC, record(short))                           # an older radio's 62 values
         self.assertEqual((got[7], got[62], got[63], len(got)), (250, DESC["values"][62]["def"],
-                                                                 DESC["values"][63]["def"], 64))
-        cut = record(defaults())[:2 + 2 * 63]                             # the count says 64, 63 came
-        self.assertEqual(len(bp.values_of(DESC, cut)), 64)
+                                                                 DESC["values"][63]["def"], 65))
+        cut = record(defaults())[:2 + 2 * 64]                             # the count says 65, 64 came
+        self.assertEqual(len(bp.values_of(DESC, cut)), 65)
 
 
 class TestCheck(unittest.TestCase):
@@ -173,9 +176,12 @@ class TestSpool(unittest.TestCase):
 
 # The debug link's BALL replies as Tramper Nav Basic's tests/host/ballLiveTest.c makes the radio send them
 def state_reply(serial=77, flags=0x0B, unit=1, values=None, main="Up 1.4 mil = 14 clicks\nNo wind to dial",
-                effect="", sensor="22.6\xb0 59% 1012hPa", head_only=False):
+                effect="", sensor="22.6\xb0 59% 1012hPa", head_only=False, book=None):
+    """BALL's STATE reply: version 1, or 2 with the book counter"""
     values = values if values is not None else [i * 3 - 20 for i in range(64)]
-    d = struct.pack("<BIBBB", 1, serial, flags, unit, len(values))
+    d = struct.pack("<BIBBB", 1 if book is None else 2, serial, flags, unit, len(values))
+    if book is not None:
+        d += bytes([book])
     if head_only:
         return d
     d += struct.pack("<%dh" % len(values), *values)
@@ -209,12 +215,88 @@ class TestLive(unittest.TestCase):
         with self.assertRaises(ValueError):
             bp.decode_state(state_reply()[:50])
 
+    def test_state_with_the_book(self):
+        s = bp.decode_state(state_reply(book=41))
+        self.assertEqual((s["version"], s["book"], s["count"], s["values"][63]), (2, 41, 64, 169))
+        self.assertTrue(s["main"].startswith("Up 1.4"))
+        head = bp.decode_state(state_reply(book=42, head_only=True))
+        self.assertEqual((head["book"], "values" in head), (42, False))
+        self.assertNotIn("book", bp.decode_state(state_reply()))       # version 1: none
+        with self.assertRaises(ValueError):
+            bp.decode_state(state_reply(head_only=True)[:8][:-1])
+
     def test_rows(self):
         r = bp.decode_rows(rows_reply())
         self.assertEqual((r["serial"], r["unit"], len(r["rows"])), (77, 1, 2))
         self.assertEqual(r["rows"][0], {"m": 100, "ok": True, "up": -150, "wind": 20, "fps": 2600, "ftlb": 2100,
                                         "tof_ms": 120})
         self.assertEqual((r["rows"][1]["m"], r["rows"][1]["ok"]), (3000, False))
+
+
+def book_record(name, values, version=1):
+    """A saved profile's record as the radio writes it: version, the name, the count, then index and value each"""
+    n = name.encode("latin-1")
+    return bytes([version, len(n)]) + n + bytes([len(values)]) + \
+        b"".join(struct.pack("<Bh", i, v) for i, v in values.items())
+
+
+class TestProfiles(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_radios_line(self):
+        # tramper-nav-basic's tests/host/compassTest.c takes this very line
+        self.assertEqual(bp.op_sentence(41824, "S", 0, "Tikka 308"), "$PTNBP,41824,S,0,Tikka 308*47\r\n")
+        self.assertEqual(bp.op_sentence(5, "D", 8), "$PTNBP,5,D,8,*%s\r\n" % bp.checksum("PTNBP,5,D,8,"))
+        for op, slot in (("X", 1), ("L", 0), ("S", 9), ("SL", 1)):
+            with self.subTest(op=op, slot=slot), self.assertRaises(ValueError):
+                bp.op_sentence(1, op, slot, "A")
+
+    def test_names(self):
+        self.assertEqual(bp.check_name("  Tikka 308 "), "Tikka 308")
+        self.assertEqual(bp.check_name("0123456789ABCDEF"), "0123456789ABCDEF")
+        for bad in ("", "   ", "0123456789ABCDEFG", "a,b", "a*b", "a$b", "a!b", "a\\b", "a^b", "a~b", "caf\u00e9", 7):
+            with self.subTest(name=bad), self.assertRaises(ValueError):
+                bp.check_name(bad)
+
+    def test_decode_book(self):
+        zero = bp.by_key(DESC, "zero")["index"]
+        got = bp.decode_book(book_record("Tikka 308", {zero: 200, 0: 5, 1: -1}))
+        self.assertEqual(got, {"name": "Tikka 308", "values": {zero: 200, 0: 5, 1: -1}})
+        for bad in (None, b"", bytes([2, 1, 65, 0]), bytes([1, 0, 0]), bytes([1, 17]) + b"A" * 17 + bytes([0]),
+                    bytes([1, 3]) + b"Abc"):
+            with self.subTest(rec=bad):
+                self.assertIsNone(bp.decode_book(bad))
+        cut = book_record("A", {zero: 200, 0: 5})[:-2]                  # a value cut short: the whole ones
+        self.assertEqual(bp.decode_book(cut)["values"], {zero: 200})
+
+    def test_in_turn_with_the_settings(self):
+        s1 = bp.put([(7, 200)], spool=self.tmp.name)[0]
+        s2 = bp.put_op("save", 0, " Tikka 308 ", spool=self.tmp.name)
+        s3 = bp.put_op("load", 3, "ignored", spool=self.tmp.name)
+        s4 = bp.put_op("save", 2, "", spool=self.tmp.name)             # over a profile: its own name
+        ops = bp.peek(self.tmp.name)
+        self.assertEqual([o["seq"] for o in ops], [s1, s2, s3, s4])
+        self.assertTrue(s1 < s2 < s3 < s4)                              # one count: the radio does them in order
+        self.assertEqual([bp.line_of(o) for o in ops], [bp.sentence(s1, 7, 200), bp.op_sentence(s2, "S", 0, "Tikka 308"),
+                                                        bp.op_sentence(s3, "L", 3, ""), bp.op_sentence(s4, "S", 2, "")])
+
+    def test_refused(self):
+        for op, slot, name in (("fire", 1, ""), ("load", 0, ""), ("save", 9, "A"), ("rename", 1, ""),
+                               ("save", 0, ""), ("save", 0, "a,b"), ("load", "1", ""), ("delete", True, "")):
+            with self.subTest(op=op, slot=slot, name=name), self.assertRaises(ValueError):
+                bp.put_op(op, slot, name, spool=self.tmp.name)
+        self.assertEqual(bp.peek(self.tmp.name), [])
+
+    def test_described(self):
+        book = DESC["profiles"]
+        self.assertEqual((book["key"], book["slots"], book["name_max"]), (bp.BOOK_KEY, bp.BOOK_SLOTS, bp.NAME_MAX))
+        kept = {DESC["values"][i]["key"] for i in book["values"]}
+        self.assertTrue({"cal", "load", "zero", "sight", "cunit", "dfrom"} <= kept)
+        self.assertFalse({"range", "temp", "w1s", "cori", "profile"} & kept)
 
 
 if __name__ == "__main__":

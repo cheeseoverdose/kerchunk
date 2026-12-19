@@ -12,6 +12,15 @@
 # the calculator as it is now with the debug link's BALL (Tramper Nav Basic's docs/spec/debuglink.md 3.36): the values,
 # the solution and Coriolis's effect as the radio shows them, the weather sensor's reading and the dope chart's rows,
 # twice a second while the settings page is open; decode_state and decode_rows read its replies.
+#
+# The saved profiles (docs/spec/ballistics.md 4.2, BALL_BOOK in the radio's features): 8 named copies of the firearm,
+# the scope and the dope chart's ranges, a codeplug settings record each (key 0x0B00 + slot - 1, read with CPKV GET:
+# decode_book). The panel queues an operation in the same spool, under the same sequence numbers as the settings, so
+# the radio does them in the order they were asked; the cable's owner sends it as
+#
+#   $PTNBP,<sequence>,<S|L|R|D>,<slot>,<name>*hh                $PTNBP,41824,S,0,Tikka 308*47   saved as new
+#
+# and reads the profiles again whenever BALL's book moves (a write of the codeplug's settings landed).
 
 import fcntl
 import json
@@ -30,6 +39,12 @@ WANT_DOPE, WANT_EFFECT = 0x01, 0x02
 LOADED, SOLVED, EFFECT, DOPE, CAPPED = 0x01, 0x02, 0x04, 0x08, 0x10
 SENDS = 3
 WAIT_S = 30                     # changes wait this long for the radio on the cable, then they are dropped
+BOOK_FEATURE = "BALL_BOOK"      # in the radio's VERSION features when its firmware keeps saved profiles
+BOOK_KEY = 0x0B00               # slot n's record: BOOK_KEY + n - 1
+BOOK_SLOTS = 8
+NAME_MAX = 16
+NAME_REFUSED = "$*,!\\^~"        # what a sentence can't carry in a name
+OPS = {"save": "S", "load": "L", "rename": "R", "delete": "D"}
 WATCH_S = 20                    # the settings page is open while it asked this recently: the profile read often
 
 
@@ -48,6 +63,52 @@ def sentence(seq, index, value):
         raise ValueError("Out of range")
     body = "PTNBS,%d,%d,%d" % (int(seq) % 100000, int(index), int(value))
     return "$%s*%s\r\n" % (body, checksum(body))
+
+
+def op_sentence(seq, op, slot, name=""):
+    """The radio's sentence for an operation on a saved profile, CR LF ended: op S, L, R or D, slot 1-8 (0: S into the
+    first free one), the name (checked: check_name)"""
+    if op not in "SLRD" or len(op) != 1:
+        raise ValueError("No such operation")
+    if not 0 <= int(slot) <= BOOK_SLOTS or (int(slot) == 0 and op != "S"):
+        raise ValueError("No such profile")
+    body = "PTNBP,%d,%s,%d,%s" % (int(seq) % 100000, op, int(slot), name)
+    return "$%s*%s\r\n" % (body, checksum(body))
+
+
+def check_name(name):
+    """A profile's name as the radio takes it: spaces at either end gone, 1-16 printable characters, none a sentence
+    can't carry. ValueError with what's wrong"""
+    if not isinstance(name, str):
+        raise ValueError("A name is text")
+    name = name.strip()
+    if not name:
+        raise ValueError("Give the profile a name")
+    if len(name) > NAME_MAX:
+        raise ValueError("A name of %d characters at most" % NAME_MAX)
+    bad = sorted({c for c in name if not " " <= c <= "~" or c in NAME_REFUSED})
+    if bad:
+        raise ValueError("A name can't have %s in it" % " ".join(bad))
+    return name
+
+
+def decode_book(rec):
+    """A saved profile's record: {name, values: {index: value}}, or None when it isn't one (version 1, the name's
+    length and the name, the count, then each value's index and the value, int16 little endian)"""
+    if rec is None or len(rec) < 3 or rec[0] != 1 or not 1 <= rec[1] <= NAME_MAX or 2 + rec[1] >= len(rec):
+        return None
+    n = rec[1]
+    at = 2 + n
+    count = rec[at]
+    at += 1
+    values = {}
+    for _ in range(count):
+        if at + 3 > len(rec):
+            break
+        index, value = struct.unpack_from("<Bh", rec, at)
+        values[index] = value
+        at += 3
+    return {"name": rec[2:2 + n].decode("latin-1"), "values": values}
 
 
 # --- What each value is ---------------------------------------------------------------------------------------------
@@ -163,24 +224,53 @@ def _load(spool):
 _last = [None]
 
 
-def put(changes, spool=None):
-    """Queue changes [(index, value)] for the radio: their sequence numbers"""
-    spool = spool or SPOOL
+def _queue(entries, spool):
+    """Entries for the radio queued in order, each under a new sequence number (the settings' and the profiles' one
+    count, so the radio does them as asked): their numbers"""
     seqs = []
     with _Locked(spool):
         ops = _load(spool)
-        for index, value in changes:
+        for e in entries:
             seq = int(time.time() * 10) % 100000
             if _last[0] is not None and seq <= _last[0] and _last[0] - seq < 1000:
                 seq = (_last[0] + 1) % 100000   # one new number each, however soon
             _last[0] = seq
-            ops.append({"seq": seq, "index": int(index), "value": int(value), "t": time.time()})
+            ops.append(dict(e, seq=seq, t=time.time()))
             seqs.append(seq)
         tmp = _ops_path(spool) + ".part"
         with open(tmp, "w") as f:
             json.dump(ops, f)
         os.replace(tmp, _ops_path(spool))
     return seqs
+
+
+def put(changes, spool=None):
+    """Queue changes [(index, value)] for the radio: their sequence numbers"""
+    return _queue([{"index": int(index), "value": int(value)} for index, value in changes], spool or SPOOL)
+
+
+def put_op(op, slot, name="", spool=None):
+    """Queue an operation on a saved profile (op: save, load, rename, delete; slot 1-8, 0 a new one): its sequence
+    number. ValueError when the radio wouldn't take it: a new profile or a rename without a good name"""
+    if op not in OPS:
+        raise ValueError("No such operation")
+    if isinstance(slot, bool) or not isinstance(slot, int) or not 0 <= slot <= BOOK_SLOTS or \
+            (slot == 0 and op != "save"):
+        raise ValueError("No such profile")
+    if op == "rename" or (op == "save" and slot == 0):
+        name = check_name(name)
+    elif op == "save" and name:
+        name = check_name(name)
+    else:
+        name = ""
+    return _queue([{"op": OPS[op], "slot": slot, "name": name}], spool or SPOOL)[0]
+
+
+def line_of(entry):
+    """A spooled entry's sentence: a setting's PTNBS, an operation's PTNBP"""
+    if "op" in entry:
+        return op_sentence(entry["seq"], entry["op"], entry["slot"], entry.get("name", ""))
+    return sentence(entry["seq"], entry["index"], entry["value"])
 
 
 def peek(spool=None):
@@ -243,17 +333,23 @@ def _text(d, at):
 
 
 def decode_state(d):
-    """STATE's reply (after the status): {version, serial, flags, unit, count} and, unless it is the head alone,
-    values (a list), main, effect, sensor (the radio's texts)"""
+    """STATE's reply (after the status): {version, serial, flags, unit, count}, the saved profiles' counter book from
+    version 2, and, unless it is the head alone, values (a list), main, effect, sensor (the radio's texts)"""
     if len(d) < 8:
         raise ValueError("A short state")
     version, serial, flags, unit, count = struct.unpack_from("<BIBBB", d, 0)
     out = {"version": version, "serial": serial, "flags": flags, "unit": unit, "count": count}
-    if len(d) > 8:
-        if len(d) < 8 + 2 * count + 3:
+    head = 8
+    if version >= 2:
+        if len(d) < 9:
             raise ValueError("A short state")
-        out["values"] = list(struct.unpack_from("<%dh" % count, d, 8))
-        at = 8 + 2 * count
+        out["book"] = d[8]
+        head = 9
+    if len(d) > head:
+        if len(d) < head + 2 * count + 3:
+            raise ValueError("A short state")
+        out["values"] = list(struct.unpack_from("<%dh" % count, d, head))
+        at = head + 2 * count
         out["main"], at = _text(d, at)
         out["effect"], at = _text(d, at)
         out["sensor"], at = _text(d, at)

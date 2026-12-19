@@ -2655,6 +2655,69 @@ def ball_cached(st):
     return _ball_kept["data"]
 
 
+_book_kept = {"key": None, "data": None}
+
+
+def ball_book(st):
+    """The radio's saved profiles as last read (the bridge's newest, kept here for a radio off the cable): {book,
+    slots: [record hex or None] x 8, read, radio}, or None before the first read"""
+    path = os.path.join(BALL_DIR, "book.json")
+    now = st.get("ball_book")
+    if now and isinstance(now.get("slots"), list):
+        key = (now.get("radio"), now.get("book"), tuple(now["slots"]))
+        if key != _book_kept["key"]:
+            os.makedirs(BALL_DIR, exist_ok=True)
+            with open(path + ".part", "w") as f:
+                json.dump(now, f)
+            os.replace(path + ".part", path)
+            _book_kept["key"] = key
+        _book_kept["data"] = now
+        return now
+    if _book_kept["data"] is None:
+        try:
+            with open(path) as f:
+                _book_kept["data"] = json.load(f)
+        except (OSError, ValueError):
+            return None
+    return _book_kept["data"]
+
+
+def book_view(desc, values, bk):
+    """The saved profiles for the page: each slot's name, a line of what it is (its calibre or the shotgun, its load
+    and zero) or None when free; the one in use and whether a value it keeps differs from it now"""
+    if bk is None or not desc.get("profiles"):
+        return None
+    by = {v["key"]: v["index"] for v in desc["values"]}
+    cals = {c["value"]: c["text"] for c in desc["calibres"]}
+    loads = {lo["value"]: lo["text"] for lo in desc["loads"]}
+    slots = []
+    for n, h in enumerate(bk.get("slots") or []):
+        got = ball_profile.decode_book(bytes.fromhex(h)) if h else None
+        if got is None:
+            slots.append(None)
+            continue
+        v = got["values"]
+        if v.get(by.get("gun")) == 1:
+            what = ["Shotgun 12 ga"]
+        else:
+            what = [cals.get(v.get(by.get("cal")), "")]
+            load = v.get(by.get("load"))
+            what.append(desc.get("own_load", "Own load") if load == -1 else loads.get(load, ""))
+        if by.get("zero") in v:
+            what.append("zero %d m" % v[by["zero"]])
+        slots.append({"slot": n + 1, "name": got["name"], "what": ", ".join(w for w in what if w),
+                      "values": v})
+    active = values[by["profile"]] if values and "profile" in by and by["profile"] < len(values) else 0
+    mine = slots[active - 1] if 1 <= active <= len(slots) else None
+    changed = bool(mine and values and any(i < len(values) and values[i] != val for i, val in mine["values"].items()
+                                           if i in desc["profiles"]["values"]))
+    for s in slots:
+        if s:
+            del s["values"]
+    return {"slots": slots, "active": active if mine else 0, "changed": changed, "book": bk.get("book"),
+            "read": bk.get("read"), "max": desc["profiles"]["slots"], "name_max": desc["profiles"]["name_max"]}
+
+
 def ball_values(desc, got):
     """Every described value as the radio has it: as it is now (BALL), else its record, the radio's defaults for what
     neither holds"""
@@ -2696,16 +2759,17 @@ def api_ball_profile():
     wants = ball_profile.WANT_EFFECT | (ball_profile.WANT_DOPE if request.args.get("dope") == "1" else 0)
     ball_profile.watch(wants)
     since, sflags = request.args.get("since", type=int), request.args.get("flags", type=int)
-    srows = request.args.get("rows", type=int)
+    srows, sbook = request.args.get("rows", type=int), request.args.get("book", type=int)
     pend = len(ball_profile.peek())
     end = time.monotonic() + (BALL_WAIT_S if request.args.get("wait") == "1" and since is not None else 0)
     while True:
         st = bridge_file()
         b = ball_cached(st) or {}           # the radio's now, else as last read: what the page has is one of them
         rows = (b.get("rows") or {}).get("serial", -1)
+        bk = ball_book(st) or {}            # ... and its saved profiles as last read
         if time.monotonic() >= end or b.get("serial") != since or b.get("flags") != sflags or \
                 (wants & ball_profile.WANT_DOPE and rows != (-1 if srows is None else srows)) or \
-                len(ball_profile.peek()) != pend:
+                (sbook is not None and bk.get("book") != sbook) or len(ball_profile.peek()) != pend:
             break
         time.sleep(0.1)
         ball_profile.watch(wants)
@@ -2722,7 +2786,9 @@ def api_ball_profile():
            "newer": newer, "pending": len(ball_profile.peek()), "sent": st.get("ball_set"), "source": source,
            "serial": got and got.get("serial"), "flags": got and got.get("flags"), "unit": got and got.get("unit"),
            "main": got and got.get("main"), "effect": got and got.get("effect"), "sensor": got and got.get("sensor"),
-           "sensor_from": sensor_from(st, got and got.get("sensor"))}
+           "sensor_from": sensor_from(st, got and got.get("sensor")),
+           "keeps": bool(radio and radio.get("book")) and not newer}
+    out["book"] = book_view(desc, out["values"], ball_book(st)) if got else None
     if wants & ball_profile.WANT_DOPE:
         out["rows"] = got and got.get("rows")
     if request.args.get("desc") != "0":
@@ -2736,6 +2802,26 @@ def api_ball_set():
     queued for the cable's owner. A calibre with the firearm changed with it is checked against that firearm"""
     j = request.get_json(force=True) or {}
     return ok(seqs=ball_queue(j.get("changes")))
+
+
+@app.route("/api/ballistics/profiles", methods=["POST"])
+def api_ball_profiles():
+    """An operation on the radio's saved profiles: {op: save, load, rename, delete; slot: 1-8, 0 a new one; name},
+    checked as the radio takes it and queued in turn with the settings for the cable's owner"""
+    j = request.get_json(force=True) or {}
+    st = bridge_status()
+    radio = (st.get("gps") or {}).get("radio")
+    if not radio:
+        raise ValueError("The radio isn't answering on the programming cable")
+    if not radio.get("book"):
+        raise ValueError("The radio's firmware doesn't keep saved profiles yet: update it (More > Firmware)")
+    op, slot = str(j.get("op")), j.get("slot")
+    slots = (ball_book(st) or {}).get("slots") or [None] * ball_profile.BOOK_SLOTS
+    if op == "save" and slot == 0 and all(slots):
+        raise ValueError("%d profiles at most: delete one first" % ball_profile.BOOK_SLOTS)
+    if op in ("load", "rename", "delete") and isinstance(slot, int) and 1 <= slot <= len(slots) and not slots[slot - 1]:
+        raise ValueError("No such profile")
+    return ok(seq=ball_profile.put_op(op, slot, j.get("name") or ""))
 
 
 def ball_queue(changes):

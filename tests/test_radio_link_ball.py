@@ -4,7 +4,9 @@
 # twice; refused for firmware that doesn't take them; waiting for a radio and given up after ball_profile.WAIT_S; the
 # profile read with the debug link's CPKV GET, none saved being the radio's defaults; read once a radio answers and
 # often while the page is open. With BALL: the calculator as it is now twice a second, the head alone when nothing
-# changed (and the status left alone), the chart's rows when the page wants them and they are new.
+# changed (and the status left alone), the chart's rows when the page wants them and they are new. The saved profiles:
+# an operation sent in turn with the settings, refused for firmware without them, the profiles read (a CPKV GET a
+# slot) when the radio first says its book counter and again only when it moves.
 #
 #   python3 -m unittest discover -s tests
 
@@ -20,7 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import ball_profile  # noqa: E402
 import radio_link    # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_ball_profile import rows_reply, state_reply  # noqa: E402
+from test_ball_profile import book_record, rows_reply, state_reply  # noqa: E402
 
 
 class Port:
@@ -68,6 +70,26 @@ class TestBall(unittest.TestCase):
         self.assertTrue(self.r._ball_due(now + 1.1))
         self.r._flush_ball()                                            # nothing waiting: nothing more
         self.assertEqual(len(self.port.out), 6)
+
+    def test_profiles_in_turn(self):
+        self.radio(features=("FM", "BALL_AIM", "BALL_SET", "BALL_LIVE", "BALL_BOOK"))
+        s1 = ball_profile.put([(7, 200)])[0]
+        s2 = ball_profile.put_op("save", 0, "Tikka 308")
+        with mock.patch("time.sleep"):
+            self.r._flush_ball()
+        want = [ball_profile.sentence(s1, 7, 200).encode()] * 3 + \
+            [ball_profile.op_sentence(s2, "S", 0, "Tikka 308").encode()] * 3
+        self.assertEqual(self.port.out, want)
+        self.assertEqual((self.st["ball_set"]["count"], self.st["ball_set"]["error"]), (2, None))
+
+    def test_profiles_old_firmware(self):
+        self.radio()                                                    # settings, but no saved profiles
+        s1 = ball_profile.put([(7, 200)])[0]
+        ball_profile.put_op("load", 2)
+        with mock.patch("time.sleep"):
+            self.r._flush_ball()
+        self.assertEqual(self.port.out, [ball_profile.sentence(s1, 7, 200).encode()] * 3)
+        self.assertIn("firmware", self.st["ball_set"]["error"])
 
     def test_old_firmware(self):
         self.radio(features=("FM", "BALL_AIM"))
@@ -188,6 +210,40 @@ class TestLive(TestBall):
         b = self.st["ballistics"]
         self.assertEqual((b["serial"], b["values"][0], len(b["rows"]["rows"]), b["rows"]["serial"]), (78, 5, 2, 78))
         self.assertEqual(len(writes), 2)
+
+    def test_book(self):
+        self.radio()
+        self.r.features.append(ball_profile.BOOK_FEATURE)
+        rec = book_record("Tikka 308", {7: 200})
+
+        def slot(n):
+            def answer(c, p):
+                self.assertEqual((c, p), (radio_link.CPKV, struct.pack("<BHH", radio_link.CPKV_GET,
+                                                                     ball_profile.BOOK_KEY + n, 0)))
+                if n == 2:
+                    return struct.pack("<H", len(rec)) + rec
+                raise radio_link.LinkError("unavailable")
+            return answer
+        reads = [slot(n) for n in range(ball_profile.BOOK_SLOTS)]
+        self.fake([lambda c, p: state_reply(flags=0x03, book=40)] + reads +
+                  [lambda c, p: state_reply(flags=0x03, book=40, head_only=True),     # the same: not read again
+                   lambda c, p: state_reply(flags=0x03, book=41, head_only=True)] + reads)  # moved: read again
+        self.r._ball_read()
+        bk = self.st["ball_book"]
+        self.assertEqual((bk["book"], bk["radio"], bk["slots"][2], bk["slots"][0]), (40, "uid1", rec.hex(), None))
+        self.assertEqual(len(self.asked), 1 + ball_profile.BOOK_SLOTS)
+        self.r._ball_read()
+        self.assertEqual(len(self.asked), 2 + ball_profile.BOOK_SLOTS)
+        self.r._ball_read()
+        self.assertEqual(len(self.asked), 3 + 2 * ball_profile.BOOK_SLOTS)
+        self.assertEqual(self.st["ball_book"]["book"], 41)
+
+    def test_no_book_without_the_feature(self):
+        self.radio()                                                    # a version 2 head, the feature missing
+        self.fake([lambda c, p: state_reply(flags=0x03, book=40)])
+        self.r._ball_read()
+        self.assertEqual(len(self.asked), 1)
+        self.assertNotIn("ball_book", self.st)
 
     def test_said_again(self):
         self.radio()

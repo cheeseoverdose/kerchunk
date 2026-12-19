@@ -214,6 +214,8 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .heard div.h.unread b::after { content:" ●"; color:var(--accent); }
 .heard div.h.pick { cursor:pointer; } .heard div.h.pick.sel b { color:var(--accent); }
 .heard .inline { margin-top:6px; } .heard .inline button { min-height:36px; padding:6px 14px; font-size:14px; }
+.heard .inline.wrap { flex-wrap:wrap; } .heard .tag { color:var(--accent); font-weight:600; }
+#bs-book-new { margin-top:14px; }
 /* A question asked in the page: the phone's own (confirm) never shows in the window joining the Wi-Fi opens */
 #ask { position:fixed; inset:0; z-index:70; background:rgba(0,0,0,.55); display:flex; align-items:flex-end;
   justify-content:center; padding:14px 14px calc(env(safe-area-inset-bottom) + 14px); }
@@ -1010,6 +1012,14 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <div>Read</div><div id="bs-read">–</div>
     </div>
     <p class="note" id="bs-note">The radio's ballistic calculator, as it has it. A change goes to the radio at once: it takes it as its own row would (a load brings its BC and velocity, a calibre its first load) and this page shows what it made of it.</p>
+  </div>
+  <!-- The radio's saved profiles: a gun's setup under a name, kept and done by the radio, read again as they change -->
+  <div class="card" id="bs-book" hidden>
+    <h2>Profiles</h2>
+    <p class="note" id="bs-book-note"></p>
+    <div class="heard" id="bs-book-list"></div>
+    <div class="inline" id="bs-book-new"><input type="text" id="bs-book-name" maxlength="16" autocomplete="off"
+      placeholder="Name, as Tikka 308"><button class="primary" id="bs-book-save">Save as new</button></div>
   </div>
   <div id="bs-pages"></div>
 </section>
@@ -3872,7 +3882,8 @@ async function bsLoad() {
       let q = "?desc=" + (BS.desc ? "0" : "1") + (BS.dope ? "&dope=1" : "");
       const j0 = BS.j, live = j0 && j0.serial != null;
       if (live) q += "&wait=1&since=" + j0.serial + "&flags=" + j0.flags +
-        (BS.dope ? "&rows=" + (j0.rows && j0.rows.serial != null ? j0.rows.serial : -1) : "");
+        (BS.dope ? "&rows=" + (j0.rows && j0.rows.serial != null ? j0.rows.serial : -1) : "") +
+        (j0.book && j0.book.book != null ? "&book=" + j0.book.book : "");
       let j;
       BS.abort = new AbortController();
       try { j = await api("/api/ballistics/profile" + q, { signal: BS.abort.signal }); }
@@ -3888,6 +3899,7 @@ async function bsLoad() {
 }
 function bsGot(j) {
   if (j.description) BS.desc = j.description;
+  bkTaken(BS.j, j);
   BS.j = j;
   // what was sent, taken: the radio's state moved on (or its saved profile read again), or 6 s on
   if (BS.wait && ((j.serial != null && j.serial !== BS.sentSerial && !j.pending) ||
@@ -4006,6 +4018,7 @@ function bsDraw() {
   txt($("bs-read"), !j.read ? "Not read yet" : j.live && j.serial != null ? "Live" :
     ago(Date.now() / 1000 - j.read) + (j.live ? "" : ", off the cable since"));
   txt($("b-set"), j.values ? (D.calibres.find(c => c.value === bsVal("cal")) || {}).text || "" : "");
+  bkDraw();
   const key = JSON.stringify([j.values, j.takes, !!BS.wait, [...BS.sending], j.main, j.effect, j.sensor, j.sensor_from,
     j.rows && j.rows.serial, BS.dope]);
   // not under a finger: a number being typed keeps what is typed
@@ -4041,6 +4054,96 @@ function bsDraw() {
   }
   box.replaceChildren(...cards);
 }
+// --- Saved profiles: the radio's (ball_profile.py), a gun's setup each (the firearm, the scope, the dope chart's
+// ranges) under a name. The radio keeps them and does each operation as its own screens do; this card asks it, then
+// shows what it has once it has read them again (the book counter moved, or the values with a load) ---
+const BK = { sel: null, renaming: null, wait: 0, op: null, drawn: "" };
+const BK_DONE = { save: "Saved ", load: "Loaded ", rename: "Renamed ", delete: "Deleted " };
+function bkTaken(was, j) {
+  if (!BK.wait) return;
+  const b = j.book, moved = b && was && was.book && b.book !== was.book.book;
+  if (moved || (BK.op.op === "load" && j.serial != null && j.serial !== BK.op.serial)) {
+    toast(BK_DONE[BK.op.op] + BK.op.name); BK.wait = 0; BK.drawn = "";
+  } else if (Date.now() - BK.wait > 8000) {
+    toast(j.sent && j.sent.error ? j.sent.error : "The radio didn't say: look at its list"); BK.wait = 0; BK.drawn = "";
+  }
+}
+async function bkOp(op, slot, name, shown) {
+  try {
+    await api("/api/ballistics/profiles", { body: { op, slot, name: name || "" } });
+    BK.wait = Date.now(); BK.op = { op, name: shown || name, serial: BS.j && BS.j.serial };
+    if (op === "delete") BK.sel = null;
+    BK.renaming = null; BK.drawn = ""; bkDraw();
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+function bkButton(label, kind, fn, can) {
+  const b = document.createElement("button"); b.textContent = label; if (kind) b.className = kind;
+  b.disabled = !can; b.onclick = fn; return b;
+}
+function bkDraw() {
+  const j = BS.j, b = j && j.book, card = $("bs-book");
+  hid(card, !b && !(j && j.keeps));
+  if (!b && !(j && j.keeps)) return;
+  const can = j.answering && j.keeps && !BK.wait;
+  const key = JSON.stringify([b, can, BK.sel, BK.renaming, !!BK.wait, j.answering, j.keeps]);
+  if (key === BK.drawn || (document.activeElement && document.activeElement.closest("#bs-book-list input"))) return;
+  BK.drawn = key;
+  const used = b ? b.slots.filter(Boolean) : [], inuse = b && b.active ? b.slots[b.active - 1] : null;
+  txt($("bs-book-note"), !j.keeps && j.answering ? "Update the radio's firmware (More > Firmware) to save profiles." :
+    BK.wait ? "Sending to the radio…" : !j.answering ? "The radio's profiles as last read: on the cable it can change them." :
+    inuse ? "In use: " + inuse.name + (b.changed ? ", changed since it was saved" : "") :
+    used.length ? "None in use." : "None saved yet. A profile keeps the firearm, the scope and the dope chart's ranges.");
+  const rows = [];
+  for (const s of used) {
+    const row = document.createElement("div"), sel = BK.sel === s.slot;
+    row.className = "h pick" + (sel ? " sel" : ""); row.tabIndex = 0;
+    row.setAttribute("role", "button"); row.setAttribute("aria-expanded", sel ? "true" : "false");
+    const name = document.createElement("b"); name.textContent = s.name;
+    const what = document.createElement("small");
+    if (b.active === s.slot) {
+      const tag = document.createElement("span"); tag.className = "tag";
+      tag.textContent = b.changed ? "In use, changed" : "In use"; what.append(tag, " · ");
+    }
+    what.append(s.what);
+    row.append(name, what);
+    row.onclick = () => { BK.sel = sel ? null : s.slot; BK.renaming = null; BK.drawn = ""; bkDraw(); };
+    row.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); row.onclick(); } };
+    rows.push(row);
+    if (!sel) continue;
+    const line = document.createElement("div"); line.className = "inline wrap";
+    if (BK.renaming === s.slot) {
+      const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = b.name_max; inp.value = s.name;
+      inp.setAttribute("aria-label", "New name for " + s.name);
+      const go = async () => { if (await bkOp("rename", s.slot, inp.value.trim())) inp.blur(); };
+      inp.onkeydown = e => { if (e.key === "Enter") go(); if (e.key === "Escape") { BK.renaming = null; BK.drawn = ""; bkDraw(); } };
+      line.append(inp, bkButton("Rename", "primary", go, can),
+        bkButton("Cancel", "", () => { BK.renaming = null; BK.drawn = ""; bkDraw(); }, true));
+      rows.push(line);
+      setTimeout(() => { inp.focus(); inp.select(); }, 0);
+      continue;
+    }
+    // Save changes on the one in use once changed (first then: what changed saved into it); Load, Rename, Delete
+    if (b.active === s.slot && b.changed)
+      line.append(bkButton("Save changes", "primary", () => bkOp("save", s.slot, "", s.name), can));
+    line.append(bkButton("Load", b.active === s.slot && b.changed ? "" : "primary", () => bkOp("load", s.slot, "", s.name), can),
+      bkButton("Rename", "", () => { BK.renaming = s.slot; BK.drawn = ""; bkDraw(); }, can),
+      bkButton("Delete", "danger", async () => {
+        if (await ask("Delete the profile " + s.name + "?", "Delete", true)) bkOp("delete", s.slot, "", s.name); }, can));
+    rows.push(line);
+  }
+  $("bs-book-list").replaceChildren(...rows);
+  const full = b && used.length >= b.max;
+  hid($("bs-book-new"), !!full || !j.answering);
+  $("bs-book-save").disabled = $("bs-book-name").disabled = !can;
+  if (full) txt($("bs-book-note"), $("bs-book-note").textContent + " " + b.max + " profiles at most: delete one to save another.");
+}
+$("bs-book-save").onclick = async () => {
+  const name = $("bs-book-name").value.trim();
+  if (!name) { toast("Give the profile a name"); $("bs-book-name").focus(); return; }
+  if (await bkOp("save", 0, name)) { $("bs-book-name").value = ""; $("bs-book-name").blur(); }
+};
+$("bs-book-name").onkeydown = e => { if (e.key === "Enter") $("bs-book-save").onclick(); };
 async function bsSend(v, value) {
   try {
     BS.sentSerial = BS.j ? BS.j.serial : null;

@@ -849,6 +849,18 @@ on the radio and the phone shows it within about a second. With the radio off
 the cable the page shows the settings as last read, to look at. A write from
 the Pi's codeplug editor leaves them as the radio has them.
 
+**Profiles**, at the top, are the radio's saved profiles: up to 8 named
+copies of a gun's setup (the firearm, the scope or turrets, the dope chart's
+ranges, the rifle's group; not the range, weather, wind or Coriolis). It shows
+the one in use and whether a value it keeps has changed since it was saved;
+tap one for **Load**, **Rename** and **Delete** (Delete asks first), and the
+one in use once changed for **Save changes** too, or type a name and **Save
+as new**. The radio keeps them
+and does each one, as on its own Profile row, so the phone and the radio show
+the same list: the bridge reads them again (a codeplug settings key each)
+whenever the radio says they changed. It needs `BALL_BOOK` in the radio's
+features.
+
 The page's rows come from the radio's own tables: each firmware build carries
 a description of them (`ballistics-profile.json` in its tools), so the page
 matches the firmware; `ballistics_profile.json` here is a copy for a Pi with

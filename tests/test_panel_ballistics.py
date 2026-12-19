@@ -4,7 +4,9 @@
 # whether the radio takes aims, a rangefinder, HTTPS), and an aim from the phone: its bearing made true by the
 # declination where the phone is, or where the radio is, magnetic with neither; its angle left out while a rangefinder
 # is connected; what is refused; and nothing sent but from the panel's page. And the settings page: the profile
-# described and the radio's values, kept for the radio off the cable; a change checked and queued, or refused.
+# described and the radio's values, kept for the radio off the cable; a change checked and queued, or refused. Its
+# saved profiles: each slot's name and what it is, the one in use and whether it changed, kept for the radio off the
+# cable; an operation checked and queued, or refused; the long poll answering when they move.
 #
 #   python3 -m unittest discover -s tests
 
@@ -30,6 +32,8 @@ import ball_profile  # noqa: E402
 import certs       # noqa: E402
 import tramper_pi  # noqa: E402
 import wmm         # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_ball_profile import book_record  # noqa: E402
 
 BASE = "http://localhost"
 HAMILTON = (-37.787, 175.279)
@@ -281,16 +285,21 @@ class TestBallSettings(unittest.TestCase):
         self.assertEqual(ball_profile.peek(), [])
 
 
-def bridge_live(serial=77, flags=0x03, values=None, rows=None, main="Up 1.4 mil = 14 clicks", drop=None):
-    """The cable's owner with the calculator as it is now (BALL); with drop, the Kestrel's reading too ({"time", ...})"""
+def bridge_live(serial=77, flags=0x03, values=None, rows=None, main="Up 1.4 mil = 14 clicks", drop=None, book=None,
+                keeps=True):
+    """The cable's owner with the calculator as it is now (BALL); with drop, the Kestrel's reading too ({"time", ...});
+    with book, the saved profiles as read ({"book": counter, "slots": [record hex or None] x 8})"""
     desc, _ = ball_profile.description()
     st = {"gps": {"state": "connected",
-                  "radio": {"id": "uid1", "board": "dm32", "firmware": "f4", "aims": True, "sets": True}},
+                  "radio": {"id": "uid1", "board": "dm32", "firmware": "f4", "aims": True, "sets": True,
+                            "book": keeps}},
           "ballistics": {"live": True, "serial": serial, "flags": flags, "unit": 0, "count": 64,
                          "values": values or [v["def"] for v in desc["values"]], "main": main, "effect": "",
                          "sensor": "22.6\u00b0 59% 1012hPa", "read": time.time(), "radio": "uid1", "rows": rows}}
     if drop is not None:
         st.update(state="connected", drop="D3 - 2735", reading=drop)
+    if book is not None:
+        st["ball_book"] = dict(book, read=time.time(), radio="uid1")
     with open(tramper_pi.BRIDGE_STATUS + ".part", "w") as f:
         json.dump(st, f)
     os.replace(tramper_pi.BRIDGE_STATUS + ".part", tramper_pi.BRIDGE_STATUS)
@@ -353,6 +362,72 @@ class TestBallLive(TestBallSettings):
             t0 = time.monotonic()
             self.get("?desc=0&wait=1&since=78&flags=3&dope=1&rows=-1")          # no rows, none had: it waits
             self.assertGreaterEqual(time.monotonic() - t0, 0.55)
+
+    def book(self, counter=40):
+        """Two profiles saved, in slots 1 and 3: a .308's zeroed at 100 m and a 6.5's at 200 m"""
+        idx = {v["key"]: v["index"] for v in self.desc["values"]}
+        cal = {c["text"]: c["value"] for c in self.desc["calibres"]}
+        a = book_record("Tikka 308", {idx["cal"]: cal[".308 Win"], idx["load"]: -1, idx["zero"]: 100})
+        b = book_record("Creedmoor", {idx["cal"]: cal["6.5 Creedmoor"], idx["load"]: -1, idx["zero"]: 200})
+        return {"book": counter, "slots": [a.hex(), None, b.hex()] + [None] * 5}
+
+    def test_book(self):
+        idx = {v["key"]: v["index"] for v in self.desc["values"]}
+        cal = {c["text"]: c["value"] for c in self.desc["calibres"]}
+        vals = [v["def"] for v in self.desc["values"]]
+        vals[idx["cal"]], vals[idx["load"]], vals[idx["zero"]], vals[idx["profile"]] = cal[".308 Win"], -1, 100, 1
+        bridge_live(values=vals, book=self.book())
+        j = self.get("?desc=0").get_json()
+        b = j["book"]
+        self.assertTrue(j["keeps"])
+        self.assertEqual([s and s["name"] for s in b["slots"]], ["Tikka 308", None, "Creedmoor"] + [None] * 5)
+        self.assertEqual(b["slots"][0]["what"], ".308 Win, Own load, zero 100 m")
+        self.assertEqual((b["active"], b["changed"], b["book"], b["max"], b["name_max"]), (1, False, 40, 8, 16))
+        vals[idx["zero"]] = 150                                         # a value it keeps changed on the radio
+        bridge_live(values=vals, book=self.book())
+        self.assertTrue(self.get("?desc=0").get_json()["book"]["changed"])
+        vals[idx["zero"]], vals[idx["range"]] = 100, 500                # one it doesn't keep: no change
+        bridge_live(values=vals, book=self.book())
+        self.assertFalse(self.get("?desc=0").get_json()["book"]["changed"])
+        vals[idx["profile"]] = 2                                        # a slot that's empty: none in use
+        bridge_live(values=vals, book=self.book())
+        self.assertEqual(self.get("?desc=0").get_json()["book"]["active"], 0)
+        bridge_live(values=vals)                                        # not read this time: as last read
+        self.assertEqual(self.get("?desc=0").get_json()["book"]["slots"][2]["name"], "Creedmoor")
+
+    def test_book_ops(self):
+        bridge_live(book=self.book())
+        post = lambda body: self.c.post("/api/ballistics/profiles", json=body, base_url=BASE)  # noqa: E731
+        r = post({"op": "save", "slot": 0, "name": " Sako 85 "})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        r = post({"op": "load", "slot": 3})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        ops = ball_profile.peek()
+        self.assertEqual([(o["op"], o["slot"], o["name"]) for o in ops], [("S", 0, "Sako 85"), ("L", 3, "")])
+        for body in ({"op": "load", "slot": 2}, {"op": "rename", "slot": 1, "name": ""}, {"op": "save", "slot": 0},
+                     {"op": "fire", "slot": 1}, {"op": "delete", "slot": 9}, {"op": "rename", "slot": 1, "name": "a,b"}):
+            with self.subTest(body=body):
+                r = post(body)
+                self.assertEqual(r.status_code, 400, r.get_json())
+        full = self.book()
+        full["slots"] = [full["slots"][0]] * 8
+        bridge_live(book=full)
+        r = post({"op": "save", "slot": 0, "name": "Ninth"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("8 profiles at most", r.get_json()["error"])
+        bridge_live(book=self.book(), keeps=False)                      # older firmware: none kept
+        r = post({"op": "load", "slot": 1})
+        self.assertIn("firmware", r.get_json()["error"])
+        self.assertEqual(len(ball_profile.peek()), 2)
+
+    def test_book_long_poll(self):
+        bridge_live(book=self.book(40))
+        with mock.patch.object(tramper_pi, "BALL_WAIT_S", 0.6):
+            threading.Timer(0.15, lambda: bridge_live(book=self.book(41))).start()
+            t0 = time.monotonic()
+            j = self.get("?desc=0&wait=1&since=77&flags=3&book=40").get_json()  # a profile saved: at once
+            self.assertLess(time.monotonic() - t0, 0.5)
+            self.assertEqual(j["book"]["book"], 41)
 
     def test_set_live(self):
         vals = [v["def"] for v in self.desc["values"]]
