@@ -346,7 +346,16 @@ class Store:
         return [dict(r) for r in rows]
 
     def heard_list(self, limit=100):
-        return [dict(r) for r in self.db.execute("SELECT * FROM heard ORDER BY last_t DESC LIMIT ?", (limit,))]
+        """The stations heard on packet, the newest first, each with the position it last sent on APRS (lat, lon and
+        pos_t, None without one): the Heard tab's Show on the map"""
+        out = []
+        for r in self.db.execute("SELECT h.*, s.lat AS lat, s.lon AS lon, s.pos_t AS pos_t FROM heard h "
+                                 "LEFT JOIN stations s ON s.id = h.call ORDER BY h.last_t DESC LIMIT ?", (limit,)):
+            d = dict(r)
+            if d["lat"] is not None:
+                d["lat"], d["lon"] = round(d["lat"], 6), round(d["lon"], 6)
+            out.append(d)
+        return out
 
     def heard_clear(self):
         self.db.execute("DELETE FROM heard")

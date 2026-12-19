@@ -545,7 +545,8 @@ class TramperMap {
     this.fitted = true;                 // (the first look, once the basemap is in, leaves this view alone)
     this.moved();
   }
-  center(x, y, r) { this.view = { x, y, r: r || this.view.r }; this.moved(); }
+  // A view asked for (a station shown, the radio): the first look, once the basemap is in, leaves it alone too
+  center(x, y, r) { this.view = { x, y, r: r || this.view.r }; this.fitted = true; this.moved(); }
 
   // --- The canvas ---
   resize() {

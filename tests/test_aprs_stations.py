@@ -146,6 +146,19 @@ class TestStore(unittest.TestCase):
         self.db.aprs_clear()
         self.assertEqual((self.db.aprs_stations(), self.db.get("aprs_echo")), ([], None))
 
+    def test_heard_with_its_position(self):
+        # Packet radio > Heard: a station heard on packet carries the position it last sent on APRS (the tab's Show on
+        # the map); one that sent none, or an object of the same name, gives none
+        heard = lambda call: ("heard", {"call": call, "kind": "UI", "via": "", "direct": True, "text": "", "t": self.t})
+        self.db.add_events([heard("ZL1XYZ-9"), heard("ZL2NOP"), heard("146.900")])
+        self.add(0, lat=-38.690001234, lon=176.07, amb=0, sym="/>")
+        self.add(0, call="146.900", kind="object", by="ZL1XYZ", lat=-38.6, lon=176.1, amb=0, sym="/r")
+        got = {h["call"]: (h["lat"], h["lon"], h["pos_t"]) for h in self.db.heard_list()}
+        self.assertEqual(got["ZL1XYZ-9"], (-38.690001, 176.07, self.t))
+        self.assertEqual(got["ZL2NOP"], (None, None, None))
+        self.assertEqual(got["146.900"], (None, None, None))
+        self.assertEqual(self.db.heard_list()[0]["count"], 1)
+
     def test_trail_limit(self):
         for i in range(packet_store.TRAIL_MAX + 20):
             self.add(i, lat=-38.69, lon=176.07 + i * 0.001, amb=0, sym="/>")

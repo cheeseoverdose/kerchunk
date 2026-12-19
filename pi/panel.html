@@ -212,6 +212,7 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 #up { display:none; margin-top:10px; } #up.on { display:block; }
 #v-up { display:none; margin-top:10px; } #v-up.on { display:block; }
 .heard div.h.unread b::after { content:" ●"; color:var(--accent); }
+.heard div.h.pick { cursor:pointer; } .heard div.h.pick.sel b { color:var(--accent); }
 .heard .inline { margin-top:6px; } .heard .inline button { min-height:36px; padding:6px 14px; font-size:14px; }
 /* A question asked in the page: the phone's own (confirm) never shows in the window joining the Wi-Fi opens */
 #ask { position:fixed; inset:0; z-index:70; background:rgba(0,0,0,.55); display:flex; align-items:flex-end;
@@ -2066,14 +2067,36 @@ $("k-mdel").onclick = async () => { if (!pkMailSel || !await ask("Delete this me
 $("k-mleave").onclick = async () => { try { await api("/api/packet/mail", { body: { to: $("k-mto").value, subject: $("k-msub").value, body: $("k-mtext").value } });
     toast("Left in your mailbox for " + $("k-mto").value.trim().toUpperCase()); $("k-mtext").value = ""; $("k-msub").value = ""; } catch (e) { toast(e.message); } };
 // Heard
+// The stations heard on packet. Tapping one picks it: what can be done with it shows under it (Show on the map, when
+// an APRS position was heard from it), and tapping it again puts that away
+let pkHeard = [], pkHeardSel = null;
 async function loadHeard() {
-  const h = (await api("/api/packet/heard")).heard, box = $("k-hlist"); box.textContent = "";
-  for (const x of h) { const d = document.createElement("div"); d.className = "h";
+  pkHeard = (await api("/api/packet/heard")).heard;
+  drawHeard();
+}
+function drawHeard() {
+  const box = $("k-hlist"); box.textContent = "";
+  if (pkHeardSel && !pkHeard.some(x => x.call === pkHeardSel)) pkHeardSel = null;
+  for (const x of pkHeard) { const d = document.createElement("div"), picked = x.call === pkHeardSel;
+    d.className = "h pick" + (picked ? " sel" : ""); d.tabIndex = 0; d.setAttribute("role", "button");
+    d.setAttribute("aria-expanded", picked ? "true" : "false");
     d.innerHTML = "<b></b> <span class='note'></span><small></small>"; d.firstChild.textContent = x.call;
     d.children[1].textContent = ago(Date.now() / 1000 - x.last_t);
-    d.lastChild.textContent = x.count + (x.count === 1 ? " frame, " : " frames, ") + (x.direct ? "direct" : "via " + x.via) + (x.text ? ": " + x.text : "");
+    d.children[2].textContent = x.count + (x.count === 1 ? " frame, " : " frames, ") + (x.direct ? "direct" : "via " + x.via) + (x.text ? ": " + x.text : "");
+    if (picked) {
+      const a = document.createElement("div"); a.className = "inline";
+      if (x.lat !== null && x.lat !== undefined) {
+        const b = document.createElement("button"); b.textContent = "Show on the map";
+        b.onclick = e => { e.stopPropagation(); apShowStation(x.call, x.lat, x.lon); };
+        a.appendChild(b);
+      } else { const n = document.createElement("small"); n.textContent = "No position heard from it on APRS, so it can't go on the map"; a.appendChild(n); }
+      d.appendChild(a);
+    }
+    const pick = () => { pkHeardSel = picked ? null : x.call; drawHeard(); };
+    d.onclick = pick;
+    d.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
     box.appendChild(d); }
-  $("k-hnone").hidden = h.length > 0;
+  $("k-hnone").hidden = pkHeard.length > 0;
 }
 $("k-hclear").onclick = async () => await ask("Clear the stations heard and the monitor?", "Clear", true) && api("/api/packet/heard", { method: "DELETE" })
   .then(() => { $("k-mon").textContent = ""; pkMon = 0; pkPoll(); }).catch(e => toast(e.message));
@@ -2370,13 +2393,22 @@ function drawStations() {
   }
   if (apSel && !apStation(apSel)) apPick(null); else drawSel();
 }
+// A station picked (from the list or on the map): its card, with Message and Show on the map. The map moves only from
+// that button, never by itself; on a phone the card comes into view instead
 function apPick(id, fromList) {
   apSel = id || null;
   if (amap) amap.setOverlay({ sel: apSel });
   for (const b of $("ap-list").children) b.classList.toggle("sel", b.dataset.id === apSel);
   drawSel();
-  const s = apStation(apSel);
-  if (fromList && s && s.lat !== null) apCentre(s);
+  if (fromList && apSel && !wide()) scrollToEl($("ap-sel"));
+}
+// Show on the map from elsewhere (Packet radio > Heard): the APRS page, the station picked if it's in its list, the
+// map on where it was heard
+function apShowStation(call, lat, lon) {
+  go("s-aprs");
+  apFitted = true;                  // this station, not all of them
+  apPick(call);
+  apCentre({ lat, lon });
 }
 function apCentre(s) {
   if (amap) { const g = TramperMap.lib.grid(s.lat, s.lon); amap.center(g[0], g[1], Math.min(amap.view.r, 40)); }
