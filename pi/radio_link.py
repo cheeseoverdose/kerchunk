@@ -51,6 +51,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aim  # noqa: E402
 import ball_profile  # noqa: E402
+import usb_choice  # noqa: E402
 
 SOF = b"\xA5\x5A"
 PING, VERSION, INFO_CHIP, NAV, CPKV = 0x01, 0x02, 0x0B, 0x29, 0x23
@@ -112,7 +113,12 @@ def find_port():
 
 def find_ports():
     """Every USB serial port, a programming cable each, in a steady order (the first is find_port's): [{"device",
-    "label"}], the label where it is on the Pi's USB ("USB 1-1.3": its bus and port path)"""
+    "label"}], the label where it is on the Pi's USB ("USB 1-1.3": its bus and port path). Where tramper-usb chose the
+    radio's cables (usb_choice.py: a Pi with other radios on USB too), only those, in the order chosen, while they're
+    plugged in"""
+    chosen = usb_choice.chosen("TRAMPER_CABLE")
+    if chosen is not None:
+        return [{"device": d, "label": port_label(d)} for d in chosen if os.path.exists(d)]
     try:
         from serial.tools import list_ports
         found = sorted((p for p in list_ports.comports() if p.vid is not None), key=lambda p: p.device)
@@ -126,6 +132,19 @@ def find_ports():
         if found:
             return [{"device": d, "label": os.path.basename(d)} for d in found]
     return []
+
+
+def port_label(dev):
+    """Where a chosen cable is on the Pi's USB ("USB 1-1.3"), as find_ports labels the others; else its name"""
+    try:
+        from serial.tools import list_ports
+        real = os.path.realpath(dev)
+        for p in list_ports.comports():
+            if p.device == real and p.vid is not None:
+                return "USB " + (p.location or os.path.basename(p.device)).split(":")[0]
+    except Exception:
+        pass
+    return os.path.basename(dev)
 
 
 def low_latency(port):
@@ -521,7 +540,10 @@ class RadioLink(threading.Thread):
         import serial
         name = self.want or find_port()
         if name is None:
-            self.status(cable=None, cable_error="No programming cable found")
+            chosen = usb_choice.chosen("TRAMPER_CABLE")
+            self.status(cable=None, cable_error="No programming cable found" if chosen is None else
+                        "The chosen programming cable isn't plugged in" if chosen else
+                        "No programming cable chosen yet (sudo tramper-usb on the Pi)")
             self._gps(state="no cable")
             return False
         self.ser = serial.Serial(name, 115200, timeout=0.05, write_timeout=2)

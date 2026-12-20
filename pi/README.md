@@ -4,7 +4,9 @@
 > it is legal for you and your licence: see [DISCLAIMER.md](../DISCLAIMER.md).
 
 Your Pi 2 sits beside the DM-32UV and makes its own Wi-Fi, so your iPhone joins
-it directly (no router) and runs everything from Safari:
+it directly (no router) and runs everything from Safari (or a desktop Pi 5 in
+the shack does it all beside your station's other programs: see
+[The shack Pi](#the-shack-pi-a-pi-5-with-its-desktop)):
 
 - **Send:** take or pick a photo, see it as an SSTV picture with your callsign
   (and the DROP's weather) on it, and send it into the radio.
@@ -167,6 +169,88 @@ and **Rename**. The Pi's Wi-Fi starts again under it within a few seconds, so
 the phone drops off: join the new name (the password stays the same), then open
 tramper.local again. An update keeps the new name. On a card made read-only
 (`--readonly`) it lasts only until the Pi restarts: the page says so.
+
+## The shack Pi: a Pi 5 with its desktop
+
+The same programs can run on a desktop Pi in the shack, beside the station's
+other software (wfview, WSJT-X and the rest), with Raspberry Pi Connect so you
+can use its desktop from a PC, iPad or iPhone and never plug in a monitor. A
+Pi 5 (or a Pi 4) with 8 GB or more, on a 64 GB or bigger card.
+
+1. **The card.** In Raspberry Pi Imager: **Raspberry Pi 5**, then **Raspberry
+   Pi OS (64-bit)**, the one with the desktop. In its settings: a name of its
+   own (**shack**, say, not tramper: that's the kit's), a user and password,
+   your Wi-Fi if it won't be on Ethernet, **Enable SSH**, and your time zone.
+2. **Install.** Start it, connect (`ssh user@shack.local`, or a terminal on
+   its desktop), and run:
+
+```
+curl -L https://github.com/cheeseoverdose/tramper-pi/archive/refs/heads/main.tar.gz | tar xz
+sudo sh tramper-pi-main/pi/install.sh --desktop
+```
+
+3. **Pi Connect.** The installer turns it on; link it to your account once:
+   `rpi-connect signin` (no sudo), open the link it shows on your phone, and
+   sign in with a Raspberry Pi ID (free). From then on, at
+   connect.raspberrypi.com: **Devices**, your Pi, **Connect via**, **Screen
+   sharing**, in Safari on the iPad or iPhone or a browser on the PC. **Remote
+   shell** is there too. With no monitor the Pi makes up a screen, sized to
+   your browser's window.
+4. **Restart once:** `sudo reboot`. The desktop then starts signed in by
+   itself at every boot, which screen sharing needs.
+5. **The DM-32UV's cable and sound card.** The kit takes the first USB serial
+   port and the first USB sound card it finds. Here an IC-7300 or IC-9700 brings
+   one of each too, and the bridge on an Icom's port would keep wfview off it,
+   or the SSTV receiver on its sound card leave WSJT-X deaf. So the shack Pi
+   takes none until you say which: plug in the programming cable and the SSTV
+   sound card, run `sudo tramper-usb`, and when it asks, unplug each and plug
+   it back in. `tramper-usb show` lists what it chose and what's plugged in;
+   `sudo tramper-usb cable --add` adds another radio's cable.
+
+Run the same two lines (with `--desktop`) again to update; what you chose with
+tramper-usb stays. Where it differs from the kit:
+
+- **The desktop stays** and nothing is trimmed: printing and the automatic
+  updates stay. Only ModemManager goes, since it tries every new serial port
+  (the radios' cables, a NanoVNA) as a modem.
+- **Its own name:** the panel is at http://shack.local (whatever you called
+  it), so the shack Pi and the kit never clash at home.
+- **The hotspot:** with your home Wi-Fi set up on the Pi, the hotspot never
+  starts by itself, since it would take the Pi's Wi-Fi off your home network
+  and Pi Connect with it. Start it when you want it: `sudo nmcli connection up
+  tramper-hotspot` (`down` to stop it). On Ethernet with no Wi-Fi set up, it
+  starts at boot as on the kit. A USB Wi-Fi adapter for the hotspot gives you
+  both at once.
+- **Never `--readonly`:** the installer refuses it, since a desktop would lose
+  everything at each restart (and the mail's home station has to keep its mail).
+- **The station's programs:** wfview (the Icoms' front panel and waterfall,
+  and its server for the 7300 on your network), Hamlib's rigctld, WSJT-X,
+  fldigi and flrig, Gpredict (the IC-9700's satellites), NanoVNA-Saver and
+  dfu-util, Thonny for the Pico W's bridge, and OrcaSlicer from Flathub (with
+  the KE's profiles; a big first download). Any that didn't install are listed
+  at the end: run the installer again later.
+- **Sound:** the Icoms' sound cards are called USB Audio CODEC. Keep the
+  desktop's own output (the speaker in the menu bar) off them, so a web page
+  or an alert can't end up in a radio.
+
+For a connection that never leaves your home network, VNC works as well:
+`sudo raspi-config` > **Interface Options** > **VNC**, then a VNC viewer on the
+PC (TigerVNC or RealVNC Viewer) or RealVNC Viewer on the iPad or iPhone.
+
+### NanoVNA firmware from the Pi
+
+`nanovna-flash` does on the shack Pi what the Windows flasher does:
+
+1. Put the NanoVNA in DFU mode: switched off, hold the jog switch in and
+   switch it on (the screen stays blank), then plug it into the Pi.
+2. `nanovna-flash FIRMWARE.bin`: it saves what's on the NanoVNA first
+   (nanovna-backup-date-time.bin, in the folder you're in), flashes the new
+   one, then reads it back and checks it byte for byte.
+3. Switch the NanoVNA off and on to start it.
+
+`nanovna-flash --restore nanovna-backup-....bin` puts a saved one back, and
+`nanovna-flash --backup` only saves. Use the .bin rather than the .dfu: only a
+.bin can be read back and checked. The calibration slots are left as they were.
 
 ## Sending a picture
 
@@ -1048,12 +1132,16 @@ grey anything: it takes 20 seconds without the radio.
 - **Hum in pictures heard or sent:** the Pi and the radio joined by two cables
   can make a ground loop. A USB isolator (an ADUM3160 board) between the Pi and
   the sound card breaks it.
+- **Other USB serial devices or sound cards on the Pi** (a GPS, an Arduino, a
+  second sound card): `sudo tramper-usb` names the radio's cable and the SSTV
+  card, as on the shack Pi, so the Pi never opens the others.
 - **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -u tramper-mail -f`.
 - **Tests:** `python3 -m unittest discover -s tests` from the repository's top
   folder: packet radio and DMR data against stand-ins for the radio, two Pis
   talking, the firmware builds and NZART's maps against stand-ins for GitHub and
   nzart.org.nz, the codeplug backups, the codeplug editor and the panel's
-  Firmware and Codeplug pages.
+  Firmware and Codeplug pages, the shack Pi's choice of cable and sound card
+  (tramper-usb), and nanovna-flash against a stand-in for dfu-util.
   With node installed
   they also check the map reads the radio's map files as the radio does. With a Tramper Nav
   Basic checkout beside it (`RFOUNDRY_CHECKOUT=../tramper-nav-basic`, cpsSim

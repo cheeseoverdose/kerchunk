@@ -65,6 +65,7 @@ import certs        # noqa: E402
 import fw_store     # noqa: E402
 import radio_aprs  # noqa: E402
 import radio_panel  # noqa: E402
+import usb_choice   # noqa: E402
 import voice_memo   # noqa: E402
 import wmm          # noqa: E402
 DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
@@ -410,13 +411,19 @@ def picture(pid, mode, s):
 
 def sound_card():
     """The plugged-in sound card's ALSA device (not the Pi's own headphone or HDMI output), or the default output
-    when there is none: (device, its name or None)."""
+    when there is none: (device, its name or None). Where tramper-usb chose the card (usb_choice.py: a Pi with other
+    radios' sound cards on USB too) only that one, and with it missing nowhere at all ("null"): the default output
+    there could be an Icom's, and the picture would go into that radio."""
     code, out = run("aplay", "-l")
+    want = usb_choice.chosen("TRAMPER_SOUND")
     for line in out.splitlines():
         m = re.match(r"card (\d+): (\S+) \[([^\]]*)\], device (\d+):", line)
-        if m and not re.search(r"bcm2835|vc4|hdmi|headphones", m.group(2) + " " + m.group(3), re.I):
+        if not m:
+            continue
+        if (m.group(2) in want if want is not None else
+                not re.search(r"bcm2835|vc4|hdmi|headphones", m.group(2) + " " + m.group(3), re.I)):
             return "plughw:%s,%s" % (m.group(1), m.group(4)), m.group(3)
-    return "default", None
+    return ("null" if want is not None else "default"), None
 
 
 class Sender:
@@ -486,6 +493,10 @@ class Sender:
                 w.writeframes(pcm.tobytes())
             seconds = len(pcm) / RATE
             device, card = sound_card()
+            if device == "null":                    # tramper-usb chose the cards, and the one for this isn't here
+                raise RuntimeError("The sound card chosen for this isn't plugged in"
+                                   if usb_choice.chosen("TRAMPER_SOUND") else
+                                   "No sound card chosen for this yet (sudo tramper-usb on the Pi)")
             start = time.time() + (0 if s["vox"] else s["countdown"])
             open(SENDING_FLAG, "w").close()
             self.st.update(state="countdown", title=title, seconds=round(seconds, 1), start=start, card=card, vox=s["vox"])

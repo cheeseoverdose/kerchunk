@@ -72,6 +72,11 @@ sudo sh tramper-pi-main/pi/install.sh
 
 Run the same two lines again to update it.
 
+On a desktop Pi 5 in the shack instead (it keeps its desktop, gets Raspberry Pi
+Connect and the station's programs, and leaves the other radios on USB alone),
+add `--desktop`: see
+[pi/README.md: The shack Pi](pi/README.md#the-shack-pi-a-pi-5-with-its-desktop).
+
 The radio needs Tramper Nav Basic: the `tramper-nav` branch's build has the
 weather, the GPS copy, SSTV, packet radio and voice memos on FM through the
 programming cable.

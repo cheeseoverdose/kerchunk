@@ -24,6 +24,7 @@ import numpy as np
 
 FS = 12000                  # the frequency track's rate
 IN_RATE = 48000             # what arecord is asked for (plughw converts when the card can't)
+ASOUND_CARDS = "/proc/asound/cards"     # the sound cards plugged in, by number and ALSA's name for each
 F_SYNC, F_BLACK, F_WHITE, F_LEADER = 1200.0, 1500.0, 2300.0, 1900.0
 
 
@@ -535,13 +536,20 @@ class Keeper:
 
 
 def sound_card():
-    """The USB sound card's ALSA number: the first card that isn't the Pi's own audio or HDMI"""
+    """The USB sound card's ALSA number: the one tramper-usb chose (usb_choice.py: a Pi with other radios' sound cards
+    on USB too, which this leaves alone), else the first card that isn't the Pi's own audio or HDMI"""
     try:
-        text = open("/proc/asound/cards").read()
+        with open(ASOUND_CARDS) as f:
+            text = f.read()
     except OSError:
         return None
-    for num, name in re.findall(r"^\s*(\d+)\s+\[[^\]]*\]:\s*(.*)$", text, re.M):
-        if not re.search(r"bcm2835|vc4|hdmi|headphones", name, re.I):
+    import usb_choice
+    want = usb_choice.chosen("TRAMPER_SOUND")
+    for num, cid, name in re.findall(r"^\s*(\d+)\s+\[([^\]]*)\]:\s*(.*)$", text, re.M):
+        if want is not None:
+            if cid.strip() in want:
+                return num
+        elif not re.search(r"bcm2835|vc4|hdmi|headphones", name, re.I):
             return num
     return None
 

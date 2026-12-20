@@ -204,7 +204,8 @@ async def session(client, radio, led, every):
 
 async def main():
     ap = argparse.ArgumentParser(description="Kestrel DROP D3 to the radio's programming cable")
-    ap.add_argument("--port", help="the cable's serial port (default: the first USB serial port)")
+    ap.add_argument("--port", help="the cable's serial port (default: the one tramper-usb chose, else the first USB "
+                                   "serial port)")
     ap.add_argument("--address", help="the DROP's Bluetooth address, to pick one DROP of several")
     ap.add_argument("--every", type=float, default=15.0, help="seconds between readings (default 15)")
     ap.add_argument("--dry-run", action="store_true", help="print the sentences, send nothing")
