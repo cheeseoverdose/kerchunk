@@ -1,4 +1,4 @@
-# Raspberry Pi: the radio's companion, run from your phone
+# Kerchunk on a Raspberry Pi: the radio's companion, run from your phone
 
 > Provided as is and used at your own risk; use it only where, and in the way,
 > it is legal for you and your licence: see [DISCLAIMER.md](../DISCLAIMER.md).
@@ -34,14 +34,14 @@ the shack does it all beside your station's other programs: see
   mailbox others connect to, the channel's chat, the stations heard. The
   radio can also be a KISS TNC for APRS apps on the Pi's Wi-Fi.
 - **Voice:** a recording from your phone sent over the radio: as packet data
-  for another Tramper Pi (which plays it back), or on FM for anyone listening,
+  for another Kerchunk (which plays it back), or on FM for anyone listening,
   with your callsign in Morse after it.
 - **Mail:** email by radio from the field, photos and small files included,
-  through a second Tramper Pi at home that fetches and sends it with Gmail,
+  through a second Kerchunk at home that fetches and sends it with Gmail,
   and if they can't hear each other, a third one between them as a relay.
   By packet on FM, or over DMR data.
-- **DMR data:** messages, photos and small files between your two Tramper
-  Pis as DMR's own packet data. The other radio acknowledges every piece
+- **DMR data:** messages, photos and small files between your two Kerchunks
+  as DMR's own packet data. The other radio acknowledges every piece
   (what it missed goes again), and its Pi answers once it has the whole
   thing.
 - **Radio:** NZART's repeater maps and its 2 m / 70 cm band plan, kept on the
@@ -127,8 +127,8 @@ sudo sh /boot/firmware/pi/install.sh
 Or straight from GitHub (the Pi needs the Ethernet cable for this):
 
 ```
-curl -L https://github.com/cheeseoverdose/tramper-pi/archive/refs/heads/main.tar.gz | tar xz
-sudo sh tramper-pi-main/pi/install.sh
+curl -L https://github.com/cheeseoverdose/kerchunk/archive/refs/heads/main.tar.gz | tar xz
+sudo sh kerchunk-main/pi/install.sh
 ```
 
 The first time, it asks for a password for the Pi's Wi-Fi (8 or more
@@ -139,7 +139,9 @@ build and NZART's maps in the background (a few minutes). It also renames the Pi
 (in Termius too: change the host from `raspberrypi.local`). Run it again any
 time to update them: copy the new `pi` folder over the old one first
 (`scp -r pi user@tramper.local:` puts it in your home folder; then
-`sudo sh pi/install.sh`), or run the two GitHub lines again. Add
+`sudo sh pi/install.sh`), or run the two GitHub lines again (as they are
+above: the pair from when this was Tramper Pi would run last time's copy, in
+`tramper-pi-main`, again). Add
 `--wifi-password 'newpassword'` to change the Wi-Fi's password.
 
 ## 3. Your phone
@@ -185,8 +187,8 @@ Pi 5 (or a Pi 4) with 8 GB or more, on a 64 GB or bigger card.
    its desktop), and run:
 
 ```
-curl -L https://github.com/cheeseoverdose/tramper-pi/archive/refs/heads/main.tar.gz | tar xz
-sudo sh tramper-pi-main/pi/install.sh --desktop
+curl -L https://github.com/cheeseoverdose/kerchunk/archive/refs/heads/main.tar.gz | tar xz
+sudo sh kerchunk-main/pi/install.sh --desktop
 ```
 
 3. **Pi Connect.** The installer turns it on; link it to your account once:
@@ -439,7 +441,7 @@ asks. Off by default: at home anyone on your network could reach it.
 
 Connected mode is AX.25 2.2's (modulo 8, 128 bytes a frame, two frames out
 at a time to fit the radio's queue), so it works with FBB, BPQ and JNOS BBSs
-and nodes, and with other Tramper Pis.
+and nodes, and with other Kerchunks.
 
 ## Voice memos
 
@@ -450,11 +452,11 @@ sound). The Pi trims the silence, evens out the level and keeps up to 60 s.
 **Say your callsign in it.** Tap a recording to hear it, then send it one of
 two ways:
 
-- **As data** (for a Tramper Pi): the recording in Codec2 (**Clear**, 1300
+- **As data** (for a Kerchunk): the recording in Codec2 (**Clear**, 1300
   bit/s, or **Short**, 700 bit/s), sent in packet frames through the radio's
   modem, to a callsign or (left empty) to anyone. Packet goes on for it, and off
   again after (unless you had it on). A 10 s
-  memo takes about 30 s on the air in Clear, 20 s in Short. Another Tramper Pi
+  memo takes about 30 s on the air in Clear, 20 s in Short. Another Kerchunk
   with packet on puts it back together and plays it under Messages > Voice,
   with a badge until you've heard it. When the memo was for that station, it asks once
   or twice for any pieces it missed; anyone else plays silence in their place.
@@ -513,7 +515,7 @@ with nothing around them. A missing chunk plays as silence.
 
 ## Mail
 
-Email over the radio, between two Tramper Pis, each with its DM-32UV: one goes
+Email over the radio, between two Kerchunks, each with its DM-32UV: one goes
 tramping with you (the **field station**), the other stays at home on the
 internet (the **home station**). In the field, Messages > **Mail** has your
 inbox and outbox, and **Check in now** (there or on the Summary) has the radio
@@ -527,7 +529,7 @@ At home, with the Pi on the internet by Ethernet:
 
 1. Make a Gmail address just for the radio (yourcall.radio@gmail.com, say).
    Turn on 2-Step Verification for it, then make an app password
-   (Google Account > Security > App passwords) called Tramper Pi.
+   (Google Account > Security > App passwords) called Kerchunk.
 2. More > Mail: **At home**. Put in the Gmail address, the app password and
    your name, then **Check the mailbox**. The password stays on this Pi
    (`secret.json` beside the mail, readable by root alone) and nowhere else.
@@ -580,7 +582,7 @@ gives up.
 
 ### Through a relay
 
-Where the field and home stations can't hear each other, a third Tramper Pi
+Where the field and home stations can't hear each other, a third Kerchunk
 with its DM-32UV, on a hill between them, can pass the check-in on. On that
 Pi: More > Mail, **Relay**, with your field and home stations' callsigns, its
 own SSID (2) and the mail channel; leave its radio on that channel. All three
@@ -679,7 +681,7 @@ turn (8 bits) and how many more frames of this turn follow (8 bits). Then:
 
 ## DMR data
 
-Messages, photos and small files between your two Tramper Pis, each with its
+Messages, photos and small files between your two Kerchunks, each with its
 DM-32UV, as DMR's own packet data instead of 1200 baud packet on FM. The
 other radio acknowledges every piece (and what it missed goes again), then
 its Pi answers once it has the whole message or file. More > **DMR data**,

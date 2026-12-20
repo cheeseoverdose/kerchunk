@@ -76,7 +76,7 @@ class TestRadioToolsSim(unittest.TestCase):
             self.assertEqual(end["result"]["moved"], 0, end)
             # a channel renamed in the backup, written back and compared, then read back
             name_at = 0x3790                    # channel 1's record in bank 0 (cps_client.channel_addr)
-            img[name_at:name_at + 16] = b"Tramper Pi test".ljust(16, b"\xff")
+            img[name_at:name_at + 16] = b"Kerchunk test".ljust(16, b"\xff")
             changed = os.path.join(tmp.name, "changed.bin")
             with open(changed, "wb") as f:
                 f.write(img)
@@ -86,7 +86,7 @@ class TestRadioToolsSim(unittest.TestCase):
             end, _ = tools("--port", radio.port, "backup", "--out", again, "--cache", first)
             with open(again, "rb") as f:
                 back = f.read()
-            self.assertEqual(back[name_at:name_at + 16], b"Tramper Pi test".ljust(16, b"\xff"))
+            self.assertEqual(back[name_at:name_at + 16], b"Kerchunk test".ljust(16, b"\xff"))
             self.assertEqual(end["result"]["moved"], 1)
         tmp.cleanup()
 

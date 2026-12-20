@@ -110,7 +110,7 @@ echo "== The captive portal: a phone joining \"$SSID\" opens the panel by itself
 # (tramper_pi.py). NetworkManager's DNS for the hotspot reads this directory
 install -d /etc/NetworkManager/dnsmasq-shared.d
 {
-	echo "# Tramper Pi's captive portal (install.sh): the phones' internet checks come to the Pi"
+	echo "# Kerchunk's captive portal (install.sh): the phones' internet checks come to the Pi"
 	for h in captive.apple.com www.appleiphonecell.com www.itools.info www.ibook.info www.airport.us \
 		 www.thinkdifferent.us connectivitycheck.gstatic.com connectivitycheck.android.com clients3.google.com \
 		 www.msftconnecttest.com www.msftncsi.com detectportal.firefox.com; do

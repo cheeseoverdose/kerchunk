@@ -69,7 +69,7 @@ def from_the_panel_only():
     can't carry it) only gives the cable back"""
     if request.method in ("POST", "DELETE") and request.path != "/api/link/close" and \
             request.headers.get("X-Tramper") != "1":
-        return jsonify(ok=False, error="Only from the Tramper Pi panel"), 403
+        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
     return None
 
 

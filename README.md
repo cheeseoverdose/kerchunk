@@ -1,8 +1,16 @@
-# Tramper Pi
+# Kerchunk
 
 The companion software for a Baofeng DM-32UV running
 [Tramper Nav Basic](https://github.com/cheeseoverdose/tramper-nav-basic): a
 Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
+
+A kerchunk is the sound of keying up a repeater just to hear it answer. Until
+December 2026 this was Tramper Pi. The old links still lead here, and nothing
+on the Pi itself is renamed (`tramper.local`, the TramperPi Wi-Fi, the
+`tramper-*` services and `tramper-usb` are as they were). To update a Pi set
+up before the change, use the two lines under
+[Install on the Pi from here](#install-on-the-pi-from-here) as they are now:
+the old pair would run last time's copy, in `tramper-pi-main`, again.
 
 > **Disclaimer:** provided as is, without warranty, and used entirely at your
 > own risk: the authors take no responsibility for how it's used. Use it only
@@ -36,16 +44,16 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   a terminal for BBSs and nodes, your own mailbox, the channel's chat, the
   stations heard, and the radio as a KISS TNC for apps on the Wi-Fi.
 - **Voice memos**: a recording from your phone sent over the radio, as packet
-  data for another Tramper Pi or on FM for anyone, with your callsign in
+  data for another Kerchunk or on FM for anyone, with your callsign in
   Morse after it. The data format is published in
   [pi/README.md](pi/README.md#voice-memos).
 - **Email by radio**: write and read email in the field, photos and small
-  files included, through a second Tramper Pi at home that fetches and sends it
+  files included, through a second Kerchunk at home that fetches and sends it
   with Gmail, and a third as a relay between them where they can't hear each
   other (off unless you set one up). Each check-in stays under 2.5 minutes on
   the air each way; the format is published in [pi/README.md](pi/README.md#mail).
-- **DMR data**: messages, photos and small files between your two Tramper
-  Pis as DMR packet data through the radios, each piece acknowledged by the
+- **DMR data**: messages, photos and small files between your two Kerchunks
+  as DMR packet data through the radios, each piece acknowledged by the
   other radio and sent again if it wasn't; nothing stays on the air more than
   2.5 minutes, and the format is published in
   [pi/README.md](pi/README.md#dmr-data).
@@ -66,8 +74,8 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
 With the Pi on your router by Ethernet (step 2 of [pi/README.md](pi/README.md)):
 
 ```
-curl -L https://github.com/cheeseoverdose/tramper-pi/archive/refs/heads/main.tar.gz | tar xz
-sudo sh tramper-pi-main/pi/install.sh
+curl -L https://github.com/cheeseoverdose/kerchunk/archive/refs/heads/main.tar.gz | tar xz
+sudo sh kerchunk-main/pi/install.sh
 ```
 
 Run the same two lines again to update it.

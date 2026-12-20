@@ -199,7 +199,7 @@ class Store:
         """A GPX 1.1 file: one day's track and the waypoints near it, or everything (day None): every track as a
         day of its own, every waypoint and the courses the radio has now as routes"""
         out = ['<?xml version="1.0" encoding="UTF-8"?>',
-               '<gpx version="1.1" creator="Tramper Pi" xmlns="http://www.topografix.com/GPX/1/1">',
+               '<gpx version="1.1" creator="Kerchunk" xmlns="http://www.topografix.com/GPX/1/1">',
                f"<metadata><name>{escape(name)}</name></metadata>"]
 
         def when(t):

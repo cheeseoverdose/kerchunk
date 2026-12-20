@@ -58,9 +58,9 @@ def _ca(folder):
     key, crt = os.path.join(folder, "ca.key"), os.path.join(folder, "ca.crt")
     if os.path.exists(key) and os.path.exists(crt):
         return key, crt
-    name = "Tramper Pi %s" % secrets.token_hex(2).upper()       # its own: two Pis' authorities aren't the same one
+    name = "Kerchunk %s" % secrets.token_hex(2).upper()       # its own: two Pis' authorities aren't the same one
     _openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", str(CA_DAYS),
-             "-keyout", key, "-out", crt, "-subj", "/CN=%s/O=Tramper Pi" % name,
+             "-keyout", key, "-out", crt, "-subj", "/CN=%s/O=Kerchunk" % name,
              "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
              "-addext", "keyUsage=critical,keyCertSign,cRLSign",
              "-addext", "subjectKeyIdentifier=hash")
@@ -145,10 +145,10 @@ def fingerprint(folder):
 
 
 def ca_name(folder):
-    """The authority's name ("Tramper Pi 4F2A"), as the phone lists it"""
+    """The authority's name ("Kerchunk 4F2A"), as the phone lists it"""
     out = _openssl("x509", "-in", os.path.join(folder, "ca.crt"), "-noout", "-subject", "-nameopt", "multiline")
     for line in out.splitlines():
         line = line.strip()
         if line.startswith("commonName"):
             return line.split("=", 1)[1].strip()
-    return "Tramper Pi"
+    return "Kerchunk"

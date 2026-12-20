@@ -124,7 +124,7 @@ class TestPanelStatus(unittest.TestCase):
         # Anything that changes something only from the panel's page (it sends X-Tramper): a web page from anywhere
         # else, open on the phone, can't make the radio send or delete a thing. Reading stays open, and the editor's
         # page closing (a beacon, with no headers) still gives the cable back
-        refused = {"ok": False, "error": "Only from the Tramper Pi panel"}
+        refused = {"ok": False, "error": "Only from the Kerchunk panel"}
         with mock.patch.object(tramper_pi.sender, "start") as start, \
                 mock.patch.object(tramper_pi, "run", return_value=(0, "")) as run:
             for method, path in (("post", "/api/tone"), ("post", "/api/send"), ("post", "/api/packet/line"),

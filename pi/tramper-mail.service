@@ -3,7 +3,7 @@
 # the home station, with the mailbox's address and app password.
 # Logs: journalctl -u tramper-mail -f
 [Unit]
-Description=Tramper Pi home station's mailbox
+Description=Kerchunk home station's mailbox
 After=network-online.target
 Wants=network-online.target
 

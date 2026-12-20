@@ -1408,7 +1408,7 @@ def api_wifi():
     """A new name for the Pi's Wi-Fi: set at once, the hotspot started again under it a second and a half after the
     answer has gone (the phone asking drops off with the rest). Only from the panel (X-Tramper)"""
     if request.headers.get("X-Tramper") != "1":
-        return jsonify(ok=False, error="Only from the Tramper Pi panel"), 403
+        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
     name = str((request.get_json(force=True) or {}).get("name", "")).strip()
     if not name:
         raise ValueError("A name, please")
@@ -1530,7 +1530,7 @@ def captive_portal():
         body, code, kind = answer
         return Response(body, status=code, mimetype=kind)
     return Response('<html><head><meta http-equiv="refresh" content="0;url=%s"></head>'
-                    '<body><a href="%s">Tramper Pi</a></body></html>' % (PORTAL_URL, PORTAL_URL),
+                    '<body><a href="%s">Kerchunk</a></body></html>' % (PORTAL_URL, PORTAL_URL),
                     status=302, headers={"Location": PORTAL_URL, "Cache-Control": "no-store"})
 
 
@@ -1542,7 +1542,7 @@ def from_the_panel_only():
     carry it) only gives the cable back"""
     if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/") and \
             request.path != "/api/link/close" and request.headers.get("X-Tramper") != "1":
-        return jsonify(ok=False, error="Only from the Tramper Pi panel"), 403
+        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
     return None
 
 
@@ -1573,7 +1573,7 @@ def map_file(name):
 
 @app.route("/manifest.json")
 def manifest():
-    return jsonify(name="Tramper Pi", short_name="Tramper Pi", start_url="/", display="standalone",
+    return jsonify(name="Kerchunk", short_name="Kerchunk", start_url="/", display="standalone",
                    background_color="#101418", theme_color="#101418",
                    icons=[{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}])
 
@@ -2121,7 +2121,7 @@ def api_memo_rec_delete(rid):
 
 @app.route("/api/memos/rec/<rid>/packet", methods=["POST"])
 def api_memo_packet(rid):
-    """Send a recording as packet data: to a station (its Tramper Pi plays it), or to anyone. Packet mode goes on for it
+    """Send a recording as packet data: to a station (its Kerchunk plays it), or to anyone. Packet mode goes on for it
     and off after, unless you had it on"""
     folder = rec_dir(rid)
     j = request.get_json(force=True) or {}
@@ -2458,7 +2458,7 @@ def api_system(action):
     if action not in ("reboot", "poweroff"):
         abort(404)
     if request.headers.get("X-Tramper") != "1":
-        return jsonify(ok=False, error="Only from the Tramper Pi panel"), 403
+        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
     _power.update(action=action, error=None, t=time.time())
     threading.Timer(1.0, power, args=(action,)).start()
     return ok()

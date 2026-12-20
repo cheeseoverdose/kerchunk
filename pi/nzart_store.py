@@ -87,7 +87,7 @@ def file_path(name):
 # --- NZART's pages ------------------------------------------------------------------------------------------------
 
 def _req(url, headers=None):
-    h = {"User-Agent": "Mozilla/5.0 (compatible; TramperPi/1.0; +https://github.com/cheeseoverdose/tramper-pi)"}
+    h = {"User-Agent": "Mozilla/5.0 (compatible; Kerchunk/1.0; +https://github.com/cheeseoverdose/kerchunk)"}
     h.update(headers or {})
     return urllib.request.Request(url, headers=h)
 

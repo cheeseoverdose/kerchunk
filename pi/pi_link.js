@@ -95,5 +95,5 @@
 		if (s && !s.closed && !s.lost) navigator.sendBeacon?.(`/api/link/close?s=${s.sid}`);
 	});
 
-	globalThis.RFOUNDRY_HOST_LINK = { name: "Tramper Pi", open: () => PiStream.open() };
+	globalThis.RFOUNDRY_HOST_LINK = { name: "Kerchunk", open: () => PiStream.open() };
 })();

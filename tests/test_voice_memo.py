@@ -69,7 +69,7 @@ class TestFormat(unittest.TestCase):
         self.assertTrue(all(f.src == ("ZL1ABC", 7) and f.dst == ("ZL2XYZ", 0) and f.kind() == "UI" for f in fs))
         self.assertTrue(all(len(voice_memo.frame(o.src, o.dst, f.info)) <= 328 for f in fs))   # the radio's buffer
         h = voice_memo.parse(fs[0].info)
-        self.assertIn("Voice memo from ZL1ABC-7, 5.0 s, Codec2 1300. The format: github.com/cheeseoverdose/tramper-pi",
+        self.assertIn("Voice memo from ZL1ABC-7, 5.0 s, Codec2 1300. The format: github.com/cheeseoverdose/kerchunk",
                       h["note"])
         self.assertEqual(voice_memo.parse(fs[-1].info)["crc"], zlib.crc32(b"".join(o.chunks)))
         again = [voice_memo.parse(ax25.decode(x).info) for x in o.again([2, 0, 2])]

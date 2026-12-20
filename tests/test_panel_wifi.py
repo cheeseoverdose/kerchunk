@@ -81,7 +81,7 @@ class TestWifi(unittest.TestCase):
         self.assertGreaterEqual(self.timers[0].delay, 1.0)
         self.timers[0].fn()                                         # then: up again under the new name
         self.assertEqual(self.nm.calls[-1], ("nmcli", "connection", "up", "tramper-hotspot"))
-        self.post("Tramper Pi \u00e9t\u00e9 \u2615")                # letters with accents, an emoji: fine
+        self.post("Kerchunk \u00e9t\u00e9 \u2615")                # letters with accents, an emoji: fine
 
     def test_not_up(self):
         self.nm.active = False                                      # no Wi-Fi for it now: renamed, not started

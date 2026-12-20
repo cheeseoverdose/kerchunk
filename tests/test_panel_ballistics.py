@@ -184,7 +184,7 @@ class TestPanelBallistics(unittest.TestCase):
         r.close()
         tls = self.get("/api/ballistics").get_json()["tls"]
         self.assertEqual(tls["fingerprint"], certs.fingerprint(tramper_pi.TLS_DIR))
-        self.assertTrue(tls["ca"].startswith("Tramper Pi "))
+        self.assertTrue(tls["ca"].startswith("Kerchunk "))
         for name in ("ca.key", "server.key"):           # never served
             self.assertEqual(self.get("/" + name).status_code, 404)
             self.assertEqual(self.get("/tls/" + name).status_code, 404)

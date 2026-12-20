@@ -279,7 +279,7 @@ class TestPanelDmr(unittest.TestCase):
 
     def test_only_from_the_panel(self):
         c = tramper_pi.app.test_client()                # a page from anywhere else: no X-Tramper
-        refused = {"ok": False, "error": "Only from the Tramper Pi panel"}
+        refused = {"ok": False, "error": "Only from the Kerchunk panel"}
         tramper_pi.dmr().set_settings({"on": True, "peer_id": 5300456})
         for method, path in (("post", "/api/dmr/send"), ("post", "/api/dmr/settings"), ("post", "/api/dmr/file"),
                              ("post", "/api/dmr/test"), ("post", "/api/dmr/test/stop"),

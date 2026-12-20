@@ -132,7 +132,7 @@ class TestCerts(unittest.TestCase):
         self.assertEqual(der[0], 0x30)          # DER: a SEQUENCE
         fp = certs.fingerprint(self.d)
         self.assertEqual(len(fp.split(":")), 32)
-        self.assertTrue(certs.ca_name(self.d).startswith("Tramper Pi "))
+        self.assertTrue(certs.ca_name(self.d).startswith("Kerchunk "))
         # Two Pis' authorities aren't one
         other = os.path.join(self.tmp.name, "other")
         certs.ensure(other, NAMES)

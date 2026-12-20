@@ -34,7 +34,7 @@ class TestPanelPacket(unittest.TestCase):
         self.assertEqual(j["settings"]["on"], False)
         self.assertIsNone(j["status"])          # no bridge running here
         self.assertEqual(j["term"], [])
-        r = self.post("/api/packet/settings", {"on": True, "unproto_via": "wide1-1", "beacon": "Tramper Pi QRV",
+        r = self.post("/api/packet/settings", {"on": True, "unproto_via": "wide1-1", "beacon": "Kerchunk QRV",
                                                "beacon_min": 30})
         self.assertEqual(r.get_json()["settings"]["unproto_via"], "WIDE1-1")
         r = self.post("/api/packet/settings", {"term_ssid": 1})

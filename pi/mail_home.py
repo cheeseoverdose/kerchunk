@@ -178,7 +178,7 @@ def fetch_new(store, st, password, connect=imap_connect):
 def outgoing(store, row, st):
     """A row the field sent, as the email that goes"""
     m = EmailMessage()
-    m["From"] = formataddr((st["name"] or "Tramper Pi", st["address"]))
+    m["From"] = formataddr((st["name"] or "Kerchunk", st["address"]))
     m["To"] = ", ".join(a for a in (row["rcpt"] or "").split(",") if a)
     m["Subject"] = re.sub(r"[\r\n]+", " ", row["subject"] or "") or "(no subject)"
     m["Date"] = formatdate(localtime=True)

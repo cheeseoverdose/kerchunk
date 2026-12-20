@@ -1,4 +1,4 @@
-# voice_memo.py - voice memos: a recording from the phone sent as packet data for another Tramper Pi, in the format
+# voice_memo.py - voice memos: a recording from the phone sent as packet data for another Kerchunk, in the format
 # below, and the memos heard put back together to play. radio_packet.py runs the Service beside packet.py's engine (the
 # same queue of frames to the radio, the same frames heard); the phone panel (tramper_pi.py) makes the recordings with
 # load_audio() and encode(). A recording can also go out on FM, the radio playing it itself (radio_voice.py).
@@ -43,7 +43,7 @@ MAX_S = 60.0                # a memo's speech, at most
 MODES = {"1300": (0, 7, 32), "700C": (1, 4, 56)}
 MODE_NAMES = {code: name for name, (code, _, _) in MODES.items()}
 HEAD = struct.Struct(">4sBcHBH")    # magic, version, kind, memo, mode, chunks: 11 bytes
-FORMAT_AT = "github.com/cheeseoverdose/tramper-pi, pi/README.md: Voice memos"
+FORMAT_AT = "github.com/cheeseoverdose/kerchunk, pi/README.md: Voice memos"
 END_WAIT_S = 15.0           # a memo heard that goes this quiet before its end: put together as far as it came
 RESEND_WAIT_S = 20.0        # the sender listens this long after its end for the station it was for to ask again
 ASK_WAIT_S = 30.0           # the station that asked waits this long for the chunks it asked for
