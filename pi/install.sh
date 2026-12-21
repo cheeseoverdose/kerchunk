@@ -21,8 +21,8 @@
 #                                                          card) and adds the station's programs (README.md: The shack
 #                                                          Pi)
 #
-# Run it again to update the programs: the Wi-Fi keeps its name and password unless given. Undo the read-only card
-# with:
+# Run it again to update the programs (or tap Update in the panel: More > The Pi > Updates): the Wi-Fi keeps its name
+# and password unless given. Undo the read-only card with:
 #     sudo raspi-config nonint disable_overlayfs && sudo reboot
 set -e
 cd "$(dirname "$0")"
@@ -76,7 +76,7 @@ echo "   listens only when the panel asks), the rangefinder's reader, and the ho
 echo "   maps)"
 install -d /opt/tramper-pi
 install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py \
-	mail_home.py rangefinder_explorer.py chrono.py rangefinder.py /opt/tramper-pi/
+	mail_home.py rangefinder_explorer.py chrono.py rangefinder.py pi_update.py /opt/tramper-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
 	mail_format.py mail_filter.py map.js codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
@@ -263,6 +263,16 @@ else
 fi
 echo "   Logs: journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -u tramper-mail -u tramper-chrono"
 echo "   -u tramper-rangefinder -f"
+
+# What it was installed with, for the panel's updates (More > The Pi > Updates: pi_update.py) to do the same; and the
+# version, known only when such an update runs this (KERCHUNK_SHA: it writes version.json after), else not known
+install -d /var/lib/tramper-pi
+# (and who ran it: an update from the panel runs it as root, and the shack Pi's Pi Connect is that user's)
+WHO=${SUDO_USER:-$(logname 2>/dev/null || true)}
+printf '{"name": "%s", "desktop": %s, "readonly": %s, "user": "%s"}\n' "$NAME" \
+	"$([ -n "$DESKTOP" ] && echo true || echo false)" "$([ -n "$READONLY" ] && echo true || echo false)" \
+	"$WHO" > /var/lib/tramper-pi/install.json
+[ -n "$KERCHUNK_SHA" ] || rm -f /var/lib/tramper-pi/version.json
 
 if [ -n "$READONLY" ]; then
 	echo "== Read-only SD card (takes effect after the reboot)"

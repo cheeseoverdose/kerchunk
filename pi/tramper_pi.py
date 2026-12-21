@@ -59,6 +59,7 @@ import mail_format as mf  # noqa: E402
 import mail_home    # noqa: E402
 import mail_store   # noqa: E402
 import packet_store  # noqa: E402
+import pi_update    # noqa: E402
 import aim          # noqa: E402
 import ball_profile  # noqa: E402
 import certs        # noqa: E402
@@ -2482,6 +2483,72 @@ def api_system(action):
     _power.update(action=action, error=None, t=time.time())
     threading.Timer(1.0, power, args=(action,)).start()
     return ok()
+
+
+# --- Updates: Kerchunk updating itself from GitHub (pi_update.py), from More > The Pi > Updates. GitHub is asked for the
+# newest at most every 10 minutes; the update runs as a unit of its own (systemd-run), so it outlives the panel, which
+# install.sh restarts on the way -------------------------------------------------------------------------------------
+
+UPDATE_UNIT = "tramper-update"
+NEWEST_S = 600
+_newest = {"at": None, "v": None, "error": None}
+
+
+def pi_newest(again=False):
+    """The newest version on GitHub ({sha, date, subject}) and why there's none, asked at most every NEWEST_S"""
+    now = time.monotonic()
+    if again or _newest["at"] is None or now - _newest["at"] > NEWEST_S:
+        try:
+            _newest.update(v=pi_update.newest(), error=None)
+        except pi_update.UpdateError as e:
+            _newest.update(error=str(e))
+        _newest["at"] = now
+    return _newest["v"], _newest["error"]
+
+
+def update_run():
+    """The last update: how it went or where it is (one said running whose unit has gone counts as failed), and the
+    end of its log when it failed"""
+    st = pi_update.status()
+    running = st.get("state") in pi_update.RUNNING
+    if running and time.time() - float(st.get("updated", 0)) > 20:
+        code, out = run("systemctl", "is-active", UPDATE_UNIT + ".service")
+        if out.strip() not in ("active", "activating"):
+            st = dict(st, state="failed", error="It stopped before it finished (did the Pi restart?)")
+            running = False
+    st["running"] = running
+    if st.get("state") == "failed":
+        st["log"] = pi_update.log_tail(15)
+    return st
+
+
+@app.route("/api/system/update", methods=["GET", "POST"])
+def api_update():
+    """GET: what is installed, the newest on GitHub (?check=1: asked again now), the last update. POST {sha}: update to
+    that version, only from the panel (X-Tramper, as for a restart)"""
+    if request.method == "POST":
+        if request.headers.get("X-Tramper") != "1":
+            return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+        sha = str((request.get_json(silent=True) or {}).get("sha") or "")
+        if sha and not pi_update.SHA.match(sha):
+            raise ValueError("A version is 7 to 40 hex digits")
+        if card_read_only():
+            raise ValueError("The SD card is read-only: an update would be gone at the next restart. Undo that first "
+                             "(the README says how)")
+        if update_run()["running"]:
+            raise ValueError("An update is running already")
+        pi_update.set_status(state="starting", sha=sha or None, subject=None, started=time.time(), finished=None,
+                             error=None)
+        code, out = run("systemd-run", "--unit=" + UPDATE_UNIT, "--collect", "--quiet", "/usr/bin/python3",
+                        os.path.join(HERE, "pi_update.py"), *(["--sha", sha] if sha else []), timeout=30)
+        if code != 0:
+            why = out or "systemd-run failed"
+            pi_update.set_status(state="failed", finished=time.time(), error="It didn't start: " + why)
+            raise ValueError("The update didn't start: " + why)
+        return ok()
+    v, err = pi_newest(request.args.get("check") == "1")
+    return jsonify(ok=True, installed=pi_update.installed(), newest=v, newest_error=err, run=update_run(),
+                   read_only=card_read_only())
 
 
 # --- Ballistics: the Sight page (sight.html, sight.js) and its aim to the radio (aim.py), the magnetic declination

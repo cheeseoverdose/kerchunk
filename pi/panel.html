@@ -1323,6 +1323,19 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note">With no internet the Pi takes the time from the radio's GPS while the programming cable is in, or from your phone when you open this page.</p>
   </div>
   <div class="card">
+    <h2>Updates</h2>
+    <div class="kv">
+      <div>Installed</div><div id="p-ver">–</div>
+      <div>Newest</div><div id="p-new">–</div>
+    </div>
+    <button class="primary wide" id="p-upd" disabled style="margin-top:12px">Update the Pi</button>
+    <p class="note" id="p-upd-st" hidden></p>
+    <pre id="p-upd-log" hidden></pre>
+    <p class="note">It needs the internet: the Pi on your router by Ethernet. It takes a few minutes, mostly the
+      system's packages. The panel goes away while it restarts, and the Pi's own Wi-Fi may too: join it again if the
+      phone drops off. The Wi-Fi's name and password stay, and so does everything kept on the Pi.</p>
+  </div>
+  <div class="card">
     <h2>Wi-Fi</h2>
     <div class="kv"><div>Name</div><div id="p-wifi">–</div></div>
     <div class="btns"><input type="text" id="p-wifi-new" maxlength="32" placeholder="A new name" autocomplete="off"
@@ -1497,6 +1510,7 @@ function go(id, quiet) {
   if (id === "s-msg") mSeg(msgSeg);
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
   if (id === "s-sum") sumLoad();
+  if (id === "s-pi") upLoad();
   if (id === "s-mailset" && window.mailSetLoad) mailSetLoad();
   if (S) drawRadioJob(S.radio);         // a cable job's card: on its own pages only
 }
@@ -3319,6 +3333,64 @@ function drawPi(p) {
   txt($("p-wifi-err"), p.wifi_error || ""); hid($("p-wifi-err"), !p.wifi_error);
   hid($("p-wifi-ro"), !p.read_only);
 }
+// --- Updates (pi_update.py): what is installed, the newest on GitHub, and updating to it. Asked when the page opens
+// and every minute on it; every 3 s while an update runs, wherever the page is, and the page reloads when it's done
+// (the new panel's own)
+const UP = { t: null, last: null, was: false };
+function verText(v) {
+  if (!v) return null;
+  const d = new Date(v.date);
+  return v.sha.slice(0, 7) + (isNaN(d) ? "" : ", " + d.toLocaleDateString(undefined, { day: "numeric", month: "short" })) +
+    ": " + v.subject;
+}
+async function upLoad(again) {
+  clearTimeout(UP.t);
+  let j;
+  try { j = await api("/api/system/update" + (again ? "?check=1" : "")); }
+  catch (e) {
+    if (UP.was) { txt($("p-upd-st"), "Installing: the panel is restarting…"); hid($("p-upd-st"), false); }
+    if (UP.was || cur === "s-pi") UP.t = setTimeout(upLoad, 4000);
+    return;
+  }
+  UP.last = j;
+  upDraw(j);
+  const r = j.run || {};
+  if (r.running || cur === "s-pi") UP.t = setTimeout(upLoad, r.running ? 3000 : 60000);
+}
+function upDraw(j) {
+  const inst = j.installed, nw = j.newest, r = j.run || {}, same = !!(inst && nw && inst.sha === nw.sha);
+  txt($("p-ver"), verText(inst) || "Not known: installed by hand");
+  txt($("p-new"), nw ? (same ? "The same: up to date" : verText(nw)) : j.newest_error || "–");
+  const b = $("p-upd");
+  b.disabled = !!(r.running || j.read_only || !nw || same);
+  txt(b, r.running ? "Updating…" : same ? "Up to date" : "Update the Pi");
+  let st = "";
+  if (r.running) st = { starting: "Starting…", checking: "Asking GitHub…",
+    downloading: "Downloading " + (r.sha || "").slice(0, 7) + "…",
+    installing: "Installing: a few minutes. The panel restarts on the way." }[r.state] || "Updating…";
+  else if (j.read_only) st = "The SD card is read-only: an update would be gone at the next restart. Undo that " +
+    "first (the README says how).";
+  else if (r.state === "failed") st = "Didn't update: " + (r.error || "it stopped");
+  else if (r.state === "done" && r.finished && Date.now() / 1000 - r.finished < 3600)
+    st = "Updated to " + (r.sha || "").slice(0, 7) + " " + ago(Date.now() / 1000 - r.finished) + ".";
+  txt($("p-upd-st"), st); hid($("p-upd-st"), !st);
+  $("p-upd-st").className = "note" + (!r.running && (r.state === "failed" || j.read_only) ? " warn" : "");
+  const log = !r.running && r.state === "failed" && r.log && r.log.length ? r.log.join("\n") : "";
+  txt($("p-upd-log"), log); hid($("p-upd-log"), !log);
+  if (UP.was && !r.running && r.state === "done") { location.reload(); return; }     // the new panel's page
+  UP.was = !!r.running;
+}
+$("p-upd").onclick = async () => {
+  const nw = UP.last && UP.last.newest;
+  if (!nw) return;
+  if (!await ask("Update the Pi to " + nw.sha.slice(0, 7) + "? It takes a few minutes: the panel restarts on the " +
+    "way, and the Pi's Wi-Fi may too.", "Update")) return;
+  try {
+    await api("/api/system/update", { body: { sha: nw.sha } });
+    UP.was = true;
+    upLoad();
+  } catch (e) { toast(e.message); }
+};
 $("p-wifi-go").onclick = async () => {
   const name = $("p-wifi-new").value.trim();
   if (!name) { toast("Type the new name first"); return; }

@@ -80,7 +80,8 @@ curl -L https://github.com/cheeseoverdose/kerchunk/archive/refs/heads/main.tar.g
 sudo sh kerchunk-main/pi/install.sh
 ```
 
-Run the same two lines again to update it.
+Run the same two lines again to update it, or tap **Update the Pi** in the
+panel (More > The Pi > Updates).
 
 On a desktop Pi 5 in the shack instead (it keeps its desktop, gets Raspberry Pi
 Connect and the station's programs, and leaves the other radios on USB alone),

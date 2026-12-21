@@ -172,6 +172,19 @@ the phone drops off: join the new name (the password stays the same), then open
 tramper.local again. An update keeps the new name. On a card made read-only
 (`--readonly`) it lasts only until the Pi restarts: the page says so.
 
+**Updates from the phone:** More > The Pi > **Updates** shows the version
+installed and the newest on GitHub, and **Update the Pi** does what the two
+GitHub lines do, with the Pi on the internet by its Ethernet cable. It takes a
+few minutes, mostly the system's packages. The panel goes away while it
+restarts and the page comes back by itself; the Pi's Wi-Fi may restart too, so
+join it again if the phone drops off. It keeps the Wi-Fi's name and password
+and everything kept on the Pi, and the shack Pi updates as itself (its name,
+`--desktop`). A card made read-only (`--readonly`) isn't updated from the
+panel: what it installed would be gone at the next restart. After an install
+by hand the version shows as not known until the panel's first update. What
+the install said: `/var/lib/tramper-pi/update/log.txt` (the panel shows its end
+when it fails), and `journalctl -u tramper-update`.
+
 ## The shack Pi: a Pi 5 with its desktop
 
 The same programs can run on a desktop Pi in the shack, beside the station's
