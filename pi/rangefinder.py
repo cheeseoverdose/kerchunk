@@ -9,11 +9,15 @@
 #   f5 02 78 04 is 63.2 m, +4°
 #
 # It advertises (as "Helix 1.5K", with Element's service 6e40f1fa-0000-8000-e0a9-e50e24dcca9e) only while it is on.
-# As a service (tramper-rangefinder.service) this looks for it whenever it isn't connected, connects as soon as it
-# hears it (no pairing), and keeps:
+# While it is connected it never switches itself off (its screen timeout, set in the Element Ballistics app, waits),
+# and let go after that timeout has passed it switches off at once. As a service (tramper-rangefinder.service) this
+# looks for it whenever it isn't connected, connects as soon as it hears it (no pairing), and lets go of it 30 s
+# after the last ranging. Still heard 8 s later, its timeout is longer: connected again, and let go again 30 s on.
+# It keeps:
 #
-#   /run/tramper-rangefinder/status.json    what it is doing (looking, connecting, connected), the rangefinder, its
-#                                           last reading and how many came; rewritten on a change and every 15 s
+#   /run/tramper-rangefinder/status.json    what it is doing (looking, connecting, connected, resting: let go so it
+#                                           can switch off), the rangefinder, its last reading and how many came;
+#                                           rewritten on a change and every 15 s
 #
 # which the panel takes as the bridge's "rangefinder" (tramper_pi.py, aim.rangefinder_connected).
 #
@@ -22,13 +26,15 @@
 #
 # It only ever reads the rangefinder: it asks for its notifications and never writes to it. It holds the rangefinder
 # while connected, so the Element Ballistics app and rangefinder_explorer.py can't have it then: stop the service
-# first (sudo systemctl stop tramper-rangefinder).
+# first (sudo systemctl stop tramper-rangefinder). Stopped, it lets go of the rangefinder before it ends: BlueZ would
+# otherwise keep the link up after it has gone, and the rangefinder stays connected (and awake).
 
 import argparse
 import asyncio
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -44,12 +50,18 @@ READING = 0xF5              # a ranging's first byte
 RUN = os.environ.get("RANGEFINDER_RUN", "/run/tramper-rangefinder")
 CONNECT_S = 10.0            # a connection's time to come up
 RETRY_S = 3.0               # between tries to connect
+IDLE_S = 30.0               # let go this long after the last ranging (or the connection, without one)
+STILL_ON_S = 8.0            # ... and still heard this long after: still on, connected again
+QUIET_S = 10.0              # ... unheard this long: it switched itself off
 BEAT_S = 15.0               # the status file rewritten at least this often: the panel takes an older one as stale
 TICK = 0.5
 
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+clock = time.monotonic      # the reader's waits (the tests set their own)
 
 
 def parse(data):
@@ -102,6 +114,13 @@ class Status:
         except OSError:
             pass
 
+    def gone(self):
+        """Stopped: no file, so the panel says at once that the reader isn't running"""
+        try:
+            os.remove(os.path.join(self.folder, "status.json"))
+        except OSError:
+            pass
+
 
 def bluetooth_on():
     """On Linux: unblock and power the adapter"""
@@ -129,8 +148,17 @@ class Reader:
         self.scanner = None
         self.retry = 0.0
         self.count = 0
+        self.used = 0.0             # the last ranging, or the connection (clock())
+        self.rest = None            # let go to switch itself off: {addr, since, heard}
 
     def advert(self, dev, adv):
+        if self.rest is not None and dev.address == self.rest["addr"]:
+            now = clock()
+            self.rest["heard"] = now
+            if now - self.rest["since"] < STILL_ON_S:
+                return                  # switching itself off
+            self.rest = None            # still on: its timeout is longer than IDLE_S, so connected again
+            log("Still on: connecting again")
         if self.task is None and is_rangefinder(dev, adv, self.address):
             self.found = (dev, getattr(adv, "local_name", None) or dev.name or "Rangefinder")
 
@@ -143,6 +171,7 @@ class Reader:
             log("A ranging without a range (%+d°): not sent" % p["incline"])
             return
         self.count += 1
+        self.used = clock()
         last = {"t": round(time.time(), 1), "range_m": p["range_m"], "incline": p["incline"]}
         try:
             self.send(p["range_m"], p["incline"])
@@ -161,7 +190,13 @@ class Reader:
             await client.start_notify(NUS_TX, lambda _sender, data: self.reading(data))
             self.status(state="connected", connected=True, error=None)
             log("Connected: each ranging goes to the radio")
+            self.used = clock()
             while client.is_connected:
+                if clock() - self.used >= IDLE_S:
+                    # Connected, it wouldn't switch itself off: let go
+                    self.rest = {"addr": dev.address, "since": clock(), "heard": clock()}
+                    log("No ranging for %d s: let go so it can switch itself off" % IDLE_S)
+                    return
                 await asyncio.sleep(TICK)
             log("Link lost")
         finally:
@@ -182,23 +217,43 @@ class Reader:
                 pass
 
     async def step(self):
+        now = clock()
         if self.task is not None and self.task.done():
             e = None if self.task.cancelled() else self.task.exception()
             self.task = None
-            self.retry = time.monotonic() + RETRY_S
+            self.retry = now + RETRY_S
             if e is not None:
                 log("Rangefinder:", e)
-            self.status(state="looking", connected=False, error=None if e is None else str(e))
+            self.status(state=self.idle(), connected=False, error=None if e is None else str(e))
+        if self.rest is not None and now - self.rest["heard"] >= QUIET_S:
+            self.rest = None
+            log("It's off: connecting again when it's switched on")
         if self.task is None:
-            if self.found is not None and time.monotonic() >= self.retry:
+            if self.found is not None and now >= self.retry:
                 dev, name = self.found
                 self.found = None
                 await self.scan(False)          # BlueZ connects better without its own scan running
                 self.task = asyncio.create_task(self.session(dev, name))
             else:
                 await self.scan(True)
-                self.status(state="looking", connected=False)
+                self.status(state=self.idle(), connected=False)
         self.status.beat()
+
+    def idle(self):
+        """What it does without a connection: rests (let go so it can switch off), else looks"""
+        return "resting" if self.rest is not None else "looking"
+
+    async def close(self):
+        """Stopping: the connection ended (its session disconnects the rangefinder) and the scan stopped"""
+        t, self.task = self.task, None
+        if t is not None:
+            t.cancel()
+            try:
+                await t
+            except BaseException:       # its cancellation, or whatever ended it
+                pass
+        await self.scan(False)
+        self.status.gone()
 
     async def run(self):
         bluetooth_on()
@@ -216,15 +271,27 @@ class Reader:
             await asyncio.sleep(TICK)
 
 
+async def serve(reader):
+    """The reader till systemd stops it (SIGTERM) or Ctrl-C: then it lets go of the rangefinder before it ends"""
+    loop = asyncio.get_running_loop()
+    me = asyncio.current_task()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, me.cancel)
+    try:
+        await reader.run()
+    except asyncio.CancelledError:
+        pass
+    finally:
+        await reader.close()
+        log("Stopped")
+
+
 def main():
     ap = argparse.ArgumentParser(description="A Bluetooth rangefinder's rangings to the radio's ballistic calculator")
     ap.add_argument("--address", help="that rangefinder's Bluetooth address only")
     a = ap.parse_args()
     import bleak
-    try:
-        asyncio.run(Reader(bleak, Status(), a.address).run())
-    except KeyboardInterrupt:
-        pass
+    asyncio.run(serve(Reader(bleak, Status(), a.address)))
 
 
 if __name__ == "__main__":

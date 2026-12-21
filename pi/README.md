@@ -1086,10 +1086,17 @@ along the line of sight, meters. Any of them may be empty, not all.
 Element Optics' **HELIX 1500** goes straight to the radio: switch it on near
 the Pi and range a target, and the radio says "From the rangefinder: 63 m, +4°"
 and takes both into its calculator. The Pi connects by itself a few seconds
-after the rangefinder switches on (nothing to pair) and lets go when it
-switches off. More > Ballistics shows it under **Rangefinder** on the Sight's
-card, with its last ranging. While it's connected, its angle is the one the
-radio takes: the Sight sends only its bearing.
+after the rangefinder switches on (nothing to pair). More > Ballistics shows it
+under **Rangefinder** on the Sight's card, with its last ranging. While it's
+connected, its angle is the one the radio takes: the Sight sends only its
+bearing.
+
+While anything is connected to it, the HELIX never switches itself off. So the
+Pi lets go of it 30 seconds after the last ranging, and it then switches off by
+its own screen timeout (set in the Element Ballistics app), straight away if
+that has passed. If its timeout is longer it stays on, and the Pi connects
+again until the next 30 seconds without a ranging. A ranging in the few seconds
+the Pi isn't connected doesn't reach the radio: range again.
 
 Its display can show what you like: in LOS or HCD, metres or yards, it sends
 the same, the straight-line distance in metres (to the tenth) and the angle
@@ -1097,7 +1104,9 @@ the same, the straight-line distance in metres (to the tenth) and the angle
 
 While the Pi holds it, the Element Ballistics app and a HYPR-7 can't connect to
 it. `sudo systemctl stop tramper-rangefinder` lets it go until the Pi restarts
-(or `sudo systemctl start tramper-rangefinder`).
+(or `sudo systemctl start tramper-rangefinder`). If the rangefinder ever stays
+on with the reader stopped, `bluetoothctl disconnect` with its address lets it
+go.
 
 The Pi's side is `rangefinder.py`, a service (`tramper-rangefinder`). What the
 HELIX sends was found with the explorer below (its firmware 3.0): each ranging

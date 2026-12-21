@@ -1450,6 +1450,7 @@ function lrfText(rf) {
   if (!rf || !rf.state) return "The Pi's reader isn't running: update the Pi (More > The Pi)";
   const name = rf.device || "the rangefinder";
   if (rf.state === "connecting") return "Connecting to " + name;
+  if (rf.state === "resting") return name + ": let go after 30 s without a ranging, so it can switch off";
   if (rf.state !== "connected") return "Looking for it: switch it on near the Pi";
   const l = rf.last;
   if (!l) return name + ", connected: range a target";

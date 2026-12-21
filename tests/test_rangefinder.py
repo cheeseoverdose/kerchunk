@@ -10,6 +10,7 @@
 import asyncio
 import json
 import os
+import signal
 import sys
 import tempfile
 import types
@@ -227,6 +228,83 @@ class TestReader(unittest.TestCase):
             st = self.status()
             self.assertEqual((st["state"], st["connected"], st["error"]), ("looking", False, "timed out"))
             self.assertTrue(Scanner.made[-1].running)
+        asyncio.run(go())
+
+    def test_idle(self):
+        """Connected, it never switches itself off: let go 30 s after the last ranging; still on 8 s later,
+        connected again; quiet, off till it's switched on again"""
+        async def go():
+            now = [1000.0]
+
+            def heard():
+                Scanner.made[-1].cb(Dev("E4:1D:B2:0B:57:9F", "Helix 1.5K"), Adv(local_name="Helix 1.5K"))
+            with mock.patch.object(rangefinder, "clock", lambda: now[0]):
+                await self.rd.step()
+                heard()
+                await self.rd.step()
+                await self.settle()
+                cl = Client.made[-1]
+                self.assertTrue(cl.is_connected)
+                # A ranging keeps it: 30 s from that one
+                now[0] += rangefinder.IDLE_S - 10
+                cl.notify[rangefinder.NUS_TX](None, bytearray.fromhex("f5 02 78 04"))
+                now[0] += rangefinder.IDLE_S - 10
+                await self.settle()
+                self.assertTrue(cl.is_connected)
+                now[0] += 20
+                await self.settle()
+                self.assertFalse(cl.is_connected)       # let go
+                await self.rd.step()
+                st = self.status()
+                self.assertEqual((st["state"], st["connected"], st["readings"]), ("resting", False, 1))
+                self.assertTrue(Scanner.made[-1].running)
+                # Heard as it switches itself off: left alone, past the wait between tries too
+                now[0] += 4
+                heard()
+                await self.rd.step()
+                self.assertIsNone(self.rd.task)
+                self.assertEqual(self.status()["state"], "resting")
+                # Then quiet: it's off. On again: connected again
+                now[0] += rangefinder.QUIET_S
+                await self.rd.step()
+                self.assertEqual(self.status()["state"], "looking")
+                heard()
+                await self.rd.step()
+                await self.settle()
+                self.assertEqual(len(Client.made), 2)
+                cl = Client.made[-1]
+                self.assertTrue(cl.is_connected)
+                self.assertEqual(self.status()["state"], "connected")
+                # Its own timeout longer than the minute: still heard 8 s after the let-go, so connected again
+                now[0] += rangefinder.IDLE_S
+                await self.settle()
+                self.assertFalse(cl.is_connected)
+                await self.rd.step()
+                now[0] += rangefinder.STILL_ON_S
+                heard()
+                self.assertIsNone(self.rd.rest)
+                await self.rd.step()
+                await self.settle()
+                self.assertEqual(len(Client.made), 3)
+                self.assertTrue(Client.made[-1].is_connected)
+        asyncio.run(go())
+
+    def test_stopped(self):
+        """Stopped (systemd's SIGTERM): the rangefinder let go before it ends, else BlueZ keeps the link and it stays
+        on; the status file gone"""
+        async def go():
+            t = asyncio.ensure_future(rangefinder.serve(self.rd))
+            await self.settle()
+            Scanner.made[-1].cb(Dev("E4:1D:B2:0B:57:9F", "Helix 1.5K"), Adv(local_name="Helix 1.5K"))
+            await self.settle()
+            cl = Client.made[-1]
+            self.assertTrue(cl.is_connected)
+            self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "status.json")))
+            os.kill(os.getpid(), signal.SIGTERM)
+            await asyncio.wait_for(t, 5)
+            self.assertFalse(cl.is_connected)
+            self.assertFalse(Scanner.made[-1].running)
+            self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "status.json")))
         asyncio.run(go())
 
     def test_one_asked_for(self):
