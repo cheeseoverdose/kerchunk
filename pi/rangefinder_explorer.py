@@ -14,8 +14,7 @@
 #    for its notifications.
 # 3. Range a target, then type what the rangefinder showed, the range and the angle ("412.5 -8"): it looks for those
 #    numbers in what came in, in the usual encodings, and after a few targets says where they are.
-# Everything goes to the screen and to a file: /var/lib/tramper-pi/rangefinder on the Pi (the panel's More >
-# Ballistics has it to download), else here.
+# Everything goes to the screen and to a file: in /var/lib/tramper-pi/rangefinder on the Pi, else here.
 #
 # Close the Element Ballistics app on your phone first (or turn the phone's Bluetooth off) and keep a HYPR-7 off: a
 # rangefinder may take one connection at a time.
@@ -435,7 +434,7 @@ async def run(a):
         ex.report(final=True)
         log("INFO", "the recording: %s" % path)
         log.close()
-        print("\nSend me that file (More > Ballistics on the panel has it to download), or paste the FOUND lines.")
+        print("\nSend on the FOUND lines, or the whole recording (above).")
 
 
 async def connected(a, ex, console, log):

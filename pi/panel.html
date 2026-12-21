@@ -973,11 +973,6 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <a href="#" data-go="s-chrono"><svg class="ic" viewBox="0 0 24 24"><path d="M4 16h10M14 12l5 4-5 4"/><path d="M6 12a6 6 0 0 1 12 0"/><path d="M12 6v2"/></svg><span class="grow">Chronograph</span><span class="val" id="b-chrono"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
-  <div class="card" id="b-rf" hidden>
-    <h2>Rangefinder tests</h2>
-    <p class="note" style="margin-top:0">What rangefinder_explorer.py recorded on the Pi: download one to send on.</p>
-    <div class="rows" id="b-rf-list" style="padding:0"></div>
-  </div>
   <div class="card">
     <h2>Set up a phone for the Sight</h2>
     <p class="note" style="margin-top:0">A phone gives a page its camera and motion sensors only over HTTPS, so the Pi
@@ -4366,21 +4361,6 @@ async function ballLoad() {
     Math.abs(j.declination).toFixed(1) + "° " + (j.declination >= 0 ? "east" : "west") + " where the radio is");
   txt($("b-last"), !a ? "Nothing yet" : a.error ? a.error : a.sent ? "Sent to the radio " + ago(Date.now() / 1000 - a.sent) :
     "Waiting for the radio");
-  const recs = j.recordings || [];
-  hid($("b-rf"), !recs.length);
-  const key = recs.map(r => r.name + r.size).join();
-  if (key !== $("b-rf-list").dataset.key) {
-    $("b-rf-list").dataset.key = key;
-    $("b-rf-list").replaceChildren(...recs.map(r => {
-      const el = document.createElement("a");
-      el.href = "/rangefinder/" + encodeURIComponent(r.name);
-      el.setAttribute("download", r.name);
-      const name = document.createElement("span"); name.className = "grow"; name.textContent = r.name;
-      const val = document.createElement("span"); val.className = "val"; val.textContent = Math.max(1, Math.round(r.size / 1024)) + " KB";
-      el.append(name, val);
-      return el;
-    }));
-  }
 }
 
 // --- Status ---

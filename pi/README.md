@@ -1143,8 +1143,8 @@ are. It never writes to the rangefinder, only asks for its notifications.
 4. Range five or so targets at different distances, some uphill and some down.
    After each, type the range and the angle it showed, e.g. `412.5 -8`, and
    Enter. `q` and Enter to finish.
-5. The FOUND lines say where they are. The recording is in More > Ballistics >
-   Rangefinder tests on the panel: send it on, and the reader can be written.
+5. The FOUND lines say where they are. Send them on (the whole recording is
+   kept in `/var/lib/tramper-pi/rangefinder`), and the reader can be written.
 
 If nothing comes when you range, try once more with `--pair` (pairs first); the
 recording still shows what the rangefinder offers, which says what to try next.

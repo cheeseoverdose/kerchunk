@@ -192,23 +192,6 @@ class TestPanelBallistics(unittest.TestCase):
         self.assertEqual(r.status_code, 403)
         self.assertIsNone(aim.peek())
 
-    def test_recordings(self):
-        self.assertEqual(self.get("/api/ballistics").get_json()["recordings"], [])
-        os.makedirs(tramper_pi.RF_DIR, exist_ok=True)
-        for name, text in (("explore-20261218-101500.txt", "older"), ("explore-20261218-104200.txt", "FOUND Range"),
-                           ("notes.txt", "not one of them")):
-            with open(os.path.join(tramper_pi.RF_DIR, name), "w") as f:
-                f.write(text)
-        recs = self.get("/api/ballistics").get_json()["recordings"]
-        self.assertEqual([r["name"] for r in recs], ["explore-20261218-104200.txt", "explore-20261218-101500.txt"])
-        r = self.get("/rangefinder/explore-20261218-104200.txt")
-        self.assertEqual((r.status_code, r.data), (200, b"FOUND Range"))
-        self.assertIn("attachment", r.headers["Content-Disposition"])
-        r.close()
-        for bad in ("notes.txt", "explore-20261218-999999.txt", "..%2Fstatus.json", "explore-20261218-104200.txt.bak"):
-            self.assertEqual(self.get("/rangefinder/" + bad).status_code, 404, bad)
-        shutil.rmtree(tramper_pi.RF_DIR)
-
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_certificate(self):
         self.assertEqual(self.get("/tramper-ca.crt").status_code, 404)        # not made yet

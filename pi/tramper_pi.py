@@ -2556,23 +2556,6 @@ def api_update():
 
 TLS_DIR = os.path.join(DATA, "tls")
 _tls = {"on": False, "port": None, "error": None, "ctx": None, "mtime": 0.0}
-RF_DIR = os.path.join(DATA, "rangefinder")     # rangefinder_explorer.py's recordings, to download and send on
-RF_NAME = re.compile(r"^explore-\d{8}-\d{6}\.txt$")
-
-
-def rf_recordings():
-    """The explorer's recordings, newest first (ten at most): [{name, size, time}]"""
-    try:
-        names = [n for n in os.listdir(RF_DIR) if RF_NAME.match(n)]
-    except OSError:
-        return []
-    out = []
-    for n in sorted(names, reverse=True)[:10]:
-        st = os.stat(os.path.join(RF_DIR, n))
-        out.append({"name": n, "size": st.st_size, "time": st.st_mtime})
-    return out
-
-
 def radio_fix():
     """Where the radio is, from its last fix the GPS copy read: (lat, lon), or None"""
     fix = ((bridge_status().get("gps") or {}).get("info") or {}).get("fix")
@@ -2634,13 +2617,6 @@ def tls_ca():
                              "Cache-Control": "no-store"})
 
 
-@app.route("/rangefinder/<name>")
-def rf_recording(name):
-    if not RF_NAME.match(name) or not os.path.exists(os.path.join(RF_DIR, name)):
-        abort(404)
-    return send_from_directory(RF_DIR, name, mimetype="text/plain", as_attachment=True, max_age=0)
-
-
 def part(what, fn, default=None):
     """One part of a page's answer, or `default` when working it out failed (said in the log): the rest of the page
     still shows. A ValueError is the request's own fault, and goes back as one"""
@@ -2672,7 +2648,6 @@ def api_ballistics():
                    radio={"answering": radio is not None, "takes_aims": bool(radio and radio.get("aims")),
                           "cable": st.get("cable"), "service": st.get("service")},
                    tls=part("HTTPS", tls_info, {"on": _tls["on"], "port": _tls["port"], "error": None}),
-                   recordings=part("The rangefinder's recordings", rf_recordings, []),
                    chrono=part("The chronograph", chrono_summary))
 
 
