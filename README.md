@@ -34,6 +34,8 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   the angle up or down to it and its bearing to the radio's ballistic
   calculator (a rangefinder's angle instead, once one is connected). See
   [pi/README.md](pi/README.md#ballistics).
+- **A Bluetooth rangefinder** (Element Optics HELIX 1500): each ranging's
+  distance and angle straight into the radio's calculator.
 - **A radar chronograph** (FX Pocket Chronograph Pro, D1, V2) heard over
   Bluetooth: the string's shots, average, SD and spread on the phone, and its
   average into the radio's Velocity with one tap.

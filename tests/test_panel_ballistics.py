@@ -3,7 +3,8 @@
 # the Pi's certificate authority for the phone, what the pages read (the declination where the phone or the radio is,
 # whether the radio takes aims, a rangefinder, HTTPS), and an aim from the phone: its bearing made true by the
 # declination where the phone is, or where the radio is, magnetic with neither; its angle left out while a rangefinder
-# is connected; what is refused; and nothing sent but from the panel's page. And the settings page: the profile
+# is connected (the reader's own status taken as the bridge's); what is refused; and nothing sent but from the panel's
+# page. And the settings page: the profile
 # described and the radio's values, kept for the radio off the cable; a change checked and queued, or refused. Its
 # saved profiles: each slot's name and what it is, the one in use and whether it changed, kept for the radio off the
 # cable; an operation checked and queued, or refused; the long poll answering when they move.
@@ -124,6 +125,43 @@ class TestPanelBallistics(unittest.TestCase):
         j = self.post({"magnetic": 67.04, "incline": 3.6}).get_json()       # no fix, no phone position
         self.assertEqual((j["ref"], j["bearing"], j["declination"]), ("M", 67.0, None))
         self.assertEqual(aim.peek()["ref"], "M")
+
+    def test_rangefinder_reader(self):
+        """The reader's status (rangefinder.py) is the bridge's "rangefinder": connected, its angle is the radio's"""
+        rf_run = os.path.join(TMP.name, "rf-run")
+        os.makedirs(rf_run, exist_ok=True)
+        p = mock.patch.object(tramper_pi, "RF_RUN", rf_run)
+        p.start()
+        self.addCleanup(p.stop)
+
+        def reader(updated=None, **st):
+            st["updated"] = time.time() if updated is None else updated
+            with open(os.path.join(rf_run, "status.json"), "w") as f:
+                json.dump(st, f)
+            tramper_pi._bridge_cache = (0.0, None)
+        last = {"t": time.time() - 30, "range_m": 63.2, "incline": 4}
+        reader(state="connected", connected=True, device="Helix 1.5K", addr="E4:1D:B2:0B:57:9F", last=last,
+               readings=1, error=None)
+        j = self.get("/api/ballistics").get_json()
+        self.assertTrue(j["rangefinder"])
+        self.assertEqual((j["rf"]["device"], j["rf"]["last"]["range_m"]), ("Helix 1.5K", 63.2))
+        self.assertTrue(tramper_pi.bridge_status()["rangefinder"]["connected"])     # the More page's too
+        j = self.post({"magnetic": 120.0, "incline": 8.0}).get_json()
+        self.assertEqual((j["angle_from"], j["incline"]), ("rangefinder", None))
+        # Looking for it: the phone's angle again
+        reader(state="looking", connected=False, device=None)
+        j = self.get("/api/ballistics").get_json()
+        self.assertFalse(j["rangefinder"])
+        self.assertEqual(j["rf"]["state"], "looking")
+        self.assertEqual(self.post({"magnetic": 120.0, "incline": 8.0}).get_json()["angle_from"], "phone")
+        # A status the reader stopped rewriting: it isn't running
+        reader(state="connected", connected=True, updated=time.time() - 120)
+        j = self.get("/api/ballistics").get_json()
+        self.assertFalse(j["rangefinder"])
+        self.assertIsNone(j["rf"])
+        os.remove(os.path.join(rf_run, "status.json"))
+        tramper_pi._bridge_cache = (0.0, None)
+        self.assertIsNone(self.get("/api/ballistics").get_json()["rf"])
 
     def test_rangefinder_takes_the_angle(self):
         bridge(fix=HAMILTON, rangefinder=True)

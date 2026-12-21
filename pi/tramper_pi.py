@@ -212,8 +212,28 @@ def bridge_status():
     r = st.get("reading")
     if r and time.time() - r.get("time", 0) > 600:
         st["reading"] = None            # as the radio does: a reading 10 minutes old is no reading
+    rf = rangefinder_status()
+    if rf:
+        st["rangefinder"] = rf          # the rangefinder's reader, a service of its own (aim.rangefinder_connected)
     _bridge_cache = (time.monotonic(), st)
     return dict(st)
+
+
+RF_RUN = os.environ.get("RANGEFINDER_RUN", "/run/tramper-rangefinder")
+RF_STALE_S = 45                         # the reader rewrites its status every 15 s: older, it isn't running
+
+
+def rangefinder_status():
+    """What the rangefinder's reader (rangefinder.py) says it is doing: looking, connecting or connected, the
+    rangefinder, its last reading; {} when it isn't running"""
+    try:
+        with open(os.path.join(RF_RUN, "status.json")) as f:
+            st = json.load(f)
+        if time.time() - float(st.get("updated", 0)) > RF_STALE_S:
+            return {}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+    return st
 
 
 def weather_caption():
@@ -2575,13 +2595,13 @@ def chrono_summary():
 @app.route("/api/ballistics")
 def api_ballistics():
     """For the Ballistics page and the Sight page: the declination (at ?lat=&lon=, the phone's, or where the radio is),
-    whether the radio takes aims, the last aim and what came of it, HTTPS, the chronograph's string"""
+    whether the radio takes aims, the last aim and what came of it, the rangefinder, HTTPS, the chronograph's string"""
     lat, lon = request.args.get("lat", type=float), request.args.get("lon", type=float)
     d, src = part("The declination", lambda: declination(lat, lon), (None, None))
     st = bridge_status()
     radio = (st.get("gps") or {}).get("radio")
     return jsonify(ok=True, declination=d, declination_from=src, aim=st.get("aim"),
-                   rangefinder=aim.rangefinder_connected(st),
+                   rangefinder=aim.rangefinder_connected(st), rf=st.get("rangefinder") or None,
                    radio={"answering": radio is not None, "takes_aims": bool(radio and radio.get("aims")),
                           "cable": st.get("cable"), "service": st.get("service")},
                    tls=part("HTTPS", tls_info, {"on": _tls["on"], "port": _tls["port"], "error": None}),

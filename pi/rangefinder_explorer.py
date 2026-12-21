@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 # rangefinder_explorer.py - find out what a Bluetooth LE rangefinder sends, so the Pi can take its range and angle for
-# the radio's ballistic calculator (first: the Element Optics TITAN 3K, whose Bluetooth isn't published). Run it on
-# the Pi, the rangefinder switched on beside it:
+# the radio's ballistic calculator (Element Optics' HELIX 1500 was found out so, and rangefinder.py reads it; their
+# TITAN 3K's Bluetooth isn't published either). Run it on the Pi, the rangefinder switched on beside it, and the Pi's
+# own reader stopped (it holds a rangefinder it knows while connected):
 #
+#   sudo systemctl stop tramper-rangefinder
 #   sudo python3 /opt/tramper-pi/rangefinder_explorer.py
+#   sudo systemctl start tramper-rangefinder             (afterwards)
 #
 # 1. It lists the Bluetooth LE devices it hears for 15 seconds: pick the rangefinder.
 # 2. It connects (if the rangefinder asks to pair, type the code it shows), lists its services and characteristics,
@@ -35,7 +38,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ble_agent  # noqa: E402
 
-HINTS = ("titan", "element", "elm", "lrf", "range", "rf")      # names a rangefinder may advertise
+HINTS = ("titan", "helix", "element", "elm", "lrf", "range", "rf")     # names a rangefinder may advertise
 YARD = 0.9144
 OUT_DIR = "/var/lib/tramper-pi/rangefinder"
 
@@ -444,7 +447,8 @@ async def connected(a, ex, console, log):
             client = BleakClient(getattr(a, "device", None) or a.address, timeout=30.0)
             await client.connect()
         except Exception as e:
-            log("INFO", "no connection: %s. Is it on, near, and not connected to the app or a HYPR-7?" % e)
+            log("INFO", "no connection: %s. Is it on, near, and not connected to the app, a HYPR-7 or the Pi's own "
+                "reader (sudo systemctl stop tramper-rangefinder)?" % e)
             return
         try:
             log("INFO", "connected, MTU %s" % getattr(client, "mtu_size", "?"))

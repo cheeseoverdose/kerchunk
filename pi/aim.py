@@ -84,8 +84,8 @@ def put(source, bearing, ref, incline, range_m=None, spool=None):
 
 
 def rangefinder_connected(status):
-    """A rangefinder is connected (the cable owner's status, its "rangefinder" part: a reader for one sets it): its
-    angle is then the one the radio takes, the phone's is left out"""
+    """A rangefinder is connected (the bridge's status as the panel reads it, its "rangefinder" part: the reader's,
+    rangefinder.py): its angle is then the one the radio takes, the phone's is left out"""
     rf = (status or {}).get("rangefinder") or {}
     return bool(rf.get("connected"))
 

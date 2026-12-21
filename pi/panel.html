@@ -956,13 +956,14 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="card">
     <h2>Sight</h2>
     <p class="note" style="margin-top:0">Your phone's camera with a reticle: aim at the target and send the angle up or
-      down to it and its bearing to the radio's ballistic calculator. A rangefinder connected to the Pi gives the angle
-      instead, whenever there is one.</p>
+      down to it and its bearing to the radio's ballistic calculator. A rangefinder connected to the Pi gives the
+      range and the angle instead, whenever there is one.</p>
     <a class="btn primary wide" id="b-sight" href="#">Open the Sight</a>
     <p class="note warn" id="b-https" hidden></p>
     <div class="kv" style="margin-top:12px">
       <div>Radio</div><div id="b-radio">–</div>
       <div>Angle from</div><div id="b-angle">–</div>
+      <div>Rangefinder</div><div id="b-lrf">–</div>
       <div>Declination</div><div id="b-decl">–</div>
       <div>Last sent</div><div id="b-last">–</div>
     </div>
@@ -1431,6 +1432,19 @@ function ask(text, okText, danger) {
     s.hidden = false; no.focus();
   });
 }
+// The rangefinder's reader (rangefinder.py): what it is doing, and its last ranging
+function lrfText(rf) {
+  if (!rf || !rf.state) return "The Pi's reader isn't running: update the Pi (More > The Pi)";
+  const name = rf.device || "the rangefinder";
+  if (rf.state === "connecting") return "Connecting to " + name;
+  if (rf.state !== "connected") return "Looking for it: switch it on near the Pi";
+  const l = rf.last;
+  if (!l) return name + ", connected: range a target";
+  const deg = (l.incline > 0 ? "+" : l.incline < 0 ? "−" : "") + Math.abs(l.incline) + "°";
+  return name + ": " + l.range_m.toFixed(1) + " m, " + deg + ", " + ago(Date.now() / 1000 - l.t) +
+    (l.error ? " (not sent: " + l.error + ")" : "");
+}
+
 function ago(sec) { sec = Math.max(0, Math.round(sec));
   return sec < 60 ? sec + " s ago" : sec < 3600 ? Math.round(sec / 60) + " min ago" : Math.round(sec / 3600) + " h ago"; }
 function dur(sec) { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
@@ -4274,6 +4288,7 @@ async function ballLoad() {
     "Not answering on the cable" : "No programming cable") : r.takes_aims ? "Ready" :
     "Its firmware doesn't take aims yet: update it (More > Firmware)");
   txt($("b-angle"), j.rangefinder ? "The rangefinder (connected)" : "The phone (no rangefinder connected)");
+  txt($("b-lrf"), lrfText(j.rf));
   txt($("b-decl"), j.declination == null ? "Unknown until the radio has a GPS fix, or the phone gives its position" :
     Math.abs(j.declination).toFixed(1) + "° " + (j.declination >= 0 ? "east" : "west") + " where the radio is");
   txt($("b-last"), !a ? "Nothing yet" : a.error ? a.error : a.sent ? "Sent to the radio " + ago(Date.now() / 1000 - a.sent) :

@@ -913,8 +913,9 @@ Pi takes turns.
 ## Ballistics
 
 **More > Ballistics** has what the radio's ballistic calculator gets from the
-Pi: the **Sight**, its **Settings**, the **Chronograph**, and the **Weather
-station** (the Kestrel DROP).
+Pi: the **Sight**, its **Settings**, the **Chronograph**, the **Weather
+station** (the Kestrel DROP), and a Bluetooth **rangefinder**'s rangings (see
+[The rangefinder](#the-rangefinder)).
 
 ### Settings
 
@@ -1029,10 +1030,7 @@ screen it shows. Zoom (1× to 8×) helps put the reticle on a far target.
   Calibrate can also take a bearing you know (a peak or a mast off the map) to
   correct the compass where you are.
 - **A rangefinder** connected to the Pi gives the angle whenever there is one:
-  the phone's is shown, not sent. (A reader for your rangefinder comes once we
-  know what it sends: see [Testing a rangefinder](#testing-a-rangefinder). It
-  hands the Pi the range and its angle, and the radio takes both: "From the
-  rangefinder: 412 m, -8°".)
+  the phone's is shown, not sent (see [The rangefinder](#the-rangefinder)).
 
 The radio needs Tramper Nav Basic with `BALL_AIM` in its features (the page
 says when its firmware is older), and Tools > APRS > **KISS on USB off**, as
@@ -1070,24 +1068,51 @@ From the phone (`P`) or a rangefinder (`R`); a bearing from true (`T`) or
 magnetic (`M`) north, degrees; the angle, degrees up (+) or down (−); the range
 along the line of sight, meters. Any of them may be empty, not all.
 
+### The rangefinder
+
+Element Optics' **HELIX 1500** goes straight to the radio: switch it on near
+the Pi and range a target, and the radio says "From the rangefinder: 63 m, +4°"
+and takes both into its calculator. The Pi connects by itself a few seconds
+after the rangefinder switches on (nothing to pair) and lets go when it
+switches off. More > Ballistics shows it under **Rangefinder** on the Sight's
+card, with its last ranging. While it's connected, its angle is the one the
+radio takes: the Sight sends only its bearing.
+
+Its display can show what you like: in LOS or HCD, metres or yards, it sends
+the same, the straight-line distance in metres (to the tenth) and the angle
+(to the whole degree). The radio's Range row takes 10 to 3,000 m.
+
+While the Pi holds it, the Element Ballistics app and a HYPR-7 can't connect to
+it. `sudo systemctl stop tramper-rangefinder` lets it go until the Pi restarts
+(or `sudo systemctl start tramper-rangefinder`).
+
+The Pi's side is `rangefinder.py`, a service (`tramper-rangefinder`). What the
+HELIX sends was found with the explorer below (its firmware 3.0): each ranging
+is four bytes on its Nordic UART TX characteristic, `F5`, the range in 0.1 m (2
+bytes, big endian) and the angle in degrees (signed): `f5 02 78 04` is 63.2 m,
++4°. It only reads the rangefinder. Logs: `journalctl -u tramper-rangefinder -f`.
+
 ### Testing a rangefinder
 
 What a Bluetooth rangefinder sends is seldom published (the Element Optics
-TITAN 3K's isn't: it sends its range and angle to Element's HYPR-7 scope).
-`rangefinder_explorer.py` finds out: it connects to the rangefinder, lists what
-it offers, listens to everything it sends while you range a few targets, and
-after each you type what the rangefinder showed; it then says where in what
-came the range and the angle are. It never writes to the rangefinder, only asks
-for its notifications.
+TITAN 3K's isn't: it sends its range and angle to Element's HYPR-7 scope; the
+HELIX 1500's was found out this way). `rangefinder_explorer.py` finds out: it
+connects to the rangefinder, lists what it offers, listens to everything it
+sends while you range a few targets, and after each you type what the
+rangefinder showed; it then says where in what came the range and the angle
+are. It never writes to the rangefinder, only asks for its notifications.
 
 1. On the rangefinder: **LOS** mode (the straight-line distance, not HCD or
    BAL.C), switched on, near the Pi. Close the Element Ballistics app on your
    phone (or turn the phone's Bluetooth off) and keep a HYPR-7 off: it may take
    one connection at a time.
-2. On the Pi (`ssh pi@tramper.local` from PowerShell, then):
+2. On the Pi (`ssh pi@tramper.local` from PowerShell, then), the Pi's own
+   reader stopped first, and started again when you're done:
 
    ```
+   sudo systemctl stop tramper-rangefinder
    sudo python3 /opt/tramper-pi/rangefinder_explorer.py
+   sudo systemctl start tramper-rangefinder
    ```
 
 3. Meters or yards, as the rangefinder shows; then its number in the list (a

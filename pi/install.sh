@@ -72,10 +72,11 @@ command -v nmcli >/dev/null || { echo "This needs Raspberry Pi OS Bookworm or ne
 
 echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, DMR data, email by radio,"
 echo "   codeplug backups), the SSTV receiver, the panel, the home station's mailbox, the chronograph's listener (it"
-echo "   listens only when the panel asks), and the hourly fetch (firmware builds, NZART's maps)"
+echo "   listens only when the panel asks), the rangefinder's reader, and the hourly fetch (firmware builds, NZART's"
+echo "   maps)"
 install -d /opt/tramper-pi
 install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py \
-	mail_home.py rangefinder_explorer.py chrono.py /opt/tramper-pi/
+	mail_home.py rangefinder_explorer.py chrono.py rangefinder.py /opt/tramper-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
 	mail_format.py mail_filter.py map.js codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
@@ -88,11 +89,11 @@ rm -rf /opt/kestrel-bridge                  # where an earlier install put the b
 [ -x /opt/tramper-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tramper-pi/venv
 /opt/tramper-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"
 install -m 644 kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-fetch.service tramper-fetch.timer \
-	tramper-mail.service tramper-chrono.service /etc/systemd/system/
+	tramper-mail.service tramper-chrono.service tramper-rangefinder.service /etc/systemd/system/
 
 systemctl daemon-reload
 systemctl enable bluetooth.service kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-fetch.timer \
-	tramper-mail.service tramper-chrono.service
+	tramper-mail.service tramper-chrono.service tramper-rangefinder.service
 
 # Days in the GPS tab are New Zealand days, unless the Pi was given its own time zone
 [ "$(timedatectl show -p Timezone --value 2>/dev/null)" = "Etc/UTC" ] && timedatectl set-timezone Pacific/Auckland
@@ -174,7 +175,8 @@ else
 	done
 fi
 
-systemctl restart kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-mail.service tramper-chrono.service
+systemctl restart kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-mail.service tramper-chrono.service \
+	tramper-rangefinder.service
 systemctl restart tramper-fetch.timer
 # The first fetch now, while the Pi is on the internet: the newest firmware build (its tools back up the codeplug), and
 # NZART's maps and band plans. It goes on in the background: journalctl -u tramper-fetch -f
@@ -259,7 +261,8 @@ else
 	echo "== Done. On your phone: join the Wi-Fi \"$SSID\" and the panel pops up. In Safari it's http://$NAME.local"
 	echo "   (Share > Add to Home Screen gives it an icon). SSH from now on: ssh $(logname 2>/dev/null || echo user)@$NAME.local"
 fi
-echo "   Logs: journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -u tramper-mail -u tramper-chrono -f"
+echo "   Logs: journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -u tramper-mail -u tramper-chrono"
+echo "   -u tramper-rangefinder -f"
 
 if [ -n "$READONLY" ]; then
 	echo "== Read-only SD card (takes effect after the reboot)"
