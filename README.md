@@ -30,10 +30,13 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   Pi whenever the programming cable is in, as GPX files and each day on the
   radio's own topographic map (contours, DOC tracks and huts), offline.
 - **Kestrel DROP weather** into the radio (ballistics, Home, APRS beacons).
+- **The ballistic calculator on the phone**: the radio's calculator, its
+  settings and saved profiles, in step with the radio on the cable; with the
+  radio away, the Pi runs the radio's own calculator on a copy and sends your
+  changes when it's back. See [pi/README.md](pi/README.md#ballistics).
 - **The Sight**: your phone's camera with a reticle, aimed at a target, sends
   the angle up or down to it and its bearing to the radio's ballistic
-  calculator (a rangefinder's angle instead, once one is connected). See
-  [pi/README.md](pi/README.md#ballistics).
+  calculator (a rangefinder's angle instead, once one is connected).
 - **A Bluetooth rangefinder** (Element Optics HELIX 1500): each ranging's
   distance and angle straight into the radio's calculator.
 - **A radar chronograph** (FX Pocket Chronograph Pro, D1, V2) heard over

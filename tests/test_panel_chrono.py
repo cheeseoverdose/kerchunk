@@ -93,7 +93,8 @@ class TestChrono(unittest.TestCase):
         self.assertEqual((j["service"], j["status"], j["listening"]), ("active", {}, None))
         self.assertEqual((j["string"]["shots"], j["string"]["stats"], j["string"]["used"]), ([], None, None))
         self.assertEqual(j["temp"], {"c": 14.2, "from": "station"})        # the weather station's, fresh
-        self.assertEqual(j["radio"], {"answering": True, "takes": True, "mv": 2700, "mvtemp": 15, "tsens": 0})
+        self.assertEqual(j["radio"], {"answering": True, "copy": False, "takes": True, "mv": 2700, "mvtemp": 15,
+                                      "tsens": 0})
         self.bridge(reading=None)
         self.assertEqual(self.get()["temp"], {"c": 9, "from": "radio"})    # else the calculator's own
 

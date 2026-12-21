@@ -1005,8 +1005,9 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="card">
     <div class="kv">
       <div>Radio</div><div id="bs-state">–</div>
-      <div>Read</div><div id="bs-read">–</div>
+      <div id="bs-read-l">Read</div><div id="bs-read">–</div>
     </div>
+    <p class="note" id="bs-sent" hidden></p>
     <p class="note" id="bs-note">The radio's ballistic calculator, as it has it. A change goes to the radio at once: it takes it as its own row would (a load brings its BC and velocity, a calibre its first load) and this page shows what it made of it.</p>
   </div>
   <!-- The radio's saved profiles: a gun's setup under a name, kept and done by the radio, read again as they change -->
@@ -4094,11 +4095,23 @@ function bsChart(card) {
 }
 function bsDraw() {
   const j = BS.j, D = BS.desc;
-  txt($("bs-state"), !j.answering ? "Not on the programming cable" : !j.takes ? (j.newer ?
+  // The radio away: the Pi's own copy of its calculator, worked out as the radio does, changes waiting for it
+  txt($("bs-state"), j.copy ? (j.takes ? "Away: the Pi works it out" : "Away") :
+    !j.answering ? "Not on the programming cable" : !j.takes ? (j.newer ?
     "Its firmware is newer than this Pi knows" : "Its firmware doesn't take settings yet") : BS.wait ? "Sending…" :
     j.serial != null ? "In step" : "Ready");
-  txt($("bs-read"), !j.read ? "Not read yet" : j.live && j.serial != null ? "Live" :
+  txt($("bs-read-l"), j.copy ? "For the radio" : "Read");
+  txt($("bs-read"), j.copy ? (j.waiting ? j.waiting + (j.waiting === 1 ? " change waiting" : " changes waiting") :
+    "Nothing waiting") : !j.read ? "Not read yet" : j.live && j.serial != null ? "Live" :
     ago(Date.now() / 1000 - j.read) + (j.live ? "" : ", off the cable since"));
+  // What went to the radio when it came back, and what couldn't (a profile renamed or deleted on it meanwhile)
+  const n = j.notes, recent = n && Date.now() / 1000 - n.t < 600 && (n.sent || n.left.length);
+  hid($("bs-sent"), !recent);
+  if (recent) {
+    $("bs-sent").classList.toggle("warn", n.left.length > 0);
+    txt($("bs-sent"), (n.sent ? "Sent to the radio when it came back: " + n.sent + (n.sent === 1 ? " change." :
+      " changes.") : "") + (n.left.length ? " " + n.left.join(". ") + "." : ""));
+  }
   txt($("b-set"), j.values ? (D.calibres.find(c => c.value === bsVal("cal")) || {}).text || "" : "");
   bkDraw();
   const key = JSON.stringify([j.values, j.takes, !!BS.wait, [...BS.sending], j.main, j.effect, j.sensor, j.sensor_from,
@@ -4109,7 +4122,9 @@ function bsDraw() {
   const box = $("bs-pages");
   if (BS.note === null) BS.note = $("bs-note").textContent;
   txt($("bs-note"), !j.values ? "The radio's settings show here once it has been on the programming cable." :
-    !j.takes && j.answering && !j.newer ? "Update the radio's firmware (More > Firmware) to change them from here." :
+    j.copy && j.takes ? "The radio isn't on the cable, so the Pi works its calculator out itself, the same way. " +
+    "Changes wait here and go to the radio when it's back on the cable, over any it made to the same settings." :
+    !j.takes && (j.answering || j.copy) && !j.newer ? "Update the radio's firmware (More > Firmware) to change them from here." :
     j.newer ? "Update the Pi (More > The Pi) to change them from here." : BS.note);
   if (!j.values) { box.replaceChildren(); return; }
   // The firearm's page: the shotgun's, a pistol's (an older radio's, where a pistol was a type of its own), else the
@@ -4167,13 +4182,15 @@ function bkDraw() {
   const j = BS.j, b = j && j.book, card = $("bs-book");
   hid(card, !b && !(j && j.keeps));
   if (!b && !(j && j.keeps)) return;
-  const can = j.answering && j.keeps && !BK.wait;
-  const key = JSON.stringify([b, can, BK.sel, BK.renaming, !!BK.wait, j.answering, j.keeps]);
+  const here = j.answering || j.copy;     // the radio, or the Pi's copy of its calculator while it's away
+  const can = here && j.keeps && !BK.wait;
+  const key = JSON.stringify([b, can, BK.sel, BK.renaming, !!BK.wait, j.answering, j.copy, j.keeps]);
   if (key === BK.drawn || (document.activeElement && document.activeElement.closest("#bs-book-list input"))) return;
   BK.drawn = key;
   const used = b ? b.slots.filter(Boolean) : [], inuse = b && b.active ? b.slots[b.active - 1] : null;
-  txt($("bs-book-note"), !j.keeps && j.answering ? "Update the radio's firmware (More > Firmware) to save profiles." :
-    BK.wait ? "Sending to the radio…" : !j.answering ? "The radio's profiles as last read: on the cable it can change them." :
+  txt($("bs-book-note"), !j.keeps && here ? "Update the radio's firmware (More > Firmware) to save profiles." :
+    BK.wait ? (j.copy ? "Saving…" : "Sending to the radio…") :
+    !here ? "The radio's profiles as last read: on the cable it can change them." :
     inuse ? "In use: " + inuse.name + (b.changed ? ", changed since it was saved" : "") :
     used.length ? "None in use." : "None saved yet. A profile keeps the firearm, the scope and the dope chart's ranges.");
   const rows = [];
@@ -4216,7 +4233,7 @@ function bkDraw() {
   }
   $("bs-book-list").replaceChildren(...rows);
   const full = b && used.length >= b.max;
-  hid($("bs-book-new"), !!full || !j.answering);
+  hid($("bs-book-new"), !!full || !here);
   $("bs-book-save").disabled = $("bs-book-name").disabled = !can;
   if (full) txt($("bs-book-note"), $("bs-book-note").textContent + " " + b.max + " profiles at most: delete one to save another.");
 }
@@ -4286,9 +4303,10 @@ function chGot(j) {
   if (!CH.tempTyped && document.activeElement !== $("ch-temp")) $("ch-temp").value = j.temp ? String(Math.round(j.temp.c)) : "";
   txt($("ch-temp-from"), CH.tempTyped ? "As you typed it" : !j.temp ? "Type it" : j.temp.from === "station" ?
     "The weather station's" : "The radio's calculator's");
-  $("ch-use").disabled = !s || !r.answering || !r.takes;
-  const rest = "A factory load becomes your own load, its BC kept.";
-  txt($("ch-use-note"), !r.answering ? "The radio isn't on the programming cable." : !r.takes ?
+  $("ch-use").disabled = !s || !(r.answering || r.copy) || !r.takes;
+  const rest = "A factory load becomes your own load, its BC kept." +
+    (r.copy ? " The radio is away: it gets it when it's back on the cable." : "");
+  txt($("ch-use-note"), !r.answering && !r.copy ? "The radio isn't on the programming cable." : !r.takes ?
     "The radio's firmware doesn't take settings yet: update it (More > Firmware)." : used ? "Put in the radio " +
     ago(Date.now() / 1000 - used.t) + ": " + used.fps + " fps" + (used.temp != null ? " at " + used.temp + "°C" : "") +
     ". " + rest : "The string's average becomes the radio's Velocity, with the temperature it was measured at. " + rest);
@@ -4352,7 +4370,8 @@ async function ballLoad() {
   hid($("b-https"), t.on); txt($("b-https"), "HTTPS isn't running on the Pi" + (t.error ? ": " + t.error : "") +
     ". The Sight needs it. Restart the Pi, or update it (More > The Pi).");
   txt($("b-ca-name"), t.ca || "–"); txt($("b-ca-name2"), t.ca || "Kerchunk"); txt($("b-fp"), t.fingerprint || "–");
-  txt($("b-radio"), !r.answering ? (r.service && r.service !== "active" ? "The bridge is stopped" : r.cable ?
+  txt($("b-radio"), !r.answering && r.copy ? "Away: the Pi works the calculator out till it's back" :
+    !r.answering ? (r.service && r.service !== "active" ? "The bridge is stopped" : r.cable ?
     "Not answering on the cable" : "No programming cable") : r.takes_aims ? "Ready" :
     "Its firmware doesn't take aims yet: update it (More > Firmware)");
   txt($("b-angle"), j.rangefinder ? "The rangefinder (connected)" : "The phone (no rangefinder connected)");
@@ -4360,6 +4379,7 @@ async function ballLoad() {
   txt($("b-decl"), j.declination == null ? "Unknown until the radio has a GPS fix, or the phone gives its position" :
     Math.abs(j.declination).toFixed(1) + "° " + (j.declination >= 0 ? "east" : "west") + " where the radio is");
   txt($("b-last"), !a ? "Nothing yet" : a.error ? a.error : a.sent ? "Sent to the radio " + ago(Date.now() / 1000 - a.sent) :
+    a.kept ? "Worked out on the Pi " + ago(Date.now() / 1000 - a.kept) + ", for the radio when it's back" :
     "Waiting for the radio");
 }
 

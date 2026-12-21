@@ -945,9 +945,30 @@ Change a setting on the phone and the radio takes it at once, as its own row
 would (a load brings its BC, drag model, weight and velocity, a calibre its
 first load), says "From the Pi: Zero range 200 m", and the page shows what
 the radio made of it and the new solution, about half a second on. Change one
-on the radio and the phone shows it within about a second. With the radio off
-the cable the page shows the settings as last read, to look at. A write from
-the Pi's codeplug editor leaves them as the radio has them.
+on the radio and the phone shows it within about a second. A write from the
+Pi's codeplug editor leaves them as the radio has them.
+
+**With the radio away** (off the cable, or switched off), the Pi works the
+calculator out itself. It keeps a copy of the radio's profile and saved
+profiles, taken each time it reads the radio (once a minute while the page is
+closed), and runs the radio's own calculator on it: the firmware build carries
+it built for the Pi (`ball-engine-armhf`, `ball-engine-aarch64` in its tools),
+so the solutions, the chart and Coriolis's effect come out exactly as on the
+radio, with the DROP's reading when the profile takes the sensor's. The page,
+the profiles, the Sight, the rangefinder and the chronograph's **Put it in the
+radio** all work as usual, and the page says **Away: the Pi works it out**
+with how many changes wait for the radio.
+
+When the radio answers again, the changes that waited go to it first, in
+order, before anything else for its calculator. Where the phone and the radio
+both changed a setting, the phone's wins; settings only the radio changed stay
+as it has them. A saved profile's operation goes to the profile with the name
+it had when you made it: one renamed or deleted on the radio meanwhile is left
+alone, and the page says so ("Ruger 223 wasn't renamed: the radio has no
+profile by that name now"). An aim waits as the range and angle it set. Then
+the copy follows the radio again. The Pi needs to have read the radio once,
+and a firmware build with the calculator (December 2026 or newer: More >
+Firmware fetches it).
 
 **Profiles**, at the top, are the radio's saved profiles: up to 8 named
 copies of a gun's setup (the firearm, the scope or turrets, the dope chart's

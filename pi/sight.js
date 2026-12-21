@@ -1,8 +1,8 @@
 // sight.js - the Sight page (sight.html, More > Ballistics): the phone's rear camera with a reticle, and the bearing
 // and the angle up or down to what the reticle covers, from the phone's motion sensors and compass. Send averages them
 // over a second and a half and hands them to the Pi (POST /api/ballistics/aim), which makes the bearing true and sends
-// both to the radio's ballistic calculator. While a rangefinder is connected to the Pi its angle is the one used: the
-// phone's is shown, not sent.
+// both to the radio's ballistic calculator (with the radio away, to the Pi's own copy of it: they go to the radio when
+// it's back). While a rangefinder is connected to the Pi its angle is the one used: the phone's is shown, not sent.
 //
 // The sensors: the W3C angles alpha, beta, gamma (intrinsic Z-X'-Y''), alpha from magnetic north where the browser
 // gives it so (Android Chrome: deviceorientationabsolute); an iPhone's alpha counts from wherever it faced at the start,
@@ -362,6 +362,9 @@ function radioText() {
   if (!S.status) {
     el.textContent = "The Pi isn't answering";
     el.className = "bad";
+  } else if (!r.answering && r.copy) {
+    el.textContent = "Radio away: the Pi works it out" + (S.status.rangefinder ? ", the rangefinder's angle" : "");
+    el.className = "warn";
   } else if (!r.answering) {
     el.textContent = r.service && r.service !== "active" ? "The bridge is stopped (More > Weather station)" :
       r.cable ? "No radio answering on the cable" : "No programming cable";
@@ -455,8 +458,9 @@ async function send() {
       parts.push(fmtAngle(j.incline));
     else if (j.angle_from === "rangefinder")
       parts.push("the rangefinder's angle");
-    $("last").textContent = "Sent " + parts.join(", ") + " (\u00b1" + m.spread.toFixed(1) + "\u00b0)";
-    toast("Sending: " + parts.join(", "));
+    $("last").textContent = (j.kept ? "Worked out on the Pi: " : "Sent ") + parts.join(", ") +
+      " (\u00b1" + m.spread.toFixed(1) + "\u00b0)";
+    toast(j.kept ? "On the Pi, for the radio when it's back: " + parts.join(", ") : "Sending: " + parts.join(", "));
   } catch (e) {
     toast(e.message, 6000);
   }

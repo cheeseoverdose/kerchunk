@@ -61,9 +61,9 @@ import mail_store   # noqa: E402
 import packet_store  # noqa: E402
 import pi_update    # noqa: E402
 import aim          # noqa: E402
+import ball_copy    # noqa: E402
 import ball_profile  # noqa: E402
 import certs        # noqa: E402
-import fw_store     # noqa: E402
 import radio_aprs  # noqa: E402
 import radio_panel  # noqa: E402
 import usb_choice   # noqa: E402
@@ -2646,7 +2646,8 @@ def api_ballistics():
     return jsonify(ok=True, declination=d, declination_from=src, aim=st.get("aim"),
                    rangefinder=aim.rangefinder_connected(st), rf=st.get("rangefinder") or None,
                    radio={"answering": radio is not None, "takes_aims": bool(radio and radio.get("aims")),
-                          "cable": st.get("cable"), "service": st.get("service")},
+                          "cable": st.get("cable"), "service": st.get("service"),
+                          "copy": ball_away(st) is not None},
                    tls=part("HTTPS", tls_info, {"on": _tls["on"], "port": _tls["port"], "error": None}),
                    chrono=part("The chronograph", chrono_summary))
 
@@ -2665,11 +2666,18 @@ def api_aim():
         if not 0 <= mag <= 360:
             raise ValueError("A bearing is 0 to 360 degrees")
         bearing, ref = ((mag + d) % 360.0, "T") if d is not None else (mag % 360.0, "M")
-    lrf = aim.rangefinder_connected(bridge_status())
+    st = bridge_status()
+    lrf = aim.rangefinder_connected(st)
     if lrf:
         incline = None
-    seq = aim.put("P", bearing, ref, incline)
-    return ok(seq=seq, bearing=None if bearing is None else round(bearing, 1), ref=ref,
+    if ball_away(st) is not None:       # the radio away: into the Pi's copy, to wait for it there
+        aim.check(bearing, incline, None)
+        ball_copy.apply([{"kind": "aim", "source": "P", "bearing": bearing, "ref": ref, "incline": incline,
+                          "range": None}], ball_engine(), ball_copy.weather_now(st))
+        seq = None
+    else:
+        seq = aim.put("P", bearing, ref, incline)
+    return ok(seq=seq, kept=seq is None, bearing=None if bearing is None else round(bearing, 1), ref=ref,
               incline=None if incline is None else round(incline, 1), angle_from="rangefinder" if lrf else "phone",
               declination=d, declination_from=src)
 
@@ -2678,17 +2686,46 @@ def api_aim():
 # cable's owner reads it (CPKV GET) and sends the changes; the last one read is kept here for the radio off the cable --
 
 BALL_DIR = os.path.join(DATA, "ballistics")
+ball_copy.DIR = BALL_DIR            # the Pi's own copy of the calculator: kept with the rest (the cable's owner's too)
 
 
 def ball_description():
     """(the profile described, where from): the radio's own build's, else the newest build's, else the copy"""
-    try:
-        rels = fw_store.releases()
-        mine = fw_store.by_git(fw_store.radio_git())
-    except Exception:           # no builds yet, or the firmware folder unreadable: the copy
-        rels, mine = [], None
-    dirs = ([mine["path"]] if mine else []) + [r["path"] for r in rels if not mine or r["path"] != mine["path"]]
-    return ball_profile.description(dirs)
+    return ball_profile.description(ball_copy.release_dirs())
+
+
+_engine_kept = {"at": -1e9, "path": None}
+
+
+def ball_engine():
+    """The calculator built for the Pi (ball_copy.engine: the radio's build's, else the newest's), looked for again
+    every half a minute: the settings page asks ten times a second"""
+    if time.monotonic() - _engine_kept["at"] > 30:
+        _engine_kept.update(at=time.monotonic(), path=ball_copy.engine())
+    return _engine_kept["path"]
+
+
+def ball_away(st):
+    """The radio isn't answering on the cable, and the Pi has its own copy of the calculator to work with instead
+    (ball_copy.py: the radio read once, the calculator built for the Pi there): the copy, else None"""
+    if (st.get("gps") or {}).get("radio"):
+        return None
+    c = ball_copy.load()
+    return c if c["record"] is not None and ball_engine() else None
+
+
+def copy_got(c):
+    """The Pi's copy as the page has the radio's state: the values, the texts, counters that move with each change"""
+    s = c.get("state") or {}
+    serial = (c["rev"] * 1000003 + int((c.get("worked") or 0) * 10)) % 0x7FFFFFFF
+    return {"values": s.get("values"), "main": s.get("main"), "effect": s.get("effect"), "sensor": s.get("sensor"),
+            "serial": serial, "flags": s.get("flags"), "unit": s.get("unit"), "read": c.get("worked"),
+            "rows": {"serial": serial, "rows": c.get("rows") or []}, "rec": c["record"]}
+
+
+def copy_book(c):
+    """The copy's saved profiles as the radio's are kept here (ball_book)"""
+    return {"book": c["rev"], "slots": [h or None for h in c["book"]], "read": c.get("worked"), "radio": c.get("radio")}
 
 
 def bridge_file():
@@ -2837,9 +2874,14 @@ def api_ball_profile():
     end = time.monotonic() + (BALL_WAIT_S if request.args.get("wait") == "1" and since is not None else 0)
     while True:
         st = bridge_file()
-        b = ball_cached(st) or {}           # the radio's now, else as last read: what the page has is one of them
+        away = ball_away(st)
+        if away is not None:                # the radio away: the Pi's copy, worked out again for a new reading
+            away = ball_copy.fresh(ball_engine(), ball_copy.weather_now(st))
+            b, bk = copy_got(away), copy_book(away)
+        else:
+            b = ball_cached(st) or {}       # the radio's now, else as last read: what the page has is one of them
+            bk = ball_book(st) or {}        # ... and its saved profiles as last read
         rows = (b.get("rows") or {}).get("serial", -1)
-        bk = ball_book(st) or {}            # ... and its saved profiles as last read
         if time.monotonic() >= end or b.get("serial") != since or b.get("flags") != sflags or \
                 (wants & ball_profile.WANT_DOPE and rows != (-1 if srows is None else srows)) or \
                 (sbook is not None and bk.get("book") != sbook) or len(ball_profile.peek()) != pend:
@@ -2850,18 +2892,24 @@ def api_ball_profile():
     desc, source = ball_description()
     if desc is None:
         raise ValueError("The calculator's description isn't on the Pi: update it (More > The Pi)")
-    got = ball_cached(st)
+    got = b if away is not None else ball_cached(st)
     rec = bytes.fromhex(got["rec"]) if got and got.get("rec") else None
     live = bool(radio and got and got.get("radio") == radio.get("id") and st.get("ballistics"))
     newer = rec is not None and len(rec) >= 1 and rec[0] > desc["record"]["version"]
-    out = {"ok": True, "values": ball_values(desc, got) if got else None, "read": got and got.get("read"),
-           "live": live, "answering": radio is not None, "takes": bool(radio and radio.get("sets")) and not newer,
+    has = (away or {}).get("has") or {}
+    takes, keeps = (has.get("sets"), has.get("book")) if away is not None else \
+        (radio and radio.get("sets"), radio and radio.get("book"))
+    values = (got["values"] or ball_profile.values_of(desc, rec)) if away is not None else \
+        ball_values(desc, got) if got else None
+    out = {"ok": True, "values": values, "read": got and got.get("read"),
+           "live": live, "answering": radio is not None, "takes": bool(takes) and not newer,
            "newer": newer, "pending": len(ball_profile.peek()), "sent": st.get("ball_set"), "source": source,
            "serial": got and got.get("serial"), "flags": got and got.get("flags"), "unit": got and got.get("unit"),
            "main": got and got.get("main"), "effect": got and got.get("effect"), "sensor": got and got.get("sensor"),
            "sensor_from": sensor_from(st, got and got.get("sensor")),
-           "keeps": bool(radio and radio.get("book")) and not newer}
-    out["book"] = book_view(desc, out["values"], ball_book(st)) if got else None
+           "keeps": bool(keeps) and not newer, "copy": away is not None,
+           "waiting": len(ball_copy.waiting()["changes"]), "notes": ball_copy.notes()}
+    out["book"] = book_view(desc, values, bk if away is not None else ball_book(st)) if got else None
     if wants & ball_profile.WANT_DOPE:
         out["rows"] = got and got.get("rows")
     if request.args.get("desc") != "0":
@@ -2884,17 +2932,27 @@ def api_ball_profiles():
     j = request.get_json(force=True) or {}
     st = bridge_status()
     radio = (st.get("gps") or {}).get("radio")
-    if not radio:
-        raise ValueError("The radio isn't answering on the programming cable")
-    if not radio.get("book"):
-        raise ValueError("The radio's firmware doesn't keep saved profiles yet: update it (More > Firmware)")
+    away = ball_away(st)
+    if away is not None:
+        if not (away.get("has") or {}).get("book"):
+            raise ValueError("The radio's firmware doesn't keep saved profiles yet: update it (More > Firmware)")
+        slots = copy_book(away)["slots"]
+    else:
+        if not radio:
+            raise ValueError("The radio isn't answering on the programming cable")
+        if not radio.get("book"):
+            raise ValueError("The radio's firmware doesn't keep saved profiles yet: update it (More > Firmware)")
+        slots = (ball_book(st) or {}).get("slots") or [None] * ball_profile.BOOK_SLOTS
     op, slot = str(j.get("op")), j.get("slot")
-    slots = (ball_book(st) or {}).get("slots") or [None] * ball_profile.BOOK_SLOTS
     if op == "save" and slot == 0 and all(slots):
         raise ValueError("%d profiles at most: delete one first" % ball_profile.BOOK_SLOTS)
     if op in ("load", "rename", "delete") and isinstance(slot, int) and 1 <= slot <= len(slots) and not slots[slot - 1]:
         raise ValueError("No such profile")
-    return ok(seq=ball_profile.put_op(op, slot, j.get("name") or ""))
+    if away is None:
+        return ok(seq=ball_profile.put_op(op, slot, j.get("name") or ""))
+    entry = ball_profile.op_entry(op, slot, j.get("name") or "")      # checked as the radio takes it
+    said = ball_copy.apply([dict(entry, kind="op")], ball_engine(), ball_copy.weather_now(st))
+    return ok(seq=None, kept=True, said=said[0] if said else "")
 
 
 def ball_queue(changes):
@@ -2904,12 +2962,18 @@ def ball_queue(changes):
         raise ValueError("One to eight changes")
     st = bridge_status()
     radio = (st.get("gps") or {}).get("radio")
-    if not radio:
+    away = ball_away(st)
+    if away is None and not radio:
         raise ValueError("The radio isn't answering on the programming cable")
-    if not radio.get("sets"):
+    if not (radio or away.get("has") or {}).get("sets"):
         raise ValueError("The radio's firmware doesn't take settings yet: update it (More > Firmware)")
     desc, _ = ball_description()
-    values = ball_values(desc, ball_cached(st)) or [v["def"] for v in desc["values"]]
+    if away is not None:
+        values = (away.get("state") or {}).get("values") or \
+            ball_profile.values_of(desc, bytes.fromhex(away["record"]) if away["record"] else None)
+        values = list(values)
+    else:
+        values = ball_values(desc, ball_cached(st)) or [v["def"] for v in desc["values"]]
     keys = [v["key"] for v in desc["values"]]
     out = []
     for c in changes:
@@ -2918,6 +2982,10 @@ def ball_queue(changes):
         index, value = ball_profile.check(desc, values, str(c.get("key")), c.get("value"))
         values[keys.index(c["key"])] = value        # what follows is checked against it (a firearm, then its calibre)
         out.append((index, value))
+    if away is not None:                # the radio away: into the Pi's copy, to wait for it there
+        ball_copy.apply([{"kind": "set", "index": i, "value": v} for i, v in out], ball_engine(),
+                        ball_copy.weather_now(st))
+        return []
     return ball_profile.put(out)
 
 
@@ -3032,15 +3100,18 @@ def api_chrono():
     st = bridge_status()
     radio = (st.get("gps") or {}).get("radio")
     desc, _ = ball_description()
-    got = ball_cached(st)
-    values = ball_values(desc, got) if (desc and got) else None
+    away = ball_away(st)                # the radio away: the Pi's copy of its calculator in its place
+    got = copy_got(away) if away is not None else ball_cached(st)
+    values = ((got["values"] if away is not None else ball_values(desc, got)) if (desc and got) else None)
     keys = [v["key"] for v in desc["values"]] if desc else []
     have = {k: values[keys.index(k)] for k in ("mv", "mvtemp", "tsens") if values is not None and k in keys}
     code, out = run("systemctl", "is-active", CHRONO_UNIT)
     return jsonify(ok=True, service=out.splitlines()[0] if out else "unknown", status=chrono_status(),
                    listening=chrono_listening(), string=chrono_string(),
                    temp=chrono_temp(st, desc, values) if desc else None,
-                   radio={"answering": radio is not None, "takes": bool(radio and radio.get("sets")), **have})
+                   radio={"answering": radio is not None, "copy": away is not None,
+                          "takes": bool(radio.get("sets") if radio else (away or {}).get("has", {}).get("sets")),
+                          **have})
 
 
 @app.route("/api/ballistics/chrono", methods=["POST"])

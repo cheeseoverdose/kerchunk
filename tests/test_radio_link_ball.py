@@ -6,7 +6,10 @@
 # often while the page is open. With BALL: the calculator as it is now twice a second, the head alone when nothing
 # changed (and the status left alone), the chart's rows when the page wants them and they are new. The saved profiles:
 # an operation sent in turn with the settings, refused for firmware without them, the profiles read (a CPKV GET a
-# slot) when the radio first says its book counter and again only when it moves.
+# slot) when the radio first says its book counter and again only when it moves. The Pi's own copy (ball_copy.py):
+# the radio's state and profiles taken into it, read once a minute while the page is closed; changes for a radio that
+# went away kept in it; what waited in it sent first when the radio answers, a saved profile by its name, the page's
+# own changes held till then.
 #
 #   python3 -m unittest discover -s tests
 
@@ -19,6 +22,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
+import ball_copy     # noqa: E402
 import ball_profile  # noqa: E402
 import radio_link    # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +45,10 @@ class TestBall(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.spool = mock.patch.object(ball_profile, "SPOOL", self.tmp.name)
         self.spool.start()
+        for p in (mock.patch.object(ball_copy, "DIR", os.path.join(self.tmp.name, "copy")),
+                  mock.patch.object(ball_copy, "engine", return_value=None)):    # no calculator on the Pi
+            p.start()
+            self.addCleanup(p.stop)
         self.st = {}
         self.r = radio_link.RadioLink(None, None, self.st.update, lambda *a: None)
         self.port = Port()
@@ -174,7 +182,8 @@ class TestLive(TestBall):
     def test_when(self):
         self.radio()
         self.r.ball_next, self.r.ball_last = None, time.monotonic()
-        self.assertFalse(self.r._ball_due(time.monotonic() + 60))      # the page closed: none
+        self.assertFalse(self.r._ball_due(time.monotonic() + 30))      # the page closed: once a minute, for the copy
+        self.assertTrue(self.r._ball_due(time.monotonic() + radio_link.BALL_IDLE_S + 0.01))
         ball_profile.watch()
         self.assertFalse(self.r._ball_due(time.monotonic() + 0.3))
         self.assertTrue(self.r._ball_due(time.monotonic() + radio_link.BALL_POLL_S + 0.01))   # twice a second
@@ -277,3 +286,87 @@ class TestLive(TestBall):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCopy(TestLive):
+    """The Pi's own copy of the calculator (ball_copy.py) with the cable's owner"""
+
+    def test_follows(self):
+        """Each new state and saved profiles read: into the copy, the record as the radio stores it"""
+        self.radio()
+        self.r.features.append(ball_profile.BOOK_FEATURE)
+        rec = book_record("Tikka 308", {7: 200})
+
+        def slot(n):
+            def answer(c, p):
+                if n == 0:
+                    return struct.pack("<H", len(rec)) + rec
+                raise radio_link.LinkError("unavailable")
+            return answer
+        self.fake([lambda c, p: state_reply(flags=0x03, book=40, values=[5] * 64)] +
+                  [slot(n) for n in range(ball_profile.BOOK_SLOTS)])
+        with mock.patch.object(self.r, "_ball_record_version", return_value=3):
+            self.r._ball_read()
+        c = ball_copy.load()
+        self.assertEqual(c["record"], ball_copy.record_of([5] * 64, 3))
+        self.assertEqual((c["book"][0], c["radio"], c["by"]), (rec.hex(), "uid1", "radio"))
+        self.assertTrue(c["state"]["main"].startswith("Up 1.4 mil"))
+
+    def waiting(self, changes):
+        for n, ch in enumerate(changes):
+            ch.setdefault("id", n + 1)
+        ball_copy._write("waiting.json", {"changes": changes, "next": len(changes) + 1})
+
+    def test_sent_first(self):
+        """The radio back: what waited goes first, a profile's operation to the slot the radio has under its name;
+        the page's own changes held till then, and the radio's state not taken over what waits"""
+        self.radio()
+        self.r.features.append(ball_profile.BOOK_FEATURE)
+        self.waiting([{"kind": "set", "index": 7, "value": 200},
+                      {"kind": "op", "op": "S", "slot": 1, "name": "", "target": "Tikka 308"},
+                      {"kind": "op", "op": "D", "slot": 2, "name": "", "target": "Gone"}])
+        ball_profile.put([(15, 300)])                                   # the page's, since: after them
+        self.r._flush_ball()
+        self.assertEqual(self.port.out, [])
+        self.assertFalse(self.r._copy_due())                            # not before its profiles are read
+        self.r.book_slots = [None, None, book_record("Tikka 308", {7: 100}).hex()] + [None] * 5
+        self.assertTrue(self.r._copy_due())
+        with mock.patch("time.sleep"):
+            self.r._copy_send()
+        lines = [x.decode() for x in self.port.out]
+        self.assertEqual(len(lines), 6)                                 # two, each three times
+        self.assertRegex(lines[0], r"^\$PTNBS,\d+,7,200\*")
+        self.assertRegex(lines[3], r"^\$PTNBP,\d+,S,3,\*")              # Tikka 308 is in slot 3 on the radio
+        self.assertEqual(ball_copy.waiting()["changes"], [])
+        self.assertEqual(ball_copy.notes()["left"],
+                         ["Gone wasn't deleted: the radio has no profile by that name now"])
+        self.assertEqual((self.st["ball_set"]["waited"], self.st["ball_set"]["left"][0][:4]), (2, "Gone"))
+        self.assertFalse(self.r._copy_due())
+        with mock.patch("time.sleep"):
+            self.r._flush_ball()                                        # now the page's
+        self.assertRegex(self.port.out[-1].decode(), r"^\$PTNBS,\d+,15,300\*")
+
+    def test_no_book(self):
+        """A radio whose firmware keeps no saved profiles: the settings sent, the operations left out, said"""
+        self.radio()
+        self.waiting([{"kind": "set", "index": 7, "value": 200},
+                      {"kind": "op", "op": "S", "slot": 0, "name": "New", "target": None}])
+        self.assertTrue(self.r._copy_due())
+        with mock.patch("time.sleep"):
+            self.r._copy_send()
+        self.assertEqual(len(self.port.out), 3)
+        self.assertEqual(ball_copy.waiting()["changes"], [])
+        self.assertIn("doesn't keep saved profiles", ball_copy.notes()["left"][0])
+
+    def test_kept_without_the_radio(self):
+        """The radio gone with the page's changes waiting: kept in the copy, to wait for it there"""
+        ball_profile.put([(7, 200)])
+        ball_profile.put_op("save", 0, "New")
+        with mock.patch.object(ball_copy, "apply", return_value=["", ""]) as ap, \
+                mock.patch("time.time", return_value=time.time() + ball_profile.WAIT_S + 1):
+            self.r._flush_ball()
+        self.assertEqual(ap.call_args[0][0], [{"kind": "set", "index": 7, "value": 200},
+                                              {"kind": "op", "op": "S", "slot": 0, "name": "New"}])
+        self.assertEqual(ball_profile.peek(), [])
+        self.assertTrue(self.st["ball_set"]["kept"])
+        self.assertIsNone(self.st["ball_set"]["error"])

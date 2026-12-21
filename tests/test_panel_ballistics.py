@@ -7,7 +7,9 @@
 # page. And the settings page: the profile
 # described and the radio's values, kept for the radio off the cable; a change checked and queued, or refused. Its
 # saved profiles: each slot's name and what it is, the one in use and whether it changed, kept for the radio off the
-# cable; an operation checked and queued, or refused; the long poll answering when they move.
+# cable; an operation checked and queued, or refused; the long poll answering when they move. And with the radio away
+# and the Pi's own copy of its calculator (ball_copy.py, with a firmware checkout's engine): the copy shown and changed,
+# a setting, a saved profile's operation and the Sight's aim worked out on the Pi and waiting for the radio.
 #
 #   python3 -m unittest discover -s tests
 
@@ -29,6 +31,7 @@ os.environ["KESTREL_STATUS"] = os.path.join(TMP.name, "status.json")
 os.environ["AIM_SPOOL"] = os.path.join(TMP.name, "aim")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
 import aim         # noqa: E402
+import ball_copy   # noqa: E402
 import ball_profile  # noqa: E402
 import certs       # noqa: E402
 import tramper_pi  # noqa: E402
@@ -223,7 +226,9 @@ def bridge_ball(rec=None, sets=True, radio=True):
     tramper_pi._bridge_cache = (0.0, None)
 
 
-class TestBallSettings(unittest.TestCase):
+class BallPage(unittest.TestCase):
+    """The settings page's client, an empty spool and nothing kept (as the Pi starts), a profile with zero 250 m"""
+
     @classmethod
     def setUpClass(cls):
         cls.c = tramper_pi.app.test_client()
@@ -250,6 +255,8 @@ class TestBallSettings(unittest.TestCase):
     def post(self, changes):
         return self.c.post("/api/ballistics/set", json={"changes": changes}, base_url=BASE)
 
+
+class TestBallSettings(BallPage):
     def test_profile(self):
         bridge_ball(self.rec)
         j = self.get().get_json()
@@ -461,6 +468,77 @@ class TestBallLive(TestBallSettings):
             j = self.get("?desc=0&wait=1&since=77&flags=3").get_json()
             self.assertLess(time.monotonic() - t0, 1.0)                         # its pending count changed
             self.assertEqual(j["pending"], 0)
+
+
+ENGINE = os.path.join(os.environ.get("RFOUNDRY_CHECKOUT", ""), "tests", "host", "ballEngine")
+
+
+@unittest.skipUnless(os.environ.get("RFOUNDRY_CHECKOUT") and os.access(ENGINE, os.X_OK),
+                     "needs RFOUNDRY_CHECKOUT with tests/host/ballEngine built")
+class TestBallCopy(BallPage):
+    """The radio away, the Pi's own copy of its calculator in its place"""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(os.environ, {ball_copy.ENGINE_ENV: ENGINE})
+        p.start()
+        self.addCleanup(p.stop)
+        tramper_pi._engine_kept.update(at=-1e9, path=None)
+        vals = [v["def"] for v in self.desc["values"]]
+        vals[7] = 250
+        ball_copy.take("uid1", ball_copy.record_of(vals, 3), [book_record("Tikka 308", {7: 100}).hex()] + [None] * 7,
+                       has={"sets": True, "book": True})
+        bridge_ball(None, radio=False)
+
+    def test_shown(self):
+        j = self.get().get_json()
+        self.assertEqual((j["copy"], j["answering"], j["takes"], j["keeps"], j["waiting"]), (True, False, True, True, 0))
+        self.assertEqual(j["values"][7], 250)
+        self.assertTrue(j["main"])
+        self.assertEqual(j["book"]["slots"][0]["name"], "Tikka 308")
+        bridge_ball(self.rec)                                           # the radio back: its own again
+        j = self.get().get_json()
+        self.assertEqual((j["copy"], j["answering"]), (False, True))
+
+    def test_changed(self):
+        serial = self.get().get_json()["serial"]
+        r = self.post([{"key": "zero", "value": 200}])
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual((r.get_json()["seqs"], ball_profile.peek()), ([], []))  # nothing for the cable's owner
+        j = self.get("?desc=0").get_json()
+        self.assertEqual((j["values"][7], j["waiting"]), (200, 1))
+        self.assertNotEqual(j["serial"], serial)
+        r = self.c.post("/api/ballistics/profiles", json={"op": "save", "slot": 0, "name": "Sako 85"}, base_url=BASE)
+        self.assertEqual((r.status_code, r.get_json()["kept"], r.get_json()["said"]),
+                         (200, True, "From the Pi: Saved Sako 85"))
+        j = self.get("?desc=0").get_json()
+        self.assertEqual([s and s["name"] for s in j["book"]["slots"][:2]], ["Tikka 308", "Sako 85"])
+        self.assertEqual((j["book"]["active"], j["waiting"]), (2, 2))
+        r = self.c.post("/api/ballistics/profiles", json={"op": "load", "slot": 5}, base_url=BASE)
+        self.assertEqual((r.status_code, r.get_json()["error"]), (400, "No such profile"))
+        for bad in ([{"key": "zero", "value": 5}], [{"key": "cal", "value": 99}]):
+            self.assertEqual(self.post(bad).status_code, 400)
+        self.assertEqual(self.get("?desc=0").get_json()["waiting"], 2)
+
+    def test_aim(self):
+        """The Sight's aim: worked out on the Pi, its angle waiting for the radio as a setting"""
+        incl = [v["index"] for v in self.desc["values"] if v["key"] == "incl"][0]
+        r = self.c.post("/api/ballistics/aim", json={"magnetic": 10.0, "incline": -6.0, "lat": HAMILTON[0],
+                                                     "lon": HAMILTON[1]}, base_url=BASE)
+        self.assertEqual((r.status_code, r.get_json()["kept"], r.get_json()["seq"]), (200, True, None))
+        self.assertIsNone(aim.peek())
+        j = self.get("?desc=0").get_json()
+        self.assertEqual(j["values"][incl], -6)
+        self.assertIn((incl, -6), [(c["index"], c["value"]) for c in ball_copy.waiting()["changes"]])
+
+    def test_old_firmware(self):
+        """A copy from firmware that takes no settings or keeps no profiles: neither from here"""
+        ball_copy.take("uid1", has={"sets": False, "book": False})
+        j = self.get().get_json()
+        self.assertEqual((j["copy"], j["takes"], j["keeps"]), (True, False, False))
+        self.assertIn("firmware", self.post([{"key": "zero", "value": 200}]).get_json()["error"])
+        r = self.c.post("/api/ballistics/profiles", json={"op": "save", "slot": 0, "name": "X"}, base_url=BASE)
+        self.assertIn("firmware", r.get_json()["error"])
 
 
 if __name__ == "__main__":

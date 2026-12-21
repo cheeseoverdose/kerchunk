@@ -249,9 +249,9 @@ def put(changes, spool=None):
     return _queue([{"index": int(index), "value": int(value)} for index, value in changes], spool or SPOOL)
 
 
-def put_op(op, slot, name="", spool=None):
-    """Queue an operation on a saved profile (op: save, load, rename, delete; slot 1-8, 0 a new one): its sequence
-    number. ValueError when the radio wouldn't take it: a new profile or a rename without a good name"""
+def op_entry(op, slot, name=""):
+    """An operation on a saved profile (op: save, load, rename, delete; slot 1-8, 0 a new one) as the radio takes it:
+    {op: S L R D, slot, name}. ValueError when it wouldn't: a new profile or a rename without a good name"""
     if op not in OPS:
         raise ValueError("No such operation")
     if isinstance(slot, bool) or not isinstance(slot, int) or not 0 <= slot <= BOOK_SLOTS or \
@@ -263,7 +263,12 @@ def put_op(op, slot, name="", spool=None):
         name = check_name(name)
     else:
         name = ""
-    return _queue([{"op": OPS[op], "slot": slot, "name": name}], spool or SPOOL)[0]
+    return {"op": OPS[op], "slot": slot, "name": name}
+
+
+def put_op(op, slot, name="", spool=None):
+    """Queue an operation on a saved profile for the radio (op_entry): its sequence number"""
+    return _queue([op_entry(op, slot, name)], spool or SPOOL)[0]
 
 
 def line_of(entry):

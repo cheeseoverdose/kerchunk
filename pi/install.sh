@@ -81,7 +81,7 @@ install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_s
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
 	mail_format.py mail_filter.py map.js codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
 	dmr_store.py aim.py certs.py wmm.py sight.html sight.js ball_profile.py ballistics_profile.json ble_agent.py \
-	usb_choice.py /opt/tramper-pi/
+	usb_choice.py ball_copy.py /opt/tramper-pi/
 install -m 755 tramper-usb.sh /usr/local/bin/tramper-usb    # names the radio's cable and sound card (usb_choice.py)
 install -d /opt/tramper-pi/maps             # the GPS page's map: the radio's own basemap and height map
 install -m 644 maps/basemap.bin maps/north-island.topo /opt/tramper-pi/maps/

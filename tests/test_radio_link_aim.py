@@ -18,6 +18,7 @@ os.environ["SSTV_SPOOL"] = os.path.join(TMP.name, "sstv")
 os.environ["VOICE_SPOOL"] = os.path.join(TMP.name, "voice")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
 import aim         # noqa: E402
+import ball_copy   # noqa: E402
 import radio_link  # noqa: E402
 
 
@@ -35,6 +36,12 @@ class Port:
 class TestAim(unittest.TestCase):
     def setUp(self):
         aim.drop()
+        self.copy = tempfile.TemporaryDirectory()
+        self.addCleanup(self.copy.cleanup)
+        for p in (mock.patch.object(ball_copy, "DIR", self.copy.name),
+                  mock.patch.object(ball_copy, "engine", return_value=None)):    # no calculator on the Pi
+            p.start()
+            self.addCleanup(p.stop)
         self.st, self.logged = {}, []
         self.r = radio_link.RadioLink(None, None, self.st.update, lambda *a: self.logged.append(" ".join(map(str, a))))
         self.port = Port()
@@ -90,6 +97,30 @@ class TestAim(unittest.TestCase):
         with mock.patch("time.time", return_value=time.time() + aim.WAIT_S + 1):
             self.r._flush_aim()
         self.assertEqual(self.st["aim"]["error"], "No programming cable")
+
+    def test_kept_on_the_pi(self):
+        """No radio, the Pi's calculator there: the aim goes into the Pi's copy at once, to wait for the radio"""
+        seq = aim.put("R", None, "T", -8.2, 412.6)
+        with mock.patch.object(ball_copy, "apply", return_value=["From the rangefinder: 413 m, -8\u00b0"]) as ap:
+            self.r._flush_aim()
+        self.assertEqual(ap.call_args[0][0], [{"kind": "aim", "source": "R", "bearing": None, "ref": "T",
+                                               "incline": -8.2, "range": 412.6}])
+        self.assertIsNone(aim.peek())
+        self.assertEqual((self.st["aim"]["seq"], self.st["aim"]["sent"], self.st["aim"]["error"]), (seq, None, None))
+        self.assertTrue(self.st["aim"]["kept"])
+
+    def test_after_what_waited(self):
+        """The radio back with changes made without it waiting: the aim goes after them"""
+        self.radio(features=("FM", "BALL_AIM", "BALL_SET"))
+        aim.put("P", 10.0, "T", 1.0)
+        with mock.patch.object(ball_copy, "waiting", return_value={"changes": [{"id": 1}]}):
+            self.r._flush_aim()
+            self.assertEqual(self.port.out, [])
+            self.assertIsNotNone(aim.peek())
+        self.r.copy_waits = (0.0, False)
+        with mock.patch("time.sleep"):
+            self.r._flush_aim()
+        self.assertEqual(len(self.port.out), 3)
 
     def test_dry_run(self):
         self.r.dry_run = True
