@@ -236,9 +236,43 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .dir { display:inline-block; font-size:13px; font-weight:800; padding:2px 7px; border-radius:6px; margin-right:8px; vertical-align:3px; }
 .dir.tx { background:var(--bad); color:#fff; } .dir.rx { border:2px solid var(--accent); color:var(--accent); padding:0 5px; }
 #rx-img, #rx-vimg { width:100%; border-radius:10px; display:block; background:#000; }
-.days button { width:100%; justify-content:space-between; background:#222a31; margin-top:8px; font-weight:500; text-align:left; }
-.days button b { font-weight:600; } .days button small { color:var(--dim); font-weight:400; }
-.days button.on { outline:2px solid var(--accent); }
+/* GPS: a card that folds to its heading and one line of what it holds; the day shown, with a step to the day before
+   and after; every day by month, a month open at a time, older years folded whole; days picked to delete together */
+.fold > summary { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 12px; cursor:pointer;
+  list-style:none; } .fold > summary::-webkit-details-marker { display:none; }
+.fold > summary .h { color:var(--dim); font-weight:600; font-size:13px; text-transform:uppercase; letter-spacing:.05em; }
+.fold > summary .h::after { content:" ›"; } .fold[open] > summary .h::after { content:" ⌄"; }
+.fold > summary .v { font-size:15px; text-align:right; margin-left:auto; }
+.fold[open] > summary { margin-bottom:12px; }
+.g-step { display:flex; align-items:center; gap:8px; }
+.g-step > div { flex:1; min-width:0; text-align:center; }
+.g-step b { display:block; font-size:17px; } .g-step small { color:var(--dim); font-size:13px; }
+.g-step button { flex:none; width:48px; padding:0; background:#222a31; }
+.g-step svg { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.g-tools { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-height:38px; }
+.g-tools .note { margin:0 auto 0 0; }
+.g-tools button { min-height:38px; padding:6px 14px; font-size:15px; font-weight:500; background:#222a31; }
+.g-row { display:flex; gap:4px; margin-top:8px; } .g-row.in { margin-left:14px; }
+.g-m { flex:1; min-width:0; justify-content:space-between; background:#222a31; font-weight:500; text-align:left; padding:10px 14px; }
+.g-m b { font-weight:600; } .g-m small, .g-d small { color:var(--dim); font-weight:400; font-size:14px; text-align:right; white-space:nowrap; }
+.g-m small::after { content:"  ›"; white-space:pre; } .g-row.open .g-m small::after { content:"  ⌄"; }
+.g-row.yr .g-m { background:none; box-shadow:inset 0 0 0 1px var(--line); }
+.g-box { flex:none; width:44px; padding:0; background:none; }
+.g-box i, .g-d i { display:block; flex:none; position:relative; width:22px; height:22px; border-radius:6px; border:2px solid var(--dim); }
+.g-box i.on, .g-d i.on { background:var(--accent); border-color:var(--accent); }
+.g-box i.on::after, .g-d i.on::after { content:""; position:absolute; left:5.5px; top:1.5px; width:5px; height:10px;
+  border:solid #0b1a0c; border-width:0 2.5px 2.5px 0; transform:rotate(45deg); }
+.g-box i.some { border-color:var(--accent); }
+.g-box i.some::after { content:""; position:absolute; left:3px; right:3px; top:7.5px; height:3px; border-radius:2px; background:var(--accent); }
+.g-sub { margin:2px 0 4px 14px; } .g-sub.in { margin-left:28px; }
+.g-d { width:100%; justify-content:flex-start; gap:12px; background:none; border-radius:0; border-top:1px solid var(--line);
+  min-height:44px; padding:8px 6px 8px 8px; font-weight:500; text-align:left; }
+.g-d:first-child { border-top:0; } .g-d b { font-weight:500; flex:1; min-width:0; } .g-d.on b { color:var(--accent); font-weight:700; }
+.g-d .go { color:var(--dim); flex:none; }
+#g-selbar { position:sticky; bottom:calc(env(safe-area-inset-bottom) + 74px); z-index:2; display:flex; gap:8px; margin-top:12px;
+  padding:8px; background:#11161b; border:1px solid var(--line); border-radius:16px; box-shadow:0 6px 18px rgba(0,0,0,.55); }
+#g-selbar > * { flex:1; } #g-selbar[hidden] { display:none; }
+@media (min-width:1000px) { #g-selbar { bottom:14px; } }
 /* The GPS page's map (map.js): the radio's own map, the contour lines, the radio's tracks on top */
 .tmap { position:relative; height:min(62vh, 560px); min-height:280px; background:#0b0f12; overflow:hidden;
   border-radius:var(--radius); -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
@@ -376,7 +410,15 @@ body.pc .check { padding:8px 0; }
 body.pc .big { font-size:26px; } body.pc .wx div b { font-size:22px; }
 body.pc .seg { gap:6px; margin:10px 0; } body.pc .seg button { padding:6px; font-size:14px; } body.pc .seg button small { font-size:12px; }
 body.pc .seg3 button, body.pc .tabs4 button { min-height:34px; font-size:14px; }
-body.pc .list button, body.pc .days button { margin-top:6px; }
+body.pc .list button { margin-top:6px; }
+body.pc .g-row { margin-top:6px; } body.pc .g-m { padding:7px 12px; } body.pc .g-d { min-height:34px; padding:5px 6px 5px 8px; }
+body.pc .g-m small, body.pc .g-d small { font-size:13px; } body.pc .g-box { width:34px; padding:0; }
+body.pc .g-box i, body.pc .g-d i { width:18px; height:18px; border-radius:5px; }
+body.pc .g-box i.on::after, body.pc .g-d i.on::after { left:4px; top:0.5px; width:4px; height:9px; border-width:0 2px 2px 0; }
+body.pc .g-box i.some::after { top:5.5px; }
+body.pc .g-step button { width:36px; padding:0; } body.pc .g-step svg { width:18px; height:18px; } body.pc .g-step b { font-size:16px; } body.pc .g-tools button { min-height:30px; padding:4px 12px; font-size:13.5px; }
+body.pc .g-tools { min-height:30px; } body.pc .fold > summary .v { font-size:14px; }
+body.pc .g-d:hover { background:#20282f; filter:none; }
 body.pc .chips button { min-height:30px; padding:4px 10px; font-size:13px; }
 body.pc .ap-hours button { min-height:32px; font-size:13px; }
 body.pc #ap-list button { min-height:50px; padding:7px 10px; }
@@ -425,13 +467,14 @@ body.pc #s-sum .rows .grow { color:var(--dim); font-size:12.5px; font-weight:600
 body.pc #s-sum .rows .val { grid-column:1 / -1; grid-row:2; text-align:left; font-size:19px; font-weight:600; color:var(--fg); }
 body.pc #s-sum .rows .val.good { color:var(--accent); } body.pc #s-sum .rows .val.warn { color:var(--warn); }
 body.pc #s-sum .rows > a:hover, body.pc #s-sum .rows > label:hover { box-shadow:none; background:#20282f; }
-/* GPS: the radio, the days and the day picked down the left, the map the window's height beside them */
+/* GPS: the day shown, every day and the radio's state down the left; beside them the map, the window's height, which
+   stays where it is while a long list of days scrolls */
 body.pc #s-gps.on { grid-template-columns:400px minmax(0, 1fr); grid-template-rows:auto auto 1fr;
-  grid-template-areas:"radio map" "copied map" "day map"; }
+  grid-template-areas:"day map" "all map" "link map"; }
 body.pc #s-gps .col { display:contents; }
-body.pc #s-gps .col:first-child > .card:first-child { grid-area:radio; }
-body.pc #s-gps .col:first-child > .card:last-child { grid-area:copied; }
-body.pc #g-mapcard { grid-area:map; } body.pc #g-daycard { grid-area:day; }
+body.pc #g-daycard { grid-area:day; } body.pc #g-allcard { grid-area:all; } body.pc #g-linkcard { grid-area:link; }
+body.pc #g-mapcard { grid-area:map; position:sticky; top:78px; }
+body.pc.tm-noscroll #g-mapcard { position:static; }      /* full screen: over the sidebar too, not under it */
 body.pc #s-gps .tmap { height:calc(100vh - 120px); min-height:420px; }
 body.pc #s-aprs.on { grid-template-columns:minmax(0, 1fr) 400px; }
 body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
@@ -680,39 +723,53 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <p class="note center" style="margin-bottom:14px">Your callsign, caption, the weather and the FSK ID go on every picture. <a href="#" data-go="s-call" style="color:var(--accent)">Change them</a></p>
 </section>
 
-<!-- GPS: the radio's track, copied to the Pi -->
+<!-- GPS: the radio's track, copied to the Pi: the map, the day on it, every day by month, the radio's state -->
 <section id="s-gps" data-title="GPS">
   <div class="col">
-    <div class="card">
-      <h2>The radio</h2>
-      <div class="big" id="g-state" style="font-size:24px">–</div>
-      <div class="bar" id="g-bar" hidden style="margin:8px 0"><i></i></div>
-      <div class="kv" style="margin-top:8px">
-        <div>Radio</div><div id="g-radio">–</div>
-        <div>Position</div><div id="g-pos">–</div>
-        <div>Height</div><div id="g-alt">–</div>
-        <div>GPS time</div><div id="g-time">–</div>
-        <div>Trip computer</div><div id="g-trip">–</div>
-        <div>Copied</div><div id="g-copied">–</div>
-      </div>
-      <p class="note">With the programming cable in the radio, the Pi copies its track, waypoints and courses by itself: the first time all of it, then only what's new.</p>
+    <div class="card" id="g-allcard">
+      <details class="fold" id="g-all">
+        <summary><span class="h">All days</span><span class="v" id="g-ndays">–</span></summary>
+        <p class="note" id="g-none" hidden style="margin:0">With the programming cable in the radio, the Pi copies its track by itself, and each day walked shows here.</p>
+        <div id="g-list" hidden>
+          <div class="g-tools"><span class="note" id="g-seln"></span><button id="g-selall" hidden>Select all</button><button id="g-sel">Select</button></div>
+          <div id="g-months"></div>
+          <div id="g-selbar" hidden><button id="g-selno">Cancel</button><button class="danger" id="g-seldel" disabled>Delete</button></div>
+          <a class="btn wide" href="/gps/all.gpx" style="margin-top:14px">Save every day as GPX</a>
+          <p class="note">GPX opens in maps apps (Gaia GPS, OsmAnd, Topo GPS), or keep it in Files. The Pi keeps a day until you delete it here.</p>
+        </div>
+      </details>
     </div>
-    <div class="card">
-      <h2>Copied to the Pi</h2>
-      <div class="kv"><div>Days</div><div id="g-ndays">–</div><div>Track points</div><div id="g-pts">–</div>
-        <div>Waypoints</div><div id="g-wpts">–</div><div>Courses</div><div id="g-crs">–</div></div>
-      <div class="days" id="g-days"></div>
-      <a class="btn wide" href="/gps/all.gpx" style="margin-top:12px">Save every day as GPX</a>
-      <p class="note">GPX opens in maps apps (Gaia GPS, OsmAnd, Topo GPS), or keep it in Files. The Pi keeps what the radio deletes or writes over.</p>
+    <div class="card" id="g-linkcard">
+      <details class="fold" id="g-link">
+        <summary><span class="h">The radio</span><span class="v" id="g-state">–</span></summary>
+        <div class="kv">
+          <div>Radio</div><div id="g-radio">–</div>
+          <div>Position</div><div id="g-pos">–</div>
+          <div>Height</div><div id="g-alt">–</div>
+          <div>GPS time</div><div id="g-time">–</div>
+          <div>Trip computer</div><div id="g-trip">–</div>
+          <div>Copied</div><div id="g-copied">–</div>
+          <div>On the Pi</div><div id="g-pts">–</div>
+          <div>Waypoints</div><div id="g-wpts">–</div>
+          <div>Courses</div><div id="g-crs">–</div>
+        </div>
+        <p class="note">With the programming cable in the radio, the Pi copies its track, waypoints and courses by itself: the first time all of it, then only what's new.</p>
+      </details>
+      <div class="bar" id="g-bar" hidden style="margin-top:10px; max-width:none"><i></i></div>
+      <p class="note" id="g-wait" hidden></p>
     </div>
   </div>
   <div class="col">
     <div class="card" id="g-mapcard"><div id="g-mapbox"></div></div>
     <div class="card" id="g-daycard" hidden>
-      <h2 id="g-dayt"></h2>
+      <div class="g-step">
+        <button id="g-prev" aria-label="The day before"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div><b id="g-dayt"></b><small id="g-dayn"></small></div>
+        <button id="g-next" aria-label="The day after"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
       <div id="g-prof"></div>
       <div class="kv" style="margin-top:10px" id="g-daykv"></div>
-      <a class="btn primary wide" id="g-daygpx" style="margin-top:12px">Save this day as GPX</a>
+      <div class="btns"><a class="btn primary" id="g-daygpx">Save as GPX</a><button class="danger" id="g-daydel">Delete</button></div>
     </div>
   </div>
 </section>
@@ -1456,7 +1513,8 @@ function lrfText(rf) {
 }
 
 function ago(sec) { sec = Math.max(0, Math.round(sec));
-  return sec < 60 ? sec + " s ago" : sec < 3600 ? Math.round(sec / 60) + " min ago" : Math.round(sec / 3600) + " h ago"; }
+  return sec < 60 ? sec + " s ago" : sec < 3600 ? Math.round(sec / 60) + " min ago" :
+    sec < 172800 ? Math.round(sec / 3600) + " h ago" : Math.round(sec / 86400) + " days ago"; }
 function dur(sec) { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
   return h ? h + " h " + m + " min" : m + " min"; }
 
@@ -1805,22 +1863,28 @@ function drawRx(r) {
 }
 
 // --- GPS ---
-let gpsDay = null, gpsT = 0, gpsDays = [];
+// The day shown (gpsDay) is on the map and in the card under it; every day is in the list, newest first, a month open
+// at a time (gpsMonth) and the years before the newest folded whole (gpsYear: the one open). gpsSel: the days picked
+// to delete together, while picking. gpsWait: what a radio has still to delete of the days deleted here
+let gpsDay = null, gpsT = 0, gpsDays = [], gpsKey = null, gpsMonth = null, gpsYear = null, gpsSel = null, gpsWait = null, gpsBusy = false;
 const km = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 1 : 2) + " km" : Math.round(m) + " m";
 const hhmm = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-function dayName(d) { const [y, m, dd] = d.split("-").map(Number);
-  return new Date(y, m - 1, dd).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" }); }
+const nDays = n => n + (n === 1 ? " day" : " days");
+function dayDate(d) { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); }
+function dayName(d) { return dayDate(d).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" }); }
 function drawGpsLink(L) {
+  drawGpsLink.L = L;
   const st = L.state || "off", pr = L.progress, info = L.info;
-  const words = { "no cable": "No programming cable", "looking": "Cable in: asking the radio…",
-    "no answer": "Cable in, the radio isn't answering", connected: "Radio connected", copying: "Copying from the radio…",
-    "up to date": "Up to date", off: "Bridge stopped" };
+  const words = { "no cable": "No cable", "looking": "Cable in: asking it…", "no answer": "Cable in, no answer",
+    connected: "Connected", copying: "Copying…", "up to date": "Up to date", off: "Bridge stopped" };
   let text = words[st] || st;
   if (st === "copying" && pr) text = "Copying: " + pr.done.toLocaleString() + (pr.todo ? " of " + pr.todo.toLocaleString() : "") + " points";
-  $("g-state").textContent = text; $("g-state").className = "big " + (st === "up to date" ? "good" : st === "no answer" ? "warn" : "");
-  $("g-bar").hidden = !(st === "copying" && pr && pr.todo);
+  const age = L.copied ? Date.now() / 1000 - L.copied : 0;
+  if (age >= 60 && st !== "copying") text += " · copied " + ago(age);
+  txt($("g-state"), text); cls($("g-state"), "v " + (st === "up to date" ? "good" : st === "no answer" ? "warn" : ""));
+  hid($("g-bar"), !(st === "copying" && pr && pr.todo));
   if (pr && pr.todo) $("g-bar").firstChild.style.width = (100 * pr.done / pr.todo) + "%";
-  $("g-radio").textContent = L.radio ? L.radio.board + (L.radio.firmware ? " " + L.radio.firmware : "") : "–";
+  txt($("g-radio"), L.radio ? L.radio.board + (L.radio.firmware ? " " + L.radio.firmware : "") : "–");
   const f = info && info.fix;
   const fix = f ? f.lat.toFixed(6) + "," + f.lon.toFixed(6) : "";
   if (fix !== drawGpsLink.fix) {        // the map gets the radio's position once the GPS page has made it
@@ -1828,44 +1892,65 @@ function drawGpsLink(L) {
     if (gmap) gmap.setOverlay({ fix: gfix });
     if (amap && !(AP && AP.me)) amap.setOverlay({ fix: gfix });
   }
-  $("g-pos").textContent = f ? f.lat.toFixed(5) + ", " + f.lon.toFixed(5) + (info.flags.includes("fix") ? "" : " (last fix)") : "–";
-  $("g-alt").textContent = f && f.alt !== null ? f.alt + " m" : "–";
-  $("g-time").textContent = f && f.time ? new Date(f.time * 1000).toLocaleString() : "–";
+  txt($("g-pos"), f ? f.lat.toFixed(5) + ", " + f.lon.toFixed(5) + (info.flags.includes("fix") ? "" : " (last fix)") : "–");
+  txt($("g-alt"), f && f.alt !== null ? f.alt + " m" : "–");
+  txt($("g-time"), f && f.time ? new Date(f.time * 1000).toLocaleString() : "–");
   const t = info && info.trip;
-  $("g-trip").textContent = t ? km(t.odo_m) + ", " + dur(t.moving_s) + " moving, up " + t.ascent_m + " m" : "–";
-  $("g-copied").textContent = L.copied ? ago(Date.now() / 1000 - L.copied) : "–";
+  txt($("g-trip"), t ? km(t.odo_m) + ", " + dur(t.moving_s) + " moving, up " + t.ascent_m + " m" : "–");
+  txt($("g-copied"), L.copied ? ago(Date.now() / 1000 - L.copied) : "–");
+  drawGpsWait();
+}
+// The days deleted here that a radio hasn't deleted from its own track yet: said under the radio's line while any wait
+function drawGpsWait() {
+  const f = gpsWait, L = drawGpsLink.L || {}, out = [];
+  const still = n => nDays(n) + " deleted here " + (n === 1 ? "is" : "are") + " still on ";
+  if (f && f.here.days) out.push(f.firmware ?
+    still(f.here.days) + "the radio: it needs a firmware update (More > Firmware) before it can delete days. After that " +
+    (f.here.days === 1 ? "it goes" : "they go") + " by " + (f.here.days === 1 ? "itself" : "themselves") + "." :
+    L.forget_failed ? still(f.here.days) + "the radio: it didn't delete " + (f.here.days === 1 ? "it" : "them") +
+      " when asked. The Pi asks again every few minutes." :
+    "Deleting " + nDays(f.here.days) + " from the radio…");
+  if (f && f.away.days) out.push(still(f.away.days) + (L.radio ? "another radio" : "the radio") + ": deleted there the next time it's on the cable.");
+  txt($("g-wait"), out.join(" ")); hid($("g-wait"), !out.length);
 }
 async function loadGps(force) {
   if (!force && Date.now() - gpsT < 10000) return;
   gpsT = Date.now();
   const j = await api("/api/gps");
+  gpsWait = j.forgets || null;
   drawGpsLink(j.link || {});
-  $("g-ndays").textContent = j.days.length; $("g-pts").textContent = j.points.toLocaleString();
-  $("g-wpts").textContent = j.waypoints + (j.waypoints !== j.waypoints_on_radio ? " (" + j.waypoints_on_radio + " on the radio)" : "");
-  $("g-crs").textContent = j.courses;
+  if (gpsWait && gpsWait.here.days && !gpsWait.firmware && !(j.link || {}).forget_failed)
+    gpsT = Date.now() - 8500;           // the radio is at it: asked again soon
+  txt($("g-pts"), nDays(j.days.length) + ", " + j.points.toLocaleString() + " points");
+  txt($("g-wpts"), j.waypoints + (j.waypoints !== j.waypoints_on_radio ? " (" + j.waypoints_on_radio + " on the radio)" : ""));
+  txt($("g-crs"), j.courses);
   const key = JSON.stringify(j.days.map(d => [d.day, d.points]));
-  if (key !== JSON.stringify(gpsDays.map(d => [d.day, d.points]))) {
-    gpsDays = j.days; const box = $("g-days"); box.textContent = "";
-    for (const d of j.days) {
-      const b = document.createElement("button");
-      b.innerHTML = "<span><b></b><br><small></small></span><span>›</span>";
-      b.querySelector("b").textContent = dayName(d.day);
-      b.querySelector("small").textContent = km(d.dist_m) + ", " + hhmm(d.first_t) + "–" + hhmm(d.last_t) + ", up " + Math.round(d.up_m) + " m";
-      b.onclick = () => showDay(d.day).catch(e => toast(e.message));
-      b.classList.toggle("on", d.day === gpsDay);
-      box.appendChild(b);
-    }
-    if (gpsDay && gpsDays.some(d => d.day === gpsDay)) showDay(gpsDay, true).catch(() => {});
-    else if (!gpsDay && gpsDays.length) showDay(gpsDays[0].day, true).catch(() => {});
+  if (key === gpsKey) return;
+  gpsKey = key; gpsDays = j.days;
+  if (gpsSel) for (const d of [...gpsSel]) if (!gpsDays.some(x => x.day === d)) gpsSel.delete(d);
+  txt($("g-ndays"), gpsDays.length ? nDays(gpsDays.length) + " · " + km(gpsDays.reduce((a, d) => a + (d.dist_m || 0), 0)) : "None");
+  hid($("g-none"), gpsDays.length); hid($("g-list"), !gpsDays.length);
+  if (!gpsDays.length) {                // nothing to show: the map keeps the radio's position, and no track
+    gpsDay = gmapDay = null; gpsSel = null; hid($("g-daycard"), true); drawDays();
+    if (gmap) gmap.setOverlay({ tracks: [], waypoints: [] });
+    return;
   }
+  // The day shown again (it may have more points), or the one nearest it when it has gone: the one before, else after
+  const d = gpsDays.some(x => x.day === gpsDay) ? gpsDay :
+    ((gpsDay && gpsDays.find(x => x.day < gpsDay)) || (gpsDay ? gpsDays[gpsDays.length - 1] : gpsDays[0])).day;
+  if (d !== gpsDay) gpsDay = null;
+  showDay(d, true).catch(() => {});
 }
 async function showDay(day, quiet) {
+  if (day !== gpsDay) { gpsMonth = day.slice(0, 7); gpsYear = day.slice(0, 4); }       // its month open in the list
   gpsDay = day;
-  [...$("g-days").children].forEach((b, i) => b.classList.toggle("on", gpsDays[i] && gpsDays[i].day === day));
+  drawDays();
+  const i = gpsDays.findIndex(d => d.day === day);
+  $("g-prev").disabled = i < 0 || i >= gpsDays.length - 1; $("g-next").disabled = i <= 0;
   const j = await api("/api/gps/day/" + day);
   if (gpsDay !== day) return;
-  $("g-daycard").hidden = false;
-  $("g-dayt").textContent = dayName(day);
+  hid($("g-daycard"), false);
+  txt($("g-dayt"), dayName(day)); txt($("g-dayn"), gpsDays.length > 1 && i >= 0 ? (gpsDays.length - i) + " of " + gpsDays.length : "");
   $("g-daygpx").href = "/gps/" + day + ".gpx";
   drawMap(j, day); drawProfile(j.points);
   const s = j.summary || {};
@@ -1879,6 +1964,117 @@ async function showDay(day, quiet) {
   }
   if (!quiet) scrollToEl($("g-mapcard"));
 }
+// A step to the day before (1) or after (-1) the one shown
+function gpsStep(by) {
+  const i = gpsDays.findIndex(d => d.day === gpsDay), d = gpsDays[i + by];
+  if (i >= 0 && d) showDay(d.day, true).catch(e => toast(e.message));
+}
+$("g-prev").onclick = () => gpsStep(1); $("g-next").onclick = () => gpsStep(-1);
+document.addEventListener("keydown", e => {         // a keyboard: the arrows step too
+  if (cur !== "s-gps" || !$("ask").hidden || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+      (e.target.closest && e.target.closest("input, textarea, select")) || document.querySelector(".tmap.tm-full")) return;
+  if (e.key === "ArrowLeft") gpsStep(1); else if (e.key === "ArrowRight") gpsStep(-1);
+});
+// Every day, by month: a line a month with its days under it when it is the one open; a year before the newest is one
+// line, its months under it when it is the one open. While days are picked, a box on each line: a day's own, a
+// month's or a year's for all of its days
+function drawDays() {
+  const box = $("g-months"), sel = gpsSel, months = new Map();
+  for (const d of gpsDays) { const k = d.day.slice(0, 7); if (!months.has(k)) months.set(k, []); months.get(k).push(d); }
+  const newest = gpsDays.length ? gpsDays[0].day.slice(0, 4) : "";
+  const el = (tag, c, text) => { const e = document.createElement(tag); if (c) e.className = c; if (text !== undefined) e.textContent = text; return e; };
+  const sum = days => nDays(days.length) + " · " + km(days.reduce((a, d) => a + (d.dist_m || 0), 0));
+  const head = (label, days, open, c, toggle) => {
+    const row = el("div", "g-row " + c + (open ? " open" : "")), n = sel ? days.filter(d => sel.has(d.day)).length : 0;
+    if (sel) {
+      const b = el("button", "g-box");
+      b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", n === 0 ? "false" : n === days.length ? "true" : "mixed");
+      b.setAttribute("aria-label", "All of " + label);
+      b.appendChild(el("i", n === 0 ? "" : n === days.length ? "on" : "some"));
+      b.onclick = () => { for (const d of days) { if (n === days.length) sel.delete(d.day); else sel.add(d.day); } drawDays(); };
+      row.appendChild(b);
+    }
+    const m = el("button", "g-m"); m.setAttribute("aria-expanded", open ? "true" : "false");
+    m.append(el("b", "", label), el("small", "", !sel ? sum(days) : n ? n + " of " + days.length : nDays(days.length)));
+    m.onclick = toggle;
+    row.appendChild(m);
+    return row;
+  };
+  box.textContent = "";
+  let year = null;
+  for (const [k, days] of months) {
+    const y = k.slice(0, 4), old = y !== newest;
+    if (old && y !== year)
+      box.appendChild(head(y, gpsDays.filter(d => d.day.startsWith(y)), gpsYear === y, "yr",
+                           () => { gpsYear = gpsYear === y ? null : y; drawDays(); }));
+    year = y;
+    if (old && gpsYear !== y) continue;             // folded with its year
+    const open = gpsMonth === k;
+    box.appendChild(head(dayDate(k + "-01").toLocaleDateString([], { month: "long", year: "numeric" }), days, open,
+                         old ? "in" : "", () => { gpsMonth = open ? null : k; drawDays(); }));
+    if (!open) continue;
+    const sub = el("div", "g-sub" + (old ? " in" : ""));
+    for (const d of days) {
+      const b = el("button", "g-d" + (d.day === gpsDay ? " on" : "")), dt = dayDate(d.day);
+      if (sel) { b.appendChild(el("i", sel.has(d.day) ? "on" : "")); b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", sel.has(d.day) ? "true" : "false"); }
+      b.append(el("b", "", dt.toLocaleDateString([], { weekday: "short" }) + " " + dt.getDate()),
+               el("small", "", km(d.dist_m || 0) + " · up " + Math.round(d.up_m || 0) + " m"));
+      if (!sel) b.appendChild(el("span", "go", "›"));
+      b.onclick = sel ? () => { if (sel.has(d.day)) sel.delete(d.day); else sel.add(d.day); drawDays(); } :
+        () => showDay(d.day).catch(e => toast(e.message));
+      sub.appendChild(b);
+    }
+    box.appendChild(sub);
+  }
+  const n = sel ? sel.size : 0;
+  hid($("g-sel"), sel); hid($("g-selall"), !sel); hid($("g-selbar"), !sel);
+  txt($("g-seln"), !sel ? "" : n ? nDays(n) + " picked" : "Pick days, or a whole month");
+  txt($("g-selall"), n && n === gpsDays.length ? "Select none" : "Select all");
+  txt($("g-seldel"), n ? "Delete " + nDays(n) : "Delete"); $("g-seldel").disabled = !n || gpsBusy;
+  $("g-daydel").disabled = gpsBusy;
+}
+$("g-sel").onclick = () => { gpsSel = new Set(); drawDays(); };
+$("g-selno").onclick = () => { gpsSel = null; drawDays(); };
+$("g-selall").onclick = () => { if (!gpsSel) return; const all = gpsSel.size === gpsDays.length; gpsSel = new Set(all ? [] : gpsDays.map(d => d.day)); drawDays(); };
+$("g-seldel").onclick = () => gpsSel && gpsDelete([...gpsSel]);
+$("g-daydel").onclick = () => gpsDay && gpsDelete([gpsDay]);
+// Days deleted: asked first, saying where they go from. The Pi's copy at once; the radio's own track when the radio is
+// on the cable, now or next (the Pi asks it to), and after a firmware update where the radio's is from before it could
+async function gpsDelete(days) {
+  if (gpsBusy || !days.length) return;
+  days = days.slice().sort();
+  const n = days.length, one = n === 1, L = drawGpsLink.L || {};
+  const short = d => dayDate(d).toLocaleDateString([], Object.assign({ day: "numeric", month: "short" },
+    days[0].slice(0, 4) === days[n - 1].slice(0, 4) ? {} : { year: "numeric" }));
+  const what = one ? dayName(days[0]) : n === gpsDays.length ? "all " + n + " days" : n + " days, " + short(days[0]) + " to " + short(days[n - 1]);
+  const where = L.radio && L.radio.forgets ? "the Pi and the radio." :
+    L.radio ? "the Pi. The radio needs a firmware update (More > Firmware) before it can delete days: after that " +
+      (one ? "it goes" : "they go") + " from the radio too." :
+    "the Pi now, and from the radio the next time it's on the cable.";
+  if (!await ask("Delete " + what + "? " + (one ? "Its track goes" : "Their tracks go") + " from " + where +
+                 " Waypoints and courses stay. This can't be undone.", "Delete", true)) return;
+  gpsBusy = true; drawDays();
+  try {
+    const j = await api("/api/gps/delete", { body: { days } }), f = j.forgets, it = j.deleted === 1 ? "it" : "them";
+    gpsSel = null;
+    toast("Deleted " + nDays(j.deleted) + (f.here.days && !f.firmware ? ". The radio is deleting " + it + " too" :
+      f.here.days ? " from the Pi. Still on the radio until its firmware is updated" :
+      f.away.days ? " from the Pi. The radio deletes " + it + " when it's next on the cable" : ""));
+    await loadGps(true);
+  } catch (e) { toast(e.message); }
+  finally { gpsBusy = false; drawDays(); }
+}
+// All days: open on a wide screen, folded on a phone, then as it was left. Folded, nothing is picked any more
+let gpsAll = innerWidth >= 1000;
+try { const v = localStorage.getItem("gps.all"); if (v) gpsAll = v === "1"; } catch (e) { /* no storage here */ }
+$("g-all").open = gpsAll;
+$("g-all").addEventListener("toggle", () => {
+  const open = $("g-all").open;
+  if (open === gpsAll) return;          // set here, not by a tap
+  gpsAll = open;
+  try { localStorage.setItem("gps.all", open ? "1" : "0"); } catch (e) { /* no storage here */ }
+  if (!open && gpsSel) { gpsSel = null; drawDays(); }
+});
 // The map (map.js): made when the GPS page first shows, its files loaded then and not before
 let gmap = null, gmapDay = null, gfix = null;
 function gpsMap() {

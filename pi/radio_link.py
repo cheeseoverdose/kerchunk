@@ -1,7 +1,9 @@
 # radio_link.py - the programming cable to the radio, owned by one thread: it sends the weather sentences, and while
 # the radio answers on the cable it copies the radio's GPS data to the Pi, on its own, each time the cable goes in:
 # the track (only the points the Pi doesn't have yet), the waypoints and the courses (gps_store.py keeps them). It also
-# sets the Pi's clock from the radio's GPS, since the Pi has no clock of its own.
+# sets the Pi's clock from the radio's GPS, since the Pi has no clock of its own. A day of the track deleted on the
+# panel is deleted from the radio's own track too (NAV FORGET, where its features say NAV_FORGET): asked of it, a span
+# of time at a time, and asked about until the radio has done it; a radio that is away is asked when it answers again.
 #
 # Packet radio through the cable (radio_packet.py runs packet.py's engine; packet_store.py keeps what the panel shows):
 # the radio is the Pi's 1200 baud modem on the FM channel it is on while the panel has packet on, and the radio's APRS
@@ -41,7 +43,8 @@
 # The radio's debug link (docs/spec/debuglink.md in the firmware): frames A5 5A cmd seq len16 payload crc16. The radio
 # takes a frame where a request may begin, so a frame never follows a weather sentence without a short gap, and
 # nothing is sent while a reply is due (request and answer in turn: on this radio the cable's line is its PTT too,
-# and both ends sending at once can latch it). The GPS copy only reads: NAV (0x29) never changes anything on the radio.
+# and both ends sending at once can latch it). The GPS copy only reads: NAV (0x29) changes nothing on the radio but
+# for FORGET, which deletes the track's points of a time span the panel's user deleted.
 
 import binascii
 import glob
@@ -57,6 +60,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aim  # noqa: E402
 import ball_copy  # noqa: E402
 import ball_profile  # noqa: E402
+import gps_store  # noqa: E402
 import usb_choice  # noqa: E402
 
 SOF = b"\xA5\x5A"
@@ -66,8 +70,13 @@ BALL_READ_EVERY_S = 5.0             # the profile read this often while the sett
 BALL_POLL_S = 0.5                   # ... the calculator as it is now, with BALL
 BALL_STATUS_S = 5.0                 # ... its unchanged state said again this often (the page sees it is fresh)
 BALL_IDLE_S = 60.0                  # ... read this often while the page isn't open, for the Pi's copy (ball_copy.py)
-NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES = range(4)
+NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES, NAV_FORGET = range(5)
 NAV_NONE, SLOT_END = 0xFFFFFFFF, 0xFFFF
+FORGET_FEATURE = "NAV_FORGET"       # the radio deletes a time span of its track when asked (NAV FORGET)
+FORGET_EVERY_S = 1.0                # while it does, asked how it stands this often
+FORGET_TRIES = 3                    # a span asked this often and not deleted (the radio's storage refuses), or
+FORGET_BUSY = 30                    # ... answered "busy" this often in a row: then
+FORGET_AGAIN_S = 300.0              # ... it is left this long before it is asked again
 FLAGS = {0x01: "ready", 0x02: "fix", 0x04: "recording", 0x08: "lock", 0x10: "moving"}
 FROM_OLDEST, MORE = 0x01, 0x02
 EPOCH = 946684800                   # the radio counts seconds from 2000-01-01 UTC
@@ -337,6 +346,10 @@ class RadioLink(threading.Thread):
         self.ball_last = 0.0            # its last read
         self.ball = None                # the calculator as the radio last gave it (BALL), and when it was said
         self.ball_said = 0.0
+        self.forget = None              # the span the radio was asked to delete: {"id", "ticket"} until it has
+        self.forget_asked = (None, 0)   # the span asked last, and how often
+        self.forget_busy = 0            # "busy" answers in a row
+        self.forget_from = 0.0          # no asking before this (monotonic): asked in vain, a while is left
         self.book_seen = None           # BALL's book counter when the saved profiles were last read
         self.book_slots = None          # ... and their records then (hex, None for none)
         self.copy_waits = (0.0, False)  # whether changes made without the radio wait for it (ball_copy.py), and when
@@ -752,7 +765,7 @@ class RadioLink(threading.Thread):
                     self._voice_poll()
                 elif self.radio is not None and self.backup_due is not None and now >= self.backup_due:
                     self._backup()
-                elif self.radio is not None and now >= self.next_info:
+                elif self.radio is not None and (now >= self.next_info or gps_store.nudged()):
                     self._sync()
                 fast = self.hearing is not None or (self.packet is not None and self.packet.busy()) or \
                     (self.dgram is not None and self.dgram.busy())
@@ -790,7 +803,9 @@ class RadioLink(threading.Thread):
         self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", ""),
                       "aims": aim.FEATURE in self.features,     # its calculator takes the Sight page's aims
                       "sets": ball_profile.FEATURE in self.features,    # ... and the settings page's changes
-                      "book": ball_profile.BOOK_FEATURE in self.features}   # ... and keeps saved profiles
+                      "book": ball_profile.BOOK_FEATURE in self.features,   # ... and keeps saved profiles
+                      "forgets": FORGET_FEATURE in self.features}   # it deletes a day of its track when asked
+        self.forget, self.forget_asked, self.forget_busy, self.forget_from = None, (None, 0), 0, 0.0
         self.ball_next = time.monotonic() + 2.0 if "BALL_AIM" in self.features else None
         self.ball = None
         self.book_seen = self.book_slots = None
@@ -802,7 +817,7 @@ class RadioLink(threading.Thread):
             self.status(voice={"supported": False, "updated": time.time()})
         self.lists_seen = None
         self.log("Radio answering:", self.radio["board"], self.radio["firmware"])
-        self._gps(state="connected", radio=self.radio, error=None)
+        self._gps(state="connected", radio=self.radio, error=None, forget_failed=None)
         self._data_reset(self.radio["id"])
 
     def _between(self):
@@ -837,6 +852,7 @@ class RadioLink(threading.Thread):
             self.store.set_courses(courses, wpts)
             self.lists_seen = counts
             self.next_lists = time.monotonic() + LISTS_EVERY_S
+        self._forgets()
         self._gps(state="up to date", copied=time.time(), progress=None, summary=self._counts())
 
     def _counts(self):
@@ -855,7 +871,7 @@ class RadioLink(threading.Thread):
             return
         todo = info["points"] if place is None else None
         done = new = 0
-        self._gps(state="copying", progress={"done": 0, "todo": todo})
+        said = False            # "copying" is said of a copy of more than one request: not of a walk's next point
         while True:
             seq, idx = place if place is not None else (NAV_NONE, 0xFFFF)
             d = self._request(NAV, struct.pack("<BIHB", NAV_TRACK, seq, idx, 0))
@@ -864,16 +880,75 @@ class RadioLink(threading.Thread):
                 self.log("The radio's track doesn't hold the last point copied (cleared, trimmed or written over): "
                          "copying from its oldest")
             pts = [decode_point(d, 8 + 15 * i) for i in range(count)]
-            new += self.store.add_points(pts)
+            new += self.store.add_points(pts, self.radio["id"])
             self._between()
             done += count
             place = None if last_seq == NAV_NONE else [last_seq, last_idx]
             self.store.put(key, place)
-            self._gps(progress={"done": done, "todo": todo})
             if not flags & MORE:
                 break
+            self._gps(progress={"done": done, "todo": todo}, **({} if said else {"state": "copying"}))
+            said = True
         if new:
             self.log("Copied %d new track points" % new)
+
+    def _forgets(self):
+        """The days deleted on the panel, deleted from this radio's track too (gps_store's forgets): one step. The
+        oldest span waiting is asked of the radio (NAV FORGET), which does it in its housekeeping, a few seconds for a
+        full track log; then it is asked how its deletes stand until that one is done (its count of them reached the
+        ticket: what it had done plus what waited, that one too), and the store keeps the span for it no longer. A
+        radio that started again meanwhile has none waiting, and is asked again; one that was asked FORGET_TRIES
+        times and deleted nothing, or says it can't, is left a while (the panel says so). One whose firmware can't
+        yet keeps its spans waiting (the panel says that too)"""
+        rid = self.radio["id"]
+        waits = self.store.forgets(rid)
+        if not waits or FORGET_FEATURE not in self.features:
+            self.forget = None
+            return
+        if time.monotonic() < self.forget_from:
+            return
+        fid, t0, t1, days = waits[0]
+        try:
+            if self.forget is None or self.forget["id"] != fid:
+                asked = self.forget_asked[1] if self.forget_asked[0] == fid else 0
+                if asked >= FORGET_TRIES:
+                    self._forget_vain(fid, "asked %d times" % asked)
+                    return
+                a = max(1, t0 - EPOCH)
+                waiting, done = struct.unpack_from("<BH", self._request(
+                    NAV, struct.pack("<BII", NAV_FORGET, a, max(a + 1, t1 - EPOCH))), 0)
+                self.forget = {"id": fid, "ticket": (done + waiting) & 0xFFFF}
+                self.forget_asked, self.forget_busy = (fid, asked + 1), 0
+            else:
+                waiting, done = struct.unpack_from("<BH", self._request(NAV, struct.pack("<BII", NAV_FORGET, 0, 0)), 0)
+                if (done - self.forget["ticket"]) & 0xFFFF < 0x8000:
+                    self.store.forgot(rid, fid)
+                    self.forget, self.forget_asked = None, (None, 0)
+                    if self.gps.get("forget_failed"):
+                        self._gps(forget_failed=None)
+                    self.log("The radio deleted %d day%s of its track, from %s" % (
+                        days, "" if days == 1 else "s", time.strftime("%Y-%m-%d", time.localtime(t0))))
+                elif waiting == 0:
+                    self.forget = None          # it started again meanwhile, or couldn't: asked again at the next step
+        except NoAnswer:
+            raise
+        except LinkError as e:
+            # busy: as many wait on the radio as may, so it is asked again at the next step, but not for ever. Any
+            # other answer (unavailable: its storage takes no writes) ends the asking at once
+            self.forget_busy = self.forget_busy + 1 if str(e) == "busy" else FORGET_BUSY
+            if self.forget_busy >= FORGET_BUSY:
+                self._forget_vain(fid, str(e))
+                return
+        self.next_info = time.monotonic() + FORGET_EVERY_S     # the next step soon: asked about, or the next span
+
+    def _forget_vain(self, fid, why):
+        """The radio was asked and didn't delete (its storage refuses, or it says it can't): it is left a while before
+        it is asked again, and the panel is told"""
+        self.forget, self.forget_asked, self.forget_busy = None, (fid, 0), 0
+        self.forget_from = time.monotonic() + FORGET_AGAIN_S
+        self.log("The radio didn't delete a day of its track (%s): asked again in %d minutes" % (
+            why, FORGET_AGAIN_S // 60))
+        self._gps(forget_failed=time.time())
 
     def _list(self, op, decode):
         items, slot = [], 0

@@ -1798,11 +1798,43 @@ def api_rx(action):
     return ok()
 
 
+def gps_waiting(db, link):
+    """The days deleted here that a radio hasn't deleted from its own track yet: {"here": {"days", "spans"} (the radio
+    on the cable now), "away": {...} (any other), "firmware": the radio on the cable can't (its firmware is from
+    before the radio could)}"""
+    radio = link.get("radio") or {}
+    out = db.waiting(radio.get("id"))
+    out["firmware"] = bool(radio) and not radio.get("forgets")
+    return out
+
+
 @app.route("/api/gps")
 def api_gps():
     db = gps_db()
     try:
-        return jsonify(link=bridge_status().get("gps") or {"state": "off"}, **db.summary())
+        link = bridge_status().get("gps") or {"state": "off"}
+        return jsonify(link=link, forgets=gps_waiting(db, link), **db.summary())
+    finally:
+        db.close()
+
+
+@app.route("/api/gps/delete", methods=["POST"])
+def api_gps_delete():
+    """Days of the track deleted: {"days": ["2026-12-20", ...]}. They go from the Pi's copy now, and from the radio's
+    own track too: the cable's owner asks it to (radio_link.py), now if the radio is on the cable, else when it next
+    is. Waypoints and courses stay. Answers how many days and points went, and what still waits for a radio"""
+    days = (request.get_json(silent=True) or {}).get("days")
+    if not isinstance(days, list) or not days or len(days) > 5000 or \
+            not all(isinstance(d, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in days):
+        raise ValueError("Which days?")
+    db = gps_db()
+    try:
+        out = db.delete_days(days)
+        if not out["days"]:
+            raise ValueError("Those days aren't on the Pi any more")
+        gps_store.nudge()
+        return ok(deleted=out["days"], points=out["points"],
+                  forgets=gps_waiting(db, bridge_status().get("gps") or {}))
     finally:
         db.close()
 

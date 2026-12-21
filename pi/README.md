@@ -17,8 +17,9 @@ the shack does it all beside your station's other programs: see
   itself each time the programming cable goes in (only what's new after the
   first time). Each day's walk on the radio's own topographic map of the
   North Island (contour lines, DOC tracks and huts, peaks, rivers, towns),
-  with its height profile, and GPX files for any maps app. The radio's GPS
-  also sets the Pi's clock.
+  with its height profile, and GPX files for any maps app. Days you delete
+  go from the Pi and from the radio's own track log. The radio's GPS also
+  sets the Pi's clock.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable.
 - **Ballistics:** the Sight, your phone's camera with a reticle: aim at the
@@ -96,6 +97,8 @@ plug at the radio; the Pi notices which one is in.
 
 The GPS copy needs the radio's firmware with the copy command (Tramper Nav
 Basic with "NAV" in its debug link: the build after the weather update).
+Deleting days from the radio's own track needs a build that can (`NAV_FORGET`
+in its features): the GPS tab says when the radio's can't yet.
 Packet radio and the Packet tab's messages need the build with packet radio
 (the one after the start-up update).
 
@@ -334,17 +337,44 @@ kept as far as it came. While the Pi sends, it doesn't listen to itself.
 
 ## The GPS copy
 
-Plug the programming cable into the radio and switch it on: the GPS tab says
-**Copying**, then **Up to date**. The first copy of a full track log takes a
-minute or two; after that only the new points cross the cable, every 10
-seconds while it stays in. The radio only reads its memory for this: nothing
-on it changes, and it carries on recording.
+Plug the programming cable into the radio and switch it on: the GPS tab's
+**The radio** line says **Copying**, then **Up to date**. The first copy of a
+full track log takes a minute or two; after that only the new points cross the
+cable, every 10 seconds while it stays in. The radio only reads its memory for
+this: nothing on it changes, and it carries on recording.
 
-The Pi keeps everything it has copied, also after the radio deletes its track
+The tab shows a day at a time: the map, and under it the day's height profile
+and numbers. **‹** and **›** step to the day before and the day after (the
+arrow keys on a PC). **All days** opens the list: a line for each month, the
+one you tap open to its days, and a line for each year before this one, so the
+list stays short however many days there are. **The radio** opens to the
+radio's position, its trip computer and what the Pi holds.
+
+The Pi keeps a day until you delete it, also after the radio clears its track
 or writes over its oldest points, so copy before you clear the radio. The
-waypoints the radio no longer has stay on the Pi too. **Save this day as GPX** or
+waypoints the radio no longer has stay on the Pi too. **Save as GPX** or
 **Save every day as GPX** gives a GPX file: Safari puts it in Files, and Gaia GPS,
 OsmAnd or Topo GPS open it.
+
+### Deleting days
+
+**Delete** under a day deletes that day. For several at once, **All days >
+Select**: tick days, or the box on a month or a year for all of its days, then
+**Delete**. The Pi asks before it does.
+
+A deleted day goes from the Pi at once, and from the radio's own track log
+too: off the radio's map, and not copied again. The Pi asks the radio to
+delete it, which takes the radio a few seconds. With the radio away, the Pi
+asks the next time it is on the cable, and the tab says how many days still
+wait. Waypoints and courses stay. Nothing brings a deleted day back, so save
+its GPX first if you might want it.
+
+What goes is what the Pi had copied of the day. If the radio recorded more of
+it after its last copy, that part shows as the day again at the next copy.
+
+The radio needs firmware that can delete days. When its firmware can't yet,
+the tab says so: update it in **More > Firmware**, and the days that wait go
+by themselves at the next copy.
 
 ### The map
 

@@ -28,7 +28,8 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   memos as well. What only the DM-32UV can do greys while it isn't plugged in.
 - **The radio's GPS copy**: its tracks, waypoints and courses, copied to the
   Pi whenever the programming cable is in, as GPX files and each day on the
-  radio's own topographic map (contours, DOC tracks and huts), offline.
+  radio's own topographic map (contours, DOC tracks and huts), offline. A day
+  deleted there goes from the radio's track log too.
 - **Kestrel DROP weather** into the radio (ballistics, Home, APRS beacons).
 - **The ballistic calculator on the phone**: the radio's calculator, its
   settings and saved profiles, in step with the radio on the cable; with the

@@ -2,9 +2,15 @@
 # radio (radio_link.py writes them), a summary of each day walked, and GPX files made from them (tramper_pi.py serves
 # them). One SQLite file, /var/lib/tramper-pi/gps/gps.db; the Pi keeps what the radio has deleted or written over.
 #
+# A day deleted on the panel (delete_days) goes from the Pi at once and is to go from the radio's own track too: the
+# time its points spanned is kept (forgets) for each radio the Pi has copied from until that radio has deleted it
+# (radio_link.py asks it to), and none of that radio's points in the span are taken meanwhile, so a copy that starts
+# again from the radio's oldest point doesn't bring the day back.
+#
 # Positions are kept as the radio gives them: integers in 10^-7 degree, heights in meters, times in Unix seconds.
 # Days are the Pi's local days (install.sh sets New Zealand time).
 
+import contextlib
 import json
 import math
 import os
@@ -13,6 +19,8 @@ import time
 from xml.sax.saxutils import escape
 
 DEFAULT_PATH = os.environ.get("TRAMPER_GPS_DB", "/var/lib/tramper-pi/gps/gps.db")
+# The panel leaves this for the cable's owner after a delete: asked of the radio now, not at its next look
+NUDGE = os.environ.get("TRAMPER_GPS_NUDGE", "/run/kestrel-bridge/gps-nudge")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS points (
@@ -30,6 +38,9 @@ CREATE TABLE IF NOT EXISTS days (
     up_m REAL, down_m REAL, min_lat INTEGER, max_lat INTEGER, min_lon INTEGER, max_lon INTEGER,
     min_alt INTEGER, max_alt INTEGER);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS forgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL, days INTEGER NOT NULL,
+    made REAL NOT NULL, radios TEXT NOT NULL);
 """
 
 SYMBOLS = {1: "Target", 2: "Shot"}
@@ -55,6 +66,24 @@ def day_span(day):
     return int(start), int(end)
 
 
+def nudge():
+    """The panel: something for the radio waits in the store (a day to delete): the cable's owner looks now"""
+    try:
+        with open(NUDGE, "w"):
+            pass
+    except OSError:
+        pass                # no bridge here: it looks at its next turn anyway
+
+
+def nudged():
+    """The cable's owner: the panel left a nudge since the last look"""
+    try:
+        os.remove(NUDGE)
+        return True
+    except OSError:
+        return False
+
+
 class Store:
     def __init__(self, path=DEFAULT_PATH):
         folder = os.path.dirname(path)
@@ -69,6 +98,19 @@ class Store:
     def close(self):
         self.db.close()
 
+    @contextlib.contextmanager
+    def _writing(self):
+        """One writer from here to the commit, so what is read inside is what is written on: the panel deletes days
+        while the cable's owner adds points, each in a process of its own"""
+        if not self.db.in_transaction:
+            self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+
     # --- meta: the copy's place on each radio, and the like ---
     def get(self, key, default=None):
         row = self.db.execute("SELECT v FROM meta WHERE k = ?", (key,)).fetchone()
@@ -79,19 +121,23 @@ class Store:
         self.db.commit()
 
     # --- writing (radio_link.py) ---
-    def add_points(self, pts):
-        """Track points from the radio, oldest first (dicts: lat, lon in degrees, time Unix seconds, alt, seg).
-        Points the Pi has already are left as they are. Returns how many were new"""
+    def add_points(self, pts, radio=None):
+        """Track points from a radio, oldest first (dicts: lat, lon in degrees, time Unix seconds, alt, seg).
+        Points the Pi has already are left as they are, and so are those of a day deleted here that this radio hasn't
+        deleted yet (radio None: that any radio hasn't). Returns how many were new"""
         if not pts:
             return 0
         rows = [(p["time"] or 0, round(p["lat"] * 1e7), round(p["lon"] * 1e7), p["alt"], 1 if p["seg"] else 0)
                 for p in pts]
-        before = self.db.total_changes
-        self.db.executemany("INSERT OR IGNORE INTO points (t, lat, lon, alt, seg) VALUES (?, ?, ?, ?, ?)", rows)
-        new = self.db.total_changes - before
-        for day in sorted({local_day(r[0]) for r in rows if r[0]}):
-            self._summarize(day)
-        self.db.commit()
+        with self._writing():
+            gone = [(t0, t1) for _, t0, t1, _ in self.forgets(radio)]
+            if gone:
+                rows = [r for r in rows if not any(t0 <= r[0] < t1 for t0, t1 in gone)]
+            before = self.db.total_changes
+            self.db.executemany("INSERT OR IGNORE INTO points (t, lat, lon, alt, seg) VALUES (?, ?, ?, ?, ?)", rows)
+            new = self.db.total_changes - before
+            for day in sorted({local_day(r[0]) for r in rows if r[0]}):
+                self._summarize(day)
         return new
 
     def _summarize(self, day):
@@ -127,6 +173,84 @@ class Store:
         self.db.execute("INSERT OR REPLACE INTO days VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (day, len(rows), segs, rows[0][0], rows[-1][0], dist, up, down, min(lats), max(lats),
                          min(lons), max(lons), min(alts) if alts else None, max(alts) if alts else None))
+
+    # --- days deleted on the panel, and the radios still to delete them (radio_link.py) ---
+    def radios(self):
+        """The radios the Pi has copied a track from: their ids"""
+        return [k[len("place:"):] for (k,) in self.db.execute("SELECT k FROM meta WHERE k LIKE 'place:%' ORDER BY k")]
+
+    def delete_days(self, days, now=None):
+        """Days of the track (local days, as summary gives them) deleted from the Pi's copy. Days next to each other
+        in the copy go as one span of time, from their first point to just past their last, and each span is kept for
+        every radio the Pi has copied from until that radio has deleted it too (forgets). Days the copy hasn't are
+        passed by. Returns {"days": how many went, "points", "spans": how many were kept for a radio}"""
+        want = set(days)
+        now = now or time.time()
+        n_days = n_pts = n_spans = 0
+        with self._writing():
+            runs, run = [], []
+            for (d,) in self.db.execute("SELECT day FROM days ORDER BY day").fetchall():
+                if d in want:
+                    run.append(d)
+                elif run:
+                    runs.append(run)
+                    run = []
+            if run:
+                runs.append(run)
+            radios = self.radios()
+            for run in runs:
+                start, end = day_span(run[0])[0], day_span(run[-1])[1]
+                t0, t1, count = self.db.execute("SELECT MIN(t), MAX(t), COUNT(*) FROM points WHERE t >= ? AND t < ?",
+                                                (start, end)).fetchone()
+                self.db.execute("DELETE FROM points WHERE t >= ? AND t < ?", (start, end))
+                for d in run:
+                    self._summarize(d)
+                n_days += len(run)
+                if not count:
+                    continue
+                n_pts += count
+                if radios:
+                    self.db.execute("INSERT INTO forgets (t0, t1, days, made, radios) VALUES (?, ?, ?, ?, ?)",
+                                    (t0, t1 + 1, len(run), now, json.dumps(radios)))
+                    n_spans += 1
+        return {"days": n_days, "points": n_pts, "spans": n_spans}
+
+    def forgets(self, radio=None):
+        """The spans a radio is still to delete from its track (None: any radio), oldest first:
+        [(id, t0, t1, days)], times in Unix seconds, the second not included"""
+        out = []
+        for fid, t0, t1, days, radios in self.db.execute("SELECT id, t0, t1, days, radios FROM forgets ORDER BY id"):
+            if radio is None or radio in json.loads(radios):
+                out.append((fid, t0, t1, days))
+        return out
+
+    def waiting(self, radio=None, now=None):
+        """What is still to delete from radios' own tracks, for the panel to say: {"here": {"days", "spans"},
+        "away": {...}}: here, from the radio given (the one on the cable); away, from any other. A span over 90 days
+        old isn't counted as away: a radio that hasn't come back in that time isn't waited for aloud (it is still
+        asked if it ever does)"""
+        now = now or time.time()
+        out = {"here": {"days": 0, "spans": 0}, "away": {"days": 0, "spans": 0}}
+        for days, made, radios in self.db.execute("SELECT days, made, radios FROM forgets"):
+            radios = json.loads(radios)
+            for where, yes in (("here", radio in radios),
+                               ("away", any(r != radio for r in radios) and now - made < 90 * 86400)):
+                if yes:
+                    out[where]["days"] += days
+                    out[where]["spans"] += 1
+        return out
+
+    def forgot(self, radio, fid):
+        """A radio has deleted a span from its track: no longer kept for it, nor at all once no radio is left"""
+        row = self.db.execute("SELECT radios FROM forgets WHERE id = ?", (fid,)).fetchone()
+        if row is None:
+            return
+        left = [r for r in json.loads(row[0]) if r != radio]
+        if left:
+            self.db.execute("UPDATE forgets SET radios = ? WHERE id = ?", (json.dumps(left), fid))
+        else:
+            self.db.execute("DELETE FROM forgets WHERE id = ?", (fid,))
+        self.db.commit()
 
     def set_waypoints(self, wpts, now=None):
         """The radio's waypoints now (dicts as rfoundry_debug's): new ones added, every one seen marked on the radio,
